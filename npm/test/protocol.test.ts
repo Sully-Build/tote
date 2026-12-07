@@ -114,6 +114,41 @@ const hostExpected: Record<string, HostMessage> = {
     settings: { paused: false, retention: "days90", ignoredApps: [], skippedTypes: [], clickAction: "paste", screens: [] },
   },
   "pasteboard.requestAccess": { type: "pasteboard.requestAccess", id: "r6" },
+  "actions.set": {
+    type: "actions.set",
+    id: "r8",
+    actions: [
+      { id: "send-to-chat", label: "Send to chat", types: ["any"] },
+      { id: "quick-note", label: "Quick note", types: ["text", "image"] },
+    ],
+  },
+  "actions.set with no actions": { type: "actions.set", id: "r9", actions: [] },
+  "settings.set with a theme": {
+    type: "settings.set",
+    id: "r10",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      clickAction: "paste",
+      screens: [],
+      theme: { accent: "#2a9d8f", fontFamily: "Avenir Next", cornerRadius: 8 },
+    },
+  },
+  "settings.set with an empty theme": {
+    type: "settings.set",
+    id: "r11",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      clickAction: "paste",
+      screens: [],
+      theme: {},
+    },
+  },
 };
 
 const helperExpected: Record<string, HelperMessage> = {
@@ -184,6 +219,22 @@ const helperExpected: Record<string, HelperMessage> = {
     replyTo: "r6",
     result: "asked",
     pasteboardAccess: { state: "denied", copiesNotSaved: 0 },
+  },
+  actions: {
+    type: "actions",
+    replyTo: "r8",
+    actions: [{ id: "quick-note", label: "Quick note", types: ["text", "image"] }],
+  },
+  "event.action with files": {
+    type: "event.action",
+    actionId: "send-to-chat",
+    clip: {
+      id: "12",
+      kind: "file",
+      text: "Report.pdf",
+      paths: ["/Users/example/Report.pdf", "/Users/example/Notes.txt"],
+      sourceApp: "com.apple.finder",
+    },
   },
 };
 

@@ -262,6 +262,59 @@ let expectedMessages: [String: AnyMessage] = [
         pasteboardAccess: ToteProtocol.PasteboardAccess(state: .denied, copiesNotSaved: 0))
     )
   ),
+  "actions.set": .host(
+    .actionsSet(
+      ToteProtocol.ActionsSetMessage(
+        id: "r8",
+        actions: [
+          ToteProtocol.HostAction(id: "send-to-chat", label: "Send to chat", types: [.any]),
+          ToteProtocol.HostAction(id: "quick-note", label: "Quick note", types: [.text, .image]),
+        ])
+    )
+  ),
+  "actions.set with no actions": .host(
+    .actionsSet(ToteProtocol.ActionsSetMessage(id: "r9", actions: []))
+  ),
+  "actions": .helper(
+    .actions(
+      ToteProtocol.ActionsMessage(
+        replyTo: "r8",
+        actions: [
+          ToteProtocol.HostAction(id: "quick-note", label: "Quick note", types: [.text, .image])
+        ])
+    )
+  ),
+  "settings.set with a theme": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r10",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [],
+          clickAction: .paste, screens: [],
+          theme: ToteProtocol.Theme(accent: "#2a9d8f", fontFamily: "Avenir Next", cornerRadius: 8))
+      )
+    )
+  ),
+  "settings.set with an empty theme": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r11",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [],
+          clickAction: .paste, screens: [], theme: ToteProtocol.Theme())
+      )
+    )
+  ),
+  "event.action with files": .helper(
+    .eventAction(
+      ToteProtocol.ActionEventMessage(
+        actionId: "send-to-chat",
+        clip: ToteProtocol.Clip(
+          id: "12", kind: .file, text: "Report.pdf",
+          paths: ["/Users/example/Report.pdf", "/Users/example/Notes.txt"],
+          sourceApp: "com.apple.finder"))
+    )
+  ),
 ]
 
 @Suite struct ProtocolTests {
@@ -332,5 +385,7 @@ let expectedMessages: [String: AnyMessage] = [
     #expect(
       ToteProtocol.PasteboardRequestAccessMessage.messageType == "pasteboard.requestAccess")
     #expect(ToteProtocol.PasteboardAccessMessage.messageType == "pasteboard.access")
+    #expect(ToteProtocol.ActionsSetMessage.messageType == "actions.set")
+    #expect(ToteProtocol.ActionsMessage.messageType == "actions")
   }
 }

@@ -259,5 +259,80 @@
       "result": "asked",
       "pasteboardAccess": { "state": "denied", "copiesNotSaved": 0 }
     }
+  },
+  {
+    "name": "actions.set",
+    "direction": "host",
+    "message": {
+      "type": "actions.set",
+      "id": "r8",
+      "actions": [
+        { "id": "send-to-chat", "label": "Send to chat", "types": ["any"] },
+        { "id": "quick-note", "label": "Quick note", "types": ["text", "image"] }
+      ]
+    }
+  },
+  {
+    "name": "actions.set with no actions",
+    "direction": "host",
+    "message": { "type": "actions.set", "id": "r9", "actions": [] }
+  },
+  {
+    "name": "actions",
+    "direction": "helper",
+    "message": {
+      "type": "actions",
+      "replyTo": "r8",
+      "actions": [{ "id": "quick-note", "label": "Quick note", "types": ["text", "image"] }]
+    }
+  },
+  {
+    "name": "settings.set with a theme",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r10",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": [],
+        "theme": { "accent": "#2a9d8f", "fontFamily": "Avenir Next", "cornerRadius": 8 }
+      }
+    }
+  },
+  {
+    "name": "settings.set with an empty theme",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r11",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": [],
+        "theme": {}
+      }
+    }
+  },
+  {
+    "name": "event.action with files",
+    "direction": "helper",
+    "message": {
+      "type": "event.action",
+      "actionId": "send-to-chat",
+      "clip": {
+        "id": "12",
+        "kind": "file",
+        "text": "Report.pdf",
+        "paths": ["/Users/example/Report.pdf", "/Users/example/Notes.txt"],
+        "sourceApp": "com.apple.finder"
+      }
+    }
   }
 ]
