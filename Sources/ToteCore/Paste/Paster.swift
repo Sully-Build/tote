@@ -93,10 +93,19 @@ extension PasteResult {
   /// that never comes. After it, no Cmd+V is sent (`onKeystrokeSkipped`).
   public static let keyFocusWaitLimit: Duration = .milliseconds(500)
 
+  /// What the host is told when a paste's Cmd+V was not sent because Tote
+  /// kept key focus past `keyFocusWaitLimit`. Names what failed, never the
+  /// clip (AGENTS.md rule 7). The clip is on the clipboard, so the host can
+  /// tell the user to press ⌘V.
+  public static let keystrokeSkippedError = ToteProtocol.ErrorEventMessage(
+    code: .internal,
+    message: "paste: Cmd+V not sent because Tote kept key focus; the clip is on the clipboard")
+
   /// Tote's windows. `nil`: Tote has none (headless), so never holds key.
   public weak var keyFocus: (any KeyFocusHolder)?
   /// Called when a paste's Cmd+V was not sent because Tote kept key focus
-  /// past `keyFocusWaitLimit`.
+  /// past `keyFocusWaitLimit`. The helper logs it and sends the host
+  /// `keystrokeSkippedError`.
   public var onKeystrokeSkipped: (@MainActor () -> Void)?
 
   private let pasteboard: any PasteboardWriter

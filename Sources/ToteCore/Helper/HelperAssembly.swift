@@ -156,10 +156,11 @@ extension ShelfTools: ShelfToolRunner {}
     // Copies of sent images go after about a day: at start, and after each
     // retention sweep (not only on the next image sent).
     exporter?.removeOldExports()
-    // The step only, never the clip (AGENTS.md rule 7).
-    let log = parts.log
-    parts.paster.onKeystrokeSkipped = {
-      log("ToteHelper: paste: Tote kept key focus; Cmd+V not sent")
+    // B1: the clip stays copied and no Cmd+V went out. The log and the
+    // host get the step only, never the clip (AGENTS.md rule 7).
+    parts.paster.onKeystrokeSkipped = { [unowned self] in
+      self.parts.log("ToteHelper: paste: Tote kept key focus; Cmd+V not sent")
+      self.output?.send([.eventError(Paster.keystrokeSkippedError)])
     }
     connectPipeline()
     connectSession()

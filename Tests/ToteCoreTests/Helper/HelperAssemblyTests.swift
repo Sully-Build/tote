@@ -330,6 +330,8 @@ import Testing
     paste.log.toteHoldsKeyFocus = false
     paste.scheduler.advance(by: Paster.keystrokeDelay)
     #expect(paste.log.keystrokes == 1)
+    paste.scheduler.advance(by: .seconds(5))
+    #expect(sink.errors.isEmpty, "a paste that worked reports nothing")
   }
 
   /// Ctrl+Cmd+digit while the shelf is open and key waits the same way.
@@ -349,18 +351,32 @@ import Testing
 
   /// The bounded wait ran out: the helper's log says so, by step only
   /// (AGENTS.md rule 7), and no Cmd+V is sent.
-  @Test func aPasteThatNeverGetsKeyFocusBackIsLogged() async throws {
+  /// The bounded wait ran out (B1 review round 1, the user's decision): the
+  /// clip stays copied, no Cmd+V is sent, the helper's log says so, and the
+  /// host gets `event.error` `internal` with a fixed text. Neither holds
+  /// the clip (AGENTS.md rule 7).
+  @Test func aPasteThatNeverGetsKeyFocusBackIsLoggedAndReported() async throws {
     try set(.defaults)
     copy("secret words")
     let shelf = await openShelf()
     notch.holdsKeyFocus = true
 
     shelf.click(try #require(shelf.cards.first?.id))
+    #expect(sink.errors.isEmpty, "nothing is reported before the limit")
     paste.scheduler.advance(by: .seconds(5))
 
     #expect(paste.log.keystrokes == 0)
+    #expect(paste.log.writes == [PasteRecentTests.written("secret words")])
     #expect(logs.lines == ["ToteHelper: paste: Tote kept key focus; Cmd+V not sent"])
     #expect(!logs.lines.joined().contains("secret"))
+    #expect(
+      sink.errors == [
+        P.ErrorEventMessage(
+          code: .internal,
+          message: "paste: Cmd+V not sent because Tote kept key focus; the clip is on the clipboard"
+        )
+      ])
+    #expect(!sink.errors.map(\.message).joined().contains("secret"))
   }
 
   // MARK: hotkeys and tools

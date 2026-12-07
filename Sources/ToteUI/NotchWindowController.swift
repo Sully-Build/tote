@@ -109,6 +109,16 @@ import ToteCore
     keyFocusWaiters.check(holdsKeyFocus: holdsKeyFocus)
   }
 
+  /// Which panels may become key is `NotchModel.allowsKey(on:)` (B1).
+  /// Static and separate so a test can check it on panels never shown.
+  static func applyKeyAbility(
+    of model: NotchModel, on screen: ScreenID, to panel: NotchPanel, preview: NotchPanel?
+  ) {
+    let allowed = model.allowsKey(on: screen)
+    panel.allowsKey = allowed
+    preview?.allowsKey = allowed
+  }
+
   // MARK: - Screens
 
   private func rebuild() {
@@ -241,13 +251,12 @@ import ToteCore
         model.canShowPreview(on: screen) && preview != nil && shelf?.preview.state != nil
       model.setPreviewShown(previewShown, on: screen)
       preview?.ignoresMouseEvents = !previewShown
-      // Only the open shelf's panels may be key (B1). Set before the order
-      // out below: AppKit may hand key focus from a window ordered out to
-      // another of the app's windows that can take it. Before B1 every Tote
-      // panel could (the always-ordered-in preview, the other screens'
-      // panels, the one ordered back in), so key focus could stay in Tote.
-      panel.allowsKey = open
-      preview?.allowsKey = open
+      // Set before the order out below: AppKit may hand key focus from a
+      // window ordered out to another of the app's windows that can take
+      // it. Before B1 every Tote panel could (the always-ordered-in
+      // preview, the other screens' panels, the one ordered back in), so
+      // key focus could stay in Tote.
+      Self.applyKeyAbility(of: model, on: screen, to: panel, preview: preview)
       // A click in the preview made it key (its menu and text selection
       // need that); the shelf panel does not take key back from it.
       if open, !panel.isKeyWindow, preview?.isKeyWindow != true {
