@@ -15,6 +15,8 @@ import {
   type ErrorCode,
   type HelperMessage,
   type HostMessage,
+  type PasteboardAccess,
+  type PasteboardRequestResult,
   type Settings,
   type Status,
 } from "./protocol.generated.ts";
@@ -101,6 +103,14 @@ export interface ToteErrorEvent {
   message: string;
 }
 
+/** What `requestPasteboardAccess` resolves with. */
+export interface PasteboardAccessAnswer {
+  /** What the helper did (see `PasteboardRequestResult`). */
+  result: PasteboardRequestResult;
+  /** The access state after the request. */
+  pasteboardAccess: PasteboardAccess;
+}
+
 export interface ToteEvents {
   action: ActionEvent;
   error: ToteErrorEvent;
@@ -117,6 +127,17 @@ export interface Tote {
    * client keeps them and sends them again after every restart.
    */
   setSettings(settings: Settings): Promise<Settings>;
+  /**
+   * Call only when the user clicks the host's "give clipboard access"
+   * button, shown while `status().helper?.pasteboardAccess?.state` is
+   * "needsAccess". If macOS does not list Tote yet under System Settings >
+   * Privacy & Security > Paste from Other Apps, the helper reads the
+   * clipboard once so macOS shows its alert and lists it there; then the
+   * user picks Always Allow. Can take up to about a minute while the alert
+   * is open. Rejects with code "internal" when the helper does not watch the
+   * clipboard.
+   */
+  requestPasteboardAccess(): Promise<PasteboardAccessAnswer>;
   /**
    * Adds a listener; returns a function that removes it. "error" is a plain
    * event here: with no listener, errors are dropped, never thrown.
@@ -153,6 +174,11 @@ export interface Timing {
   helloTimeoutMs: number;
   /** Counted from the call, including any wait for a restart. */
   requestTimeoutMs: number;
+  /**
+   * The same for `requestPasteboardAccess`, whose answer waits for the user
+   * to answer the macOS alert (which gives up after about 60 s).
+   */
+  pasteboardRequestTimeoutMs: number;
   /** Wait after closing stdin before SIGTERM, and after SIGTERM before SIGKILL. */
   stopGraceMs: number;
 }
@@ -162,6 +188,7 @@ export const defaultTiming: Timing = {
   stableMs: 30000,
   helloTimeoutMs: 10000,
   requestTimeoutMs: 10000,
+  pasteboardRequestTimeoutMs: 90000,
   stopGraceMs: 2000,
 };
 
@@ -171,12 +198,27 @@ export const defaultTiming: Timing = {
  */
 const maxLineBytes = 1 << 20;
 
+/** The value each helper answer type carries to the awaiting request. */
+interface AnswerValues {
+  settings: Settings;
+  "pasteboard.access": PasteboardAccessAnswer;
+}
+
+/** A helper answer to a host request, by the message type it came in. */
+type Answer = {
+  [K in keyof AnswerValues]: { type: K; value: AnswerValues[K] };
+}[keyof AnswerValues];
+
 interface Pending {
   message: HostMessage;
+  /** The answer type this request takes; any other one is a helper bug. */
+  expects: Answer["type"];
   sent: boolean;
   /** A settings.set the client sends after a restart; nobody awaits it. */
   internal: boolean;
-  resolve: (settings: Settings) => void;
+  // Method syntax: each request's resolve takes only its own answer's value,
+  // which `expects` guarantees before it is called.
+  resolve(value: Answer["value"]): void;
   reject: (error: ToteError) => void;
   timer: NodeJS.Timeout | undefined;
 }
@@ -259,7 +301,15 @@ class ToteClient implements Tote {
   }
 
   getSettings(): Promise<Settings> {
-    return this.#request((id) => ({ type: "settings.get", id }));
+    return this.#request("settings", (id) => ({ type: "settings.get", id }));
+  }
+
+  requestPasteboardAccess(): Promise<PasteboardAccessAnswer> {
+    return this.#request(
+      "pasteboard.access",
+      (id) => ({ type: "pasteboard.requestAccess", id }),
+      this.#timing.pasteboardRequestTimeoutMs,
+    );
   }
 
   setSettings(settings: Settings): Promise<Settings> {
@@ -270,7 +320,7 @@ class ToteClient implements Tote {
       return Promise.reject(error);
     }
     if (this.#state !== "stopped") this.#settings = checked;
-    return this.#request((id) => ({
+    return this.#request("settings", (id) => ({
       type: "settings.set",
       id,
       settings: checked,
@@ -434,7 +484,19 @@ class ToteClient implements Tote {
         this.#setState(this.#state, message.status);
         break;
       case "settings":
-        this.#settle(message.replyTo, message.settings);
+        this.#answer(message.replyTo, {
+          type: "settings",
+          value: message.settings,
+        });
+        break;
+      case "pasteboard.access":
+        this.#answer(message.replyTo, {
+          type: "pasteboard.access",
+          value: {
+            result: message.result,
+            pasteboardAccess: message.pasteboardAccess,
+          },
+        });
         break;
       case "event.action":
         this.#emit("action", { id: message.actionId, clip: message.clip });
@@ -479,7 +541,9 @@ class ToteClient implements Tote {
     if (this.#settings !== undefined) {
       const settings = this.#settings;
       this.#queue(
+        "settings",
         (id) => ({ type: "settings.set", id, settings }),
+        this.#timing.requestTimeoutMs,
         true,
         () => {},
         () => {},
@@ -490,23 +554,30 @@ class ToteClient implements Tote {
     }
   }
 
-  #request(make: (id: string) => HostMessage): Promise<Settings> {
+  #request<T extends keyof AnswerValues>(
+    expects: T,
+    make: (id: string) => HostMessage,
+    timeoutMs: number = this.#timing.requestTimeoutMs,
+  ): Promise<AnswerValues[T]> {
     if (this.#state === "stopped")
       return Promise.reject(new ToteError("stopped", "Tote was stopped"));
-    return new Promise((resolve, reject) =>
-      this.#queue(make, false, resolve, reject),
+    return new Promise<AnswerValues[T]>((resolve, reject) =>
+      this.#queue(expects, make, timeoutMs, false, resolve, reject),
     );
   }
 
-  #queue(
+  #queue<T extends keyof AnswerValues>(
+    expects: T,
     make: (id: string) => HostMessage,
+    timeoutMs: number,
     internal: boolean,
-    resolve: (settings: Settings) => void,
+    resolve: (value: AnswerValues[T]) => void,
     reject: (error: ToteError) => void,
   ): void {
     const id = `r${++this.#nextId}`;
     const pending: Pending = {
       message: make(id),
+      expects,
       sent: false,
       internal,
       resolve,
@@ -518,10 +589,10 @@ class ToteClient implements Tote {
         id,
         new ToteError(
           "timedOut",
-          `no answer from the helper within ${this.#timing.requestTimeoutMs} ms`,
+          `no answer from the helper within ${timeoutMs} ms`,
         ),
       );
-    }, this.#timing.requestTimeoutMs);
+    }, timeoutMs);
     this.#pending.set(id, pending);
     if (this.#state === "running") this.#send(pending);
   }
@@ -531,7 +602,25 @@ class ToteClient implements Tote {
     this.#run?.child.stdin?.write(JSON.stringify(pending.message) + "\n");
   }
 
-  #settle(id: string, result: Settings | ToteError): void {
+  /**
+   * Settles a request with the helper's answer, if the answer is of the
+   * type the request takes. A settings answer to a pasteboard request (or
+   * the other way round) is a helper bug: the request is rejected and the
+   * bug reported, so a caller never gets a value of the wrong shape.
+   */
+  #answer(id: string, answer: Answer): void {
+    const pending = this.#pending.get(id);
+    if (pending === undefined) return;
+    if (pending.expects === answer.type) {
+      this.#settle(id, answer.value);
+      return;
+    }
+    const message = `the helper answered ${pending.message.type} with ${answer.type}`;
+    this.#settle(id, new ToteError("badHelperOutput", message));
+    this.#emit("error", { code: "badHelperOutput", message });
+  }
+
+  #settle(id: string, result: Answer["value"] | ToteError): void {
     const pending = this.#pending.get(id);
     if (pending === undefined) return;
     this.#pending.delete(id);
