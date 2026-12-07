@@ -95,6 +95,42 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "status with paste and shortcut state": .helper(
+    .status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
+          needsAccessibility: true,
+          shortcuts: ToteProtocol.ShortcutsStatus(openNotch: .on, pasteRecent: .clash),
+          clipCount: 3,
+          permissions: ToteProtocol.Permissions(
+            accessibility: .notGranted, screenRecording: .notGranted)
+        )
+      )
+    )
+  ),
+  "settings.set with shortcuts": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r6",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [],
+          clickAction: .paste, screens: [],
+          shortcuts: ToteProtocol.Shortcuts(
+            openNotch: ToteProtocol.Hotkey(key: .v, modifiers: [.control, .command]),
+            pasteRecent: ToteProtocol.DigitHotkeys(modifiers: [.control, .option, .shift])))
+      )
+    )
+  ),
+  "settings.set with every shortcut off": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r7",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [],
+          clickAction: .copy, screens: [], shortcuts: ToteProtocol.Shortcuts())
+      )
+    )
+  ),
   "settings.get": .host(.settingsGet(ToteProtocol.SettingsGetMessage(id: "r1"))),
   "settings.set": .host(
     .settingsSet(
