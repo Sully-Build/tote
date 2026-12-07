@@ -85,8 +85,6 @@ import Observation
     }
   }
 
-  var isSettled: Bool { tasks.isEmpty }
-
   private func load(_ id: Clip.ID) {
     guard let source else {
       failed = true

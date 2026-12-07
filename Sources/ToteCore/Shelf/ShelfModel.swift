@@ -114,7 +114,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private var slots: [Clip.ID: QuickPasteSlot] = [:]
   private var items: [ShelfItem] = []
   /// The categories of the last load, for the preview's category menu.
-  private var categoryList: [ClipCategory] = []
+  @ObservationIgnored private var categoryList: [ClipCategory] = []
 
   @ObservationIgnored private let source: any ShelfSource
   @ObservationIgnored private let now: @Sendable () -> Date
