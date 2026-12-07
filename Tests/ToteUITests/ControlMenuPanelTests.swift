@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -259,8 +258,8 @@ import Testing
   // MARK: snapshots of the lit buttons
 
   private func assert(_ image: NSImage, named name: String) {
-    assertSnapshot(
-      of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name,
+    assertToteSnapshot(
+      of: image, named: name,
       testName: "lit")
   }
 

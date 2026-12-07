@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// The expanded view and the category editor (BUILD_PLAN S12): the grid
 /// in the notch and in the pill, loading, empty, chips with colours, the
 /// editor in each state, and worst-case names. References live in
-/// `__Snapshots__/ExpandedViewSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/ExpandedViewSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ExpandedViewSnapshotTests {
   /// Our own names and colours (not the reference screenshot's).
   static let categories = [
@@ -59,9 +58,9 @@ import Testing
       ShelfView(model: model, cameraWidth: cameraWidth, resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
+    assertToteSnapshot(
       of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "expanded")
+      named: name, testName: "expanded")
   }
 
   // MARK: grid

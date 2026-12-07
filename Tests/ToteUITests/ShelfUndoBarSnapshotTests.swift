@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -8,7 +7,7 @@ import Testing
 
 /// The "Deleted · Undo" bar (R6) after a delete: in the shelf, in the
 /// pill, and in the expanded view. The card after the deleted one is
-/// selected. References live in `__Snapshots__/ShelfUndoBarSnapshotTests/`.
+/// selected. References live in `__Snapshots__/macOS-<major>/ShelfUndoBarSnapshotTests/`.
 /// Record on purpose only.
 @MainActor @Suite struct ShelfUndoBarSnapshotTests {
   /// Deletes in memory; nothing is stored.
@@ -60,9 +59,9 @@ import Testing
       ShelfView(model: model, cameraWidth: cameraWidth, resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
+    assertToteSnapshot(
       of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: testName)
+      named: name, testName: testName)
   }
 
   @Test func shelf() async {

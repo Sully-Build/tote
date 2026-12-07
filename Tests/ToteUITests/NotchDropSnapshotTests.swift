@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// Item R2b: the drop target on the notch and on the pill, the refused
 /// look, and the shelf after a drop with the new card first and selected.
 /// Drawn the way the notch draws them (`NotchContentView` in `NotchView`).
-/// References live in `__Snapshots__/NotchDropSnapshotTests/`. Recorded on
+/// References live in `__Snapshots__/macOS-<major>/NotchDropSnapshotTests/`. Recorded on
 /// purpose; a change by accident is a failure.
 @MainActor @Suite struct NotchDropSnapshotTests {
   /// A dropped Finder file, newest, on top of the usual fixtures.
@@ -37,9 +36,9 @@ import Testing
         shelf: model, resources: ShelfFixtures.resources, cameraWidth: cameraWidth, look: look)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: .shelf).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "drop")
+    assertToteSnapshot(
+      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: .shelf).size), named: name,
+      testName: "drop")
   }
 
   @Test func targetOnTheNotch() async {

@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// The picture under the pointer while a card is dragged out (S13): the
 /// card at `ShelfDragPreview.scale`, never with the selection outline or
 /// the hover buttons, even when the dragged card was selected and hovered.
-/// References live in `__Snapshots__/ShelfDragPreviewSnapshotTests/`.
+/// References live in `__Snapshots__/macOS-<major>/ShelfDragPreviewSnapshotTests/`.
 /// Record on purpose only.
 @MainActor @Suite struct ShelfDragPreviewSnapshotTests {
   static func card(
@@ -42,9 +41,8 @@ import Testing
       height: resources.theme.cardSize.height * scale)
     for (name, card) in Self.cases {
       let view = ShelfDragPreview(card: card, resources: resources)
-      assertSnapshot(
-        of: SnapshotRenderer.image(of: view, size: size),
-        as: .image(precision: 1, perceptualPrecision: 0.98), named: name)
+      assertToteSnapshot(
+        of: SnapshotRenderer.image(of: view, size: size), named: name)
     }
   }
 

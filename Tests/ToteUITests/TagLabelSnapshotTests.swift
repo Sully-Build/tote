@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -13,7 +12,7 @@ import Testing
 /// its labels come from the store's tags through the model as in the app.
 /// Image and file cards never carry content tags (detection tags text
 /// only), so they have no case here. References live in
-/// `__Snapshots__/TagLabelSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/TagLabelSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct TagLabelSnapshotTests {
   static func item(
     _ id: Clip.ID, _ text: String, tags: Set<AutoTag>, age: TimeInterval,
@@ -77,9 +76,8 @@ import Testing
       cell
       .padding(8)
       .background(Color.black)
-    assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "tags")
+    assertToteSnapshot(
+      of: SnapshotRenderer.image(of: view, size: size), named: name, testName: "tags")
   }
 
   /// "error" alone, after "1 min ago". The newest card starts selected, so

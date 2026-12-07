@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -10,7 +9,7 @@ import Testing
 /// folder's icon, the missing-file fallback, the expanded view, and the
 /// preview panel with the larger picture. The pictures are drawn in code
 /// by `SnapshotFilePictures`; Quick Look never runs. References live in
-/// `__Snapshots__/FilePictureSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/FilePictureSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct FilePictureSnapshotTests {
   static let photo = URL(fileURLWithPath: "/Users/ana/Pictures/Hill.png")
   static let pdf = URL(fileURLWithPath: "/Users/ana/Documents/Invoice.pdf")
@@ -82,8 +81,8 @@ import Testing
   }
 
   private func assert(_ image: NSImage, named name: String) {
-    assertSnapshot(
-      of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name,
+    assertToteSnapshot(
+      of: image, named: name,
       testName: "cards")
   }
 
@@ -159,9 +158,9 @@ import Testing
         resources: resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
+    assertToteSnapshot(
       of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: "notch-grid-files",
+      named: "notch-grid-files",
       testName: "expanded")
   }
 
@@ -201,9 +200,8 @@ import Testing
       failed: false, categories: ShelfPreviewSnapshotTests.categories, filePicture: outcome)
     let view = ShelfPreviewView(preview: preview, theme: ShelfTheme())
       .background(Color(white: 0.82))
-    assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: ShelfPreviewSnapshotTests.size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: test.name,
+    assertToteSnapshot(
+      of: SnapshotRenderer.image(of: view, size: ShelfPreviewSnapshotTests.size), named: test.name,
       testName: "preview")
   }
 }
