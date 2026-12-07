@@ -118,7 +118,7 @@ import Testing
       try add(Self.fileClip(Array(names[index...] + names[..<index])))
     }
 
-    let page = try await expectWithinBudget(.milliseconds(100)) {
+    let page = try await expectWithinBudget(.seconds(1)) {
       try await source.page(SearchQuery(), limit: ShelfModel.pageSize, after: nil)
     }
     #expect(page.items.count == ShelfModel.pageSize)

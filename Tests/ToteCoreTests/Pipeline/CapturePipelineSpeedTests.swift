@@ -14,7 +14,8 @@ import Testing
 /// Copy size: the host may set no size limit, so there is no largest copy.
 /// 10 MB is the size S4 and S5 measured; every step here is linear, so
 /// bigger copies cost proportionally more. Measured locally in a debug build:
-/// see each test. Budgets are about 10 times that.
+/// see each test. Budgets are about 10 times the time in a full `swift test`
+/// run, where tests run in parallel and are slower than alone.
 @Suite struct CapturePipelineSpeedTests {
   static let tenMB = 10 * 1_000_000
 
@@ -52,13 +53,13 @@ import Testing
   /// in-memory store). Almost all of it is S4's pattern checks, which grow
   /// linearly (about 0.19 s per MB of short lines; 2.5, 5, 10 and 20 MB
   /// measured). This is why the pipeline runs on a worker, not the main
-  /// thread.
+  /// thread. In a full `swift test` run on a loaded machine: up to 6.5 s.
   @Test(arguments: inputs)
   func aTenMegabyteCopyGoesThroughThePipelineInTime(input: Input) throws {
     let store = try StoreFixtures.inMemoryStore()
     let copy = Self.copy(input.text)
 
-    let outcome = expectWithinBudget(.seconds(20)) {
+    let outcome = expectWithinBudget(.seconds(60)) {
       CapturePipeline.process(copy, rules: CaptureRules(), store: store)
     }
 
