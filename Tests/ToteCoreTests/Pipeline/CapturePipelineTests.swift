@@ -116,6 +116,24 @@ import Testing
     #expect(try rig.storedTexts() == ["after resume"])
   }
 
+  /// Review round 1: a quick pause and resume, with no poll in between,
+  /// must not store the copy made while paused, nor read it.
+  @Test func resumeBeforeThePollDoesNotStoreTheCopyMadeWhilePaused() throws {
+    let rig = try PipelineRig.inMemory()
+    rig.pipeline.apply(rig.settings { $0.paused = true })
+    rig.copyText("copied while paused")
+
+    rig.pipeline.apply(rig.settings { $0.paused = false })
+    rig.poll()
+
+    #expect(try rig.storedTexts() == [])
+    #expect(rig.pasteboard.contentCalls == 0)
+    #expect(rig.lastEvent == .skippedByCapture(.paused))
+    rig.copyText("after resume")
+    rig.poll()
+    #expect(try rig.storedTexts() == ["after resume"])
+  }
+
   /// The user's skipped types and the built-in password-manager types are
   /// checked by the watcher before any content is read (S4 adapter).
   @Test(arguments: ["com.example.secret-type", "com.agilebits.onepassword"])

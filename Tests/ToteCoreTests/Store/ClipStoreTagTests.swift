@@ -92,4 +92,33 @@ import Testing
     let new = try store.insert(Self.tagged("new", [.code])).clip.id
     #expect(try store.tags(of: new) == [.code])
   }
+
+  /// A history made by the S14 build (migrations up to v2, with OCR state
+  /// and the screenshot flag) moves to v3 and keeps its clips.
+  @Test func aV2HistoryIsMigratedAndKeepsItsClips() throws {
+    let folder = try StoreFixtures.temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let path = folder.appendingPathComponent("tote.sqlite").path
+    do {
+      let pool = try DatabasePool(path: path)
+      try StoreSchema.migrator.migrate(pool, upTo: "v2-ocr-and-screenshots")
+      try pool.write { db in
+        try db.execute(
+          sql: """
+            INSERT INTO clips (content_hash, kind, text, copied_at) VALUES ('t', 'text', 'old text', 1);
+            INSERT INTO clips (content_hash, kind, copied_at, ocr_state, is_screenshot)
+            VALUES ('i', 'image', 2, 'pending', 1);
+            """)
+      }
+    }
+
+    let store = try ClipStore(dataDir: folder)
+
+    let clips = try store.recentClips(limit: 10)
+    #expect(clips.map(\.kind) == [.image, .text])
+    #expect(clips.map(\.isScreenshot) == [true, false])
+    #expect(try clips.map { try store.tags(of: $0.id) } == [[], []])
+    let new = try store.insert(Self.tagged("new", [.json])).clip.id
+    #expect(try store.tags(of: new) == [.json])
+  }
 }

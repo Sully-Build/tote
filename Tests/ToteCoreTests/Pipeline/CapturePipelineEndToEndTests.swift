@@ -65,6 +65,11 @@ import Testing
       return
     }
     #expect(FileManager.default.fileExists(atPath: url.path))
+    // Only the PNG has a blob file: no skipped copy wrote one (rules and the
+    // watcher run before the store).
+    let blobs = try FileManager.default.contentsOfDirectory(
+      atPath: folder.appendingPathComponent("blobs").path)
+    #expect(blobs == [url.lastPathComponent])
     #expect(url.path.hasPrefix(folder.path))
     #expect(rig.pipeline.status(permissions: Self.noPermissions).clipCount == 3)
   }

@@ -47,6 +47,32 @@ import Testing
     #expect(copy.items.first?.data(for: .plainText) == Data(utf8: "after resume"))
   }
 
+  /// Review round 1: a resume that arrives before the next 250 ms poll must
+  /// not let that poll read the copy made while paused.
+  @Test func resumingBeforeThePollDoesNotReadTheCopyMadeWhilePaused() {
+    let watcher = makeWatcher(paused: true)
+    pasteboard.copy([(.plainText, Data(utf8: "while paused"))])
+
+    watcher.configuration.paused = false
+
+    #expect(sink.skipped.map(\.reason) == [.paused])
+    #expect(watcher.poll() == .unchanged)
+    #expect(pasteboard.contentCalls == 0)
+    #expect(pasteboard.accessBehaviorReads == 0)
+    #expect(sink.captured.isEmpty)
+  }
+
+  @Test func resumingWithNoCopyWhilePausedReportsNothing() {
+    let watcher = makeWatcher(paused: true)
+
+    watcher.configuration.paused = false
+
+    #expect(sink.skipped.isEmpty)
+    pasteboard.copy([(.plainText, Data(utf8: "after resume"))])
+    #expect(watcher.poll() != .unchanged)
+    #expect(sink.captured.count == 1)
+  }
+
   @Test func aQuietPollWhilePausedIsStillUnchanged() {
     let watcher = makeWatcher(paused: true)
 
