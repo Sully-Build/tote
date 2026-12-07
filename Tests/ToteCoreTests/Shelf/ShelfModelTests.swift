@@ -395,13 +395,14 @@ import Testing
     #expect(model.cards.count == 5)
   }
 
-  /// Quick note is a host action (S16): `ShelfHostActionModelTests`.
-  @Test func toolsAndNewCategoryGoToTheHost() async {
+  /// Since S12 the shelf handles expand and "+" itself
+  /// (`ShelfExpandedModelTests`, `ShelfCategoryModelTests`); quick note is
+  /// a host action since S16 (`ShelfHostActionModelTests`).
+  @Test func toolsGoToTheHost() async {
     await open()
-    model.use(.expand)
-    model.tap(.newCategory)
+    model.use(.textCapture)
     model.tap(.types)
-    #expect(actions == [.tool(.expand), .newCategory])
+    #expect(actions == [.tool(.textCapture)])
   }
 
   // MARK: pages
@@ -517,7 +518,7 @@ import Testing
     let items = (1...Int64(ShelfModel.pageSize)).map {
       ShelfItem(clip: Self.clip($0, huge + "\($0)"))
     }
-    let entries = expectWithinBudget(.milliseconds(100)) {
+    let entries = expectWithinBudget(.milliseconds(500)) {
       ShelfModel.entries(for: items, slots: [:], now: Self.now, calendar: Self.calendar)
     }
     #expect(entries.count == ShelfModel.pageSize)

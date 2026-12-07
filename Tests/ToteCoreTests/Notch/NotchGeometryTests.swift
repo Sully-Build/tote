@@ -32,8 +32,10 @@ import Testing
   }
 
   @Test func windowHoldsTheOpenShapeWithItsFlares() {
-    // 756 + 2 x 14 = 784 wide, from the screen top down 300.
-    #expect(notch.windowFrame == CGRect(x: 364, y: 682, width: 784, height: 300))
+    // 756 + 2 x 14 = 784 wide, from the screen top down 300. Since S12 the
+    // window itself is sized for the expanded view (NotchExpandedTests);
+    // the shelf lays out in this canvas.
+    #expect(notch.canvas(for: .shelf) == CGRect(x: 364, y: 682, width: 784, height: 300))
   }
 
   @Test func localRectsUseTheWindowTopLeftAsOrigin() {
@@ -84,7 +86,7 @@ import Testing
   }
 
   @Test func pillWindowReachesTheScreenTop() {
-    #expect(pill.windowFrame == CGRect(x: 2152, y: 1138, width: 1280, height: 302))
+    #expect(pill.canvas(for: .shelf) == CGRect(x: 2152, y: 1138, width: 1280, height: 302))
   }
 
   @Test func pillOnANotchScreenSitsUnderTheHousingSoItCanBeSeen() {

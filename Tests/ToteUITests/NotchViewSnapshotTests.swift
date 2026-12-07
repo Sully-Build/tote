@@ -45,6 +45,20 @@ import ToteCore
     }
   }
 
+  /// S12: the open shape in the expanded size, on both kinds of screen.
+  @Test func expanded() throws {
+    for (name, screen, style) in [
+      ("notch-expanded", Self.notchScreen, NotchStyle.notch),
+      ("pill-expanded", Self.pillScreen, .pill),
+    ] {
+      let geometry = NotchGeometry.make(for: screen, style: style)
+      let image = try #require(
+        render(NotchView(geometry: geometry, phase: .open, size: .expanded)))
+      assertSnapshot(
+        of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name)
+    }
+  }
+
   private func render(_ view: some View) -> NSImage? {
     let renderer = ImageRenderer(content: view.background(Color(white: 0.82)))
     renderer.scale = 2

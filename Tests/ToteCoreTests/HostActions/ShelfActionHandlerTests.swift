@@ -95,7 +95,7 @@ import Testing
   }
 
   @Test(arguments: [
-    ShelfAction.tool(.expand), .tool(.textCapture), .tool(.colorPicker), .newCategory,
+    ShelfAction.tool(.expand), .tool(.textCapture), .tool(.colorPicker),
   ])
   func toolsOfLaterSlicesDoNothingYet(action: ShelfAction) {
     handler.handle(action)

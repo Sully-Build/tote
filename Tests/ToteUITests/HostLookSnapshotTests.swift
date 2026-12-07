@@ -49,12 +49,12 @@ import Testing
   ) {
     let geometry = NotchGeometry.make(for: screen, style: style)
     let cameraWidth = style == .notch ? geometry.outline(for: .closed).body.width : 0
-    let view = NotchView(geometry: geometry, phase: .open) {
+    let view = NotchView(geometry: geometry, phase: .open, size: model.size) {
       ShelfView(model: model, cameraWidth: cameraWidth, resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
     assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: geometry.windowFrame.size),
+      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
       as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "host")
   }
 
@@ -133,6 +133,31 @@ import Testing
     #expect(!ShelfTheme.isUsable("Tote Test Font That Does Not Exist"))
     let theme = ShelfTheme(host: HostTheme(ToteProtocol.Theme(fontFamily: "Zapf Dingbats")))
     #expect(theme.fontFamily == nil)
+  }
+
+  // MARK: with S12's expanded view and category editor
+
+  @Test func expandedGridInTheCoralTheme() async {
+    let model = await loaded(theme: Self.coral)
+    model.use(.expand)
+    model.handle(ShelfKeyPress(.right))
+    assertShelf(model, named: "expanded-coral")
+  }
+
+  @Test func noticeInTheExpandedView() async {
+    let model = await loaded(theme: Self.teal)
+    model.use(.expand)
+    model.offerFirstRunNotice(ledger: SeenLedger(), hostName: "Example")
+    assertShelf(model, named: "expanded-notice")
+  }
+
+  /// The category editor's main button keeps readable text on a pale
+  /// accent, in the host font.
+  @Test func categoryEditorWithALightAccent() async {
+    let model = await loaded(
+      theme: HostTheme(ToteProtocol.Theme(accent: "#ffd60a", fontFamily: "Avenir Next")))
+    model.newCategory()
+    assertShelf(model, named: "editor-light-accent")
   }
 
   // MARK: host actions

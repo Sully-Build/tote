@@ -6,11 +6,17 @@ import Testing
 /// The real adapters, on a fresh temp folder only: never the Desktop or the
 /// user's screenshot folder, and no screenshot is taken. The screen capture
 /// mark is written by the test, the same way macOS writes it.
-@MainActor @Suite(.serialized) struct SystemScreenshotAdapterTests {
+@MainActor @Suite(.serialized) final class SystemScreenshotAdapterTests {
   let folder: URL
 
   init() throws {
     folder = try StoreFixtures.temporaryFolder()
+  }
+
+  /// Swift Testing makes one instance per test, so this runs after each
+  /// test, also one that fails or throws.
+  deinit {
+    try? FileManager.default.removeItem(at: folder)
   }
 
   private func makeFile(_ name: String, marked: Bool) throws -> URL {
@@ -30,7 +36,6 @@ import Testing
   }
 
   @Test func readsTheScreenCaptureMarkAndTheFileKind() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let fileSystem = SystemScreenshotFileSystem()
     let marked = try makeFile("bug.png", marked: true)
     let plain = try makeFile("Screenshot 2026-12-07 at 01.00.00.png", marked: false)
@@ -53,7 +58,6 @@ import Testing
   }
 
   @Test func aRenameKeepsTheFileIdentity() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let fileSystem = SystemScreenshotFileSystem()
     let temp = try makeFile(".Screenshot temp.png", marked: true)
     let final = folder.appendingPathComponent("Screenshot.png")
@@ -68,7 +72,6 @@ import Testing
   }
 
   @Test func fseventsReportsAFileRenamedIntoTheFolderByItsFinalPath() async throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let source = FSEventsFolderEventSource()
     let target = folder.appendingPathComponent("Screenshot.png")
     let (stream, continuation) = AsyncStream<[FolderEvent]>.makeStream()
@@ -83,7 +86,6 @@ import Testing
   }
 
   @Test func fseventsCannotWatchAMissingFolder() throws {
-    defer { try? FileManager.default.removeItem(at: folder) }
     let missing = folder.appendingPathComponent("nope")
     #expect(FSEventsFolderEventSource().watch(missing) { _ in } == nil)
   }

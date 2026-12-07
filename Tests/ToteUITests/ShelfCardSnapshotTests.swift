@@ -21,11 +21,12 @@ import Testing
 
   static func item(
     _ kind: ClipKind, _ text: String?, app: String? = "com.example.notes",
-    favourite: Bool = false, image: ShelfImage? = nil, files: [String] = [], fileCount: Int = 0
+    favourite: Bool = false, pinned: Bool = false, image: ShelfImage? = nil,
+    files: [String] = [], fileCount: Int = 0
   ) -> ShelfItem {
-    ShelfItem(
-      clip: ShelfFixtures.clip(1, kind, text, age: 60, app: app, favourite: favourite),
-      image: image, fileNames: files, fileCount: fileCount)
+    var clip = ShelfFixtures.clip(1, kind, text, age: 60, app: app, favourite: favourite)
+    clip.isPinned = pinned
+    return ShelfItem(clip: clip, image: image, fileNames: files, fileCount: fileCount)
   }
 
   static let longWord = String(repeating: "Supercalifragilistic", count: 20)
@@ -69,6 +70,11 @@ import Testing
     Case(
       name: "favourite-hover", item: item(.link, "https://example.com", favourite: true),
       hovered: true),
+    // S12: pinned cards carry a pin; hovered, the buttons take the corner.
+    Case(name: "pinned", item: item(.text, "Kept forever: the release checklist.", pinned: true)),
+    Case(
+      name: "pinned-favourite",
+      item: item(.color, "#3D405B", favourite: true, pinned: true)),
     // Worst case: one unbroken word far wider than the card, no app, the
     // tenth badge.
     Case(

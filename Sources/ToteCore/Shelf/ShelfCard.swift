@@ -18,12 +18,19 @@ public struct ShelfItem: Sendable, Equatable {
   public var fileNames: [String]
   /// How many files the copy holds (can be more than `fileNames`).
   public var fileCount: Int
+  /// The categories the clip is in, in shelf order (S12: the card's
+  /// "Add to category" menu ticks them).
+  public var categoryIDs: [ClipCategory.ID]
 
-  public init(clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0) {
+  public init(
+    clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0,
+    categoryIDs: [ClipCategory.ID] = []
+  ) {
     self.clip = clip
     self.image = image
     self.fileNames = fileNames
     self.fileCount = fileCount
+    self.categoryIDs = categoryIDs
   }
 }
 
@@ -103,6 +110,8 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   public let shortcut: String?
   public let isFavourite: Bool
   public let isPinned: Bool
+  /// The categories the clip is in, in shelf order.
+  public let categoryIDs: [ClipCategory.ID]
 
   /// A line under the picture in the body: "12 files" for a copy of
   /// several files. Fixed digit grouping, so it does not change with the
@@ -141,6 +150,7 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
     shortcut = slot?.label
     isFavourite = clip.isFavourite
     isPinned = clip.isPinned
+    categoryIDs = item.categoryIDs
 
     let text = clip.text.map(Self.bounded) ?? ""
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

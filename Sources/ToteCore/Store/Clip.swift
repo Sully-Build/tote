@@ -150,6 +150,54 @@ public struct ClipCategory: Sendable, Equatable, Identifiable {
   public var name: String
   /// Order of the chip in the shelf, lowest first.
   public var position: Int
+  /// The dot on the chip; `nil` for none (the default).
+  public var color: CategoryColor?
+
+  public init(id: ID, name: String, position: Int, color: CategoryColor? = nil) {
+    self.id = id
+    self.name = name
+    self.position = position
+    self.color = color
+  }
+}
+
+/// The colours a user can give a category (S12). A fixed set, stored by
+/// name, so the chip colours stay readable on the black panel and a host
+/// theme cannot make two of them look the same.
+///
+/// Our own names and values (AGENTS.md: copy the interaction, not the
+/// look). A name this version does not know reads as no colour, so a
+/// history written by a newer Tote still opens.
+public enum CategoryColor: String, Sendable, Hashable, CaseIterable {
+  case red, orange, yellow, green, teal, blue, purple, pink
+
+  /// The dot's colour, sRGB.
+  public var rgb: ShelfColor {
+    switch self {
+    case .red: ShelfColor(hex: "#E5484D")!
+    case .orange: ShelfColor(hex: "#F08C3A")!
+    case .yellow: ShelfColor(hex: "#EAC54F")!
+    case .green: ShelfColor(hex: "#46B37A")!
+    case .teal: ShelfColor(hex: "#36B0BC")!
+    case .blue: ShelfColor(hex: "#4A8CF0")!
+    case .purple: ShelfColor(hex: "#9A6CF0")!
+    case .pink: ShelfColor(hex: "#E26AAE")!
+    }
+  }
+
+  /// The colour's name in the category editor, for VoiceOver and help.
+  public var title: String {
+    switch self {
+    case .red: "Red"
+    case .orange: "Orange"
+    case .yellow: "Yellow"
+    case .green: "Green"
+    case .teal: "Teal"
+    case .blue: "Blue"
+    case .purple: "Purple"
+    case .pink: "Pink"
+    }
+  }
 }
 
 public enum ClipStoreError: Error, Equatable {

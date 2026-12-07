@@ -89,7 +89,7 @@ import ToteCore
       // The window frame comes from the geometry; the view must not resize it.
       host.sizingOptions = []
       panel.contentView = host
-      panel.onEscape = { [weak self] in self?.model.escape() }
+      panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
       panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
@@ -110,8 +110,8 @@ import ToteCore
     host.sizingOptions = []
     panel.contentView = host
     // Keys typed while the preview is key (after a click in it) still
-    // drive the shelf, and Esc still closes.
-    panel.onEscape = { [weak self] in self?.model.escape() }
+    // drive the shelf, and Esc goes the same way as from the shelf panel.
+    panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
     panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
     panel.orderFrontRegardless()
     return panel
@@ -188,12 +188,19 @@ import ToteCore
       shelf?.opened()
     }
     openScreens = open
+    // The shelf's expand button decides the size (S12); the notch follows.
+    // Read here, so a change to `shelf.size` runs `apply` again.
+    if let shelf, let screen = model.openScreen, model.size(on: screen) != shelf.size {
+      model.resize(to: shelf.size)
+    }
     for (screen, panel) in panels {
       panel.ignoresMouseEvents = !model.acceptsMouse(on: screen)
       let open = model.phase(on: screen) == .open
       let preview = previewPanels[screen]
-      // The preview shows while the shelf is open and has a card to show.
-      let previewShown = open && preview != nil && shelf?.preview.state != nil
+      // The preview shows under the open shelf (not the expanded view)
+      // when it has a card to show.
+      let previewShown =
+        model.canShowPreview(on: screen) && preview != nil && shelf?.preview.state != nil
       model.setPreviewShown(previewShown, on: screen)
       preview?.ignoresMouseEvents = !previewShown
       // A click in the preview made it key (its menu and text selection
@@ -222,7 +229,9 @@ struct NotchHostView: View {
   var body: some View {
     if let placement = model.placements.first(where: { $0.screen.id == screen }) {
       let geometry = placement.geometry
-      NotchView(geometry: geometry, phase: model.phase(on: screen)) {
+      NotchView(
+        geometry: geometry, phase: model.phase(on: screen), size: model.size(on: screen)
+      ) {
         if let shelf, let resources {
           ShelfView(
             model: shelf,
@@ -230,6 +239,9 @@ struct NotchHostView: View {
             resources: resources)
         }
       }
+      // The window holds the expanded size; a smaller canvas would be
+      // centred in it. The notch hangs from the top.
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
   }
 }
@@ -245,7 +257,7 @@ struct PreviewHostView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let preview = model.phase(on: screen) == .open ? shelf.preview.state : nil
+    let preview = model.canShowPreview(on: screen) ? shelf.preview.state : nil
     ZStack {
       if let preview {
         // The host's look and actions (S16), as on the shelf.

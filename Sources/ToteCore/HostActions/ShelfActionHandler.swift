@@ -61,9 +61,9 @@ import Foundation
               code: .internal, message: "host action: could not read the clip from the store"))
         ])
       }
-    case .tool, .newCategory:
-      // Expand and "+" are S12's, text capture and the colour picker S15's.
-      // Quick note never arrives here: the shelf sends it as `.host`.
+    case .tool:
+      // Text capture and the colour picker are S15's. Expand and "+" stay
+      // inside the shelf (S12); quick note arrives as `.host`.
       break
     }
   }

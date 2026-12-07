@@ -153,6 +153,18 @@ struct ShelfCardView: View {
           .foregroundStyle(.white.opacity(isFullBleed ? 0.75 : 0.62))
           .lineLimit(1)
         Spacer(minLength: 4)
+        // Resting pin and star sit here, not in the top corner, so they
+        // never cover the first line of a text, code or link card. On hover
+        // the corner's star button shows the favourite instead.
+        let showsStar = card.isFavourite && !showsButtons
+        if card.isPinned || showsStar {
+          HStack(spacing: 4) {
+            if card.isPinned { marker("pin.fill", label: "Pinned") }
+            if showsStar { marker("star.fill", label: "Favorite") }
+          }
+          // 6 pt before the badge (the row spacing is 5).
+          .padding(.trailing, card.shortcut == nil ? 0 : 1)
+        }
         if let shortcut = card.shortcut {
           Text(shortcut)
             .font(.system(size: 10.5, weight: .semibold, design: .rounded))
@@ -188,14 +200,14 @@ struct ShelfCardView: View {
           action: onFavourite)
       }
       .padding(8)
-    } else if card.isFavourite {
-      Image(systemName: "star.fill")
-        .font(.system(size: 10, weight: .bold))
-        .foregroundStyle(.white)
-        .padding(5)
-        .background(.black.opacity(0.4), in: Circle())
-        .padding(8)
     }
+  }
+
+  private func marker(_ symbol: String, label: String) -> some View {
+    Image(systemName: symbol)
+      .font(.system(size: 10, weight: .semibold))
+      .foregroundStyle(.white.opacity(0.7))
+      .accessibilityLabel(label)
   }
 }
 

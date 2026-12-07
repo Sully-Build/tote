@@ -96,24 +96,32 @@ public struct ShelfTheme: Sendable {
   func thumbnail(for image: ShelfImage) -> NSImage?
 }
 
-/// What the shelf views need from outside: the look and the two readers.
+/// What the shelf views need from outside: the look, the two readers, and
+/// drag-out.
 public struct ShelfResources {
   public var theme: ShelfTheme
   public var icons: any ShelfAppIcons
   public var thumbnails: any ShelfThumbnails
+  /// Drags cards into other apps (S13). `nil`: cards do not drag.
+  public var drag: ShelfDrag?
 
   public init(
     theme: ShelfTheme = ShelfTheme(), icons: any ShelfAppIcons,
-    thumbnails: any ShelfThumbnails
+    thumbnails: any ShelfThumbnails, drag: ShelfDrag? = nil
   ) {
     self.theme = theme
     self.icons = icons
     self.thumbnails = thumbnails
+    self.drag = drag
   }
 
-  /// The real readers.
-  @MainActor public static func live(theme: ShelfTheme = ShelfTheme()) -> ShelfResources {
-    ShelfResources(theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails())
+  /// The real readers, and drag-out when a drag source is given.
+  @MainActor public static func live(
+    theme: ShelfTheme = ShelfTheme(), dragSource: (any DragSource)? = nil
+  ) -> ShelfResources {
+    ShelfResources(
+      theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails(),
+      drag: dragSource.map { ShelfDrag(source: $0) })
   }
 }
 
@@ -176,12 +184,5 @@ public struct ShelfResources {
       cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
     cache.setObject(thumbnail, forKey: key)
     return thumbnail
-  }
-}
-
-extension Color {
-  /// An sRGB colour from ToteCore.
-  init(_ color: ShelfColor) {
-    self.init(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha)
   }
 }

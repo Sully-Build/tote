@@ -63,6 +63,25 @@ import Testing
     #expect(try reopened.clipCount() == 1)
   }
 
+  /// S12 adds the category colour. A history made before it keeps its
+  /// categories, their order and their clips, with no colour.
+  @Test func categoriesMadeBeforeColoursExistedKeepEverythingAndHaveNoColour() throws {
+    let folder = try StoreFixtures.temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("tote.sqlite")
+    do {
+      let old = try DatabaseQueue(path: file.path)
+      try StoreSchema.migrator.migrate(old, upTo: "v3-clip-tags")
+      try old.write { db in
+        try db.execute(sql: "INSERT INTO categories (name, position) VALUES ('Kept', 0)")
+      }
+    }
+
+    let categories = try ClipStore(dataDir: folder).categories()
+
+    #expect(categories == [ClipCategory(id: 1, name: "Kept", position: 0, color: nil)])
+  }
+
   private static func tableNames(in file: URL) throws -> Set<String> {
     let db = try DatabaseQueue(path: file.path)
     return try db.read { db in

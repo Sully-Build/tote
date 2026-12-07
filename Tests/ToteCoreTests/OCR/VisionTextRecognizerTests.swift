@@ -62,9 +62,11 @@ import os
   }
 
   @Test func aMissingFileThrowsUnreadable() async throws {
-    let missing = try StoreFixtures.temporaryFolder().appendingPathComponent("gone.png")
-    await #expect(throws: TextRecognitionError.unreadableImage) {
-      try await VisionTextRecognizer().recognizeText(in: .file(missing))
+    try await StoreFixtures.withTemporaryFolder { folder in
+      let missing = folder.appendingPathComponent("gone.png")
+      await #expect(throws: TextRecognitionError.unreadableImage) {
+        try await VisionTextRecognizer().recognizeText(in: .file(missing))
+      }
     }
   }
 

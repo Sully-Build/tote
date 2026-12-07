@@ -27,8 +27,12 @@ case .notchDemo:
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   let shelf: ShelfModel?
+  // Cards drag out of the demo shelf too (S13), from the same temp store.
+  var dragSource: StoreDragSource?
   do {
-    shelf = ShelfModel(source: StoreShelfSource(store: try DemoShelf.makeStore()))
+    let store = try DemoShelf.makeStore()
+    shelf = ShelfModel(source: StoreShelfSource(store: store))
+    dragSource = StoreDragSource(store: store)
   } catch {
     FileHandle.standardError.write(Data("ToteHelper: demo store failed, empty notch\n".utf8))
     shelf = nil
@@ -40,7 +44,8 @@ case .notchDemo:
   // run, so a person can check it), as a host like Sully would set them.
   shelf?.hostActions = DemoShelf.hostActions
   shelf?.offerFirstRunNotice(ledger: DemoShelf.UnseenLedger(), hostName: "the demo")
-  let controller = NotchWindowController(shelf: shelf)
+  let controller = NotchWindowController(
+    shelf: shelf, resources: .live(dragSource: dragSource))
   controller.start()
   app.run()
 
@@ -132,8 +137,10 @@ case .run(let dataDir, let headless):
       "exports", isDirectory: true))
   // MARK: S16 shelf and host actions (end)
 
+  // Cards drag out of the live shelf (S13) from the same store.
   let notch = NotchWindowController(
-    settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens), shelf: shelf)
+    settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens), shelf: shelf,
+    resources: shelf == nil ? nil : .live(dragSource: store.map(StoreDragSource.init)))
 
   /// After every paste or copy from history: close the notch, tell the
   /// host about a failure, and send the new status (needsAccessibility) now
