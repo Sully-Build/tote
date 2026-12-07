@@ -131,7 +131,8 @@ struct ShelfCardCell: View {
       moreMenu: cardMenu,
       onPreview: { model.togglePreview(of: card.id) },
       onFavourite: { model.toggleFavourite(card.id) },
-      onHostButton: { model.pressCardButton($0, on: card.id) }
+      onHostButton: { model.pressCardButton($0, on: card.id) },
+      onTag: { model.filterByTag($0) }
     )
   }
 
@@ -153,5 +154,12 @@ struct ShelfCardCell: View {
       // action (VO-Shift-M); Tote's menu keeps it, with the first row lit so
       // VoiceOver has a row to start on.
       .accessibilityAction(.showMenu) { cardMenu.open(fromKeyboard: true) }
+      // The card's parts are combined into one element, so the tag labels
+      // (item R13) are offered as named actions on it.
+      .accessibilityActions {
+        ForEach(card.tagLabels) { label in
+          Button("Filter by \(label.text)") { model.filterByTag(label.tag) }
+        }
+      }
   }
 }

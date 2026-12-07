@@ -25,6 +25,8 @@ struct ShelfCardView: View {
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
   var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
+  /// A click on a tag label (item R13, `ShelfModel.filterByTag`).
+  var onTag: (AutoTag) -> Void = { _ in }
 
   /// The card colour behind text, code, links and symbols.
   static let surface = Color(white: 0.12)
@@ -309,7 +311,11 @@ struct ShelfCardView: View {
           // Brighter on a colour or photo, where grey text loses contrast.
           .foregroundStyle(.white.opacity(isFullBleed ? 0.75 : 0.62))
           .lineLimit(1)
-        Spacer(minLength: 4)
+        if card.tagLabels.isEmpty {
+          Spacer(minLength: 4)
+        } else {
+          tagLabels
+        }
         // Resting pin and star sit here, not in the top corner, so they
         // never cover the first line of a text, code or link card. On hover
         // the corner's star button shows the favourite instead.
@@ -335,6 +341,30 @@ struct ShelfCardView: View {
     .padding(.horizontal, 10)
     .padding(.bottom, 9)
     .frame(width: theme.cardSize.width, alignment: .leading)
+  }
+
+  /// Item R13: the tag labels after the age. They take only the room the
+  /// footer has left after the app icon, the age, the pin and star and the
+  /// `^⌘N` badge (`layoutPriority(-1)`: the row sizes those first). When
+  /// both labels do not fit, the second goes; when one does not fit, both
+  /// go. A label is never cut to "sta…": half a word is no use as a filter.
+  private var tagLabels: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 4) {
+        ForEach(card.tagLabels) { tagLabel($0) }
+      }
+      .padding(.trailing, 4)
+      if let first = card.tagLabels.first {
+        tagLabel(first).padding(.trailing, 4)
+      }
+      Color.clear.frame(width: 0, height: 0)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .layoutPriority(-1)
+  }
+
+  private func tagLabel(_ label: ShelfTagLabel) -> some View {
+    TagLabelButton(label: label, onFullBleed: isFullBleed, theme: theme) { onTag(label.tag) }
   }
 
   // MARK: hover buttons
@@ -440,6 +470,34 @@ private struct RowBacking: ViewModifier {
     } else {
       content.padding(8)
     }
+  }
+}
+
+/// One tag label (item R13): small grey words in a faint capsule, quieter
+/// than the age so the card's content stays first. A plain button, so its
+/// click is its own and never reaches the card's click (paste or copy).
+private struct TagLabelButton: View {
+  let label: ShelfTagLabel
+  let onFullBleed: Bool
+  let theme: ShelfTheme
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text(label.text)
+        .font(theme.font(size: 10, weight: .medium))
+        .foregroundStyle(.white.opacity(onFullBleed ? 0.8 : 0.6))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 5)
+        .frame(height: 15)
+        .background(
+          onFullBleed ? Color.black.opacity(0.35) : Color.white.opacity(0.09), in: Capsule())
+        .contentShape(Capsule())
+    }
+    .buttonStyle(.plain)
+    .help("Show only clips tagged \u{201C}\(label.text)\u{201D}")
+    .accessibilityLabel("Filter by \(label.text)")
   }
 }
 

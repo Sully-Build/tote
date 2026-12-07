@@ -611,6 +611,16 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     onAction?(paste ? .paste(id) : .copy(id))
   }
 
+  /// A click on a card's tag label (item R13): the shelf filters to that
+  /// tag exactly as typing its `@` filter does. The search box shows the
+  /// filter, so the user sees why cards went away and can delete it. Never
+  /// a paste or a copy: the label is not the card. Focus stays where it
+  /// was, so Enter and the arrows go on working on the cards.
+  public func filterByTag(_ tag: AutoTag) {
+    guard let label = ShelfTagLabel(tag) else { return }
+    searchText = label.searchText(adding: searchText)
+  }
+
   /// The pointer entered (`inside`) or left a card. A late "left" for a card
   /// the pointer already left does not clear the card it is on now.
   public func hover(_ id: Clip.ID, inside: Bool) {

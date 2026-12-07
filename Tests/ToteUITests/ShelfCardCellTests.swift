@@ -146,4 +146,20 @@ import Testing
     #expect(model.previewed == nil)
     #expect(recorder.actions.isEmpty)
   }
+
+  /// Item R13: a tag label filters the shelf by its tag, as typing the
+  /// filter does, and does nothing else: no paste, no copy, no preview, no
+  /// menu, no write.
+  @Test func aTagLabelFiltersTheShelfAndNothingElse() async throws {
+    model.settings.clickAction = .paste
+    model.settings.canPaste = true
+    let view = try await cell().cardView
+    view.onTag(.stackTrace)
+    await model.settle()
+    #expect(model.searchText == "@stacktrace")
+    #expect(recorder.actions.isEmpty)
+    #expect(model.previewed == nil)
+    #expect(model.cardMenu == nil)
+    #expect(source.favourites.isEmpty)
+  }
 }
