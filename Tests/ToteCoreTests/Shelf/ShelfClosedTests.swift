@@ -8,7 +8,7 @@ import Testing
 /// card the user had scrolled to, also while the notch was closed: with
 /// 10,000 cards loaded, each copy in any app cost a main-thread hitch and
 /// the loaded text was never released.
-@MainActor @Suite struct ShelfClosedTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ShelfClosedTests {
   let source = FakeShelfSource(ShelfModelTests.clips(ShelfModel.pageSize * 10 + 5))
   let model: ShelfModel
 

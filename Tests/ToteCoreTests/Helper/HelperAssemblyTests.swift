@@ -35,7 +35,22 @@ import Testing
 
   final class FakeSink: HelperMessageSink {
     var sent: [P.HelperMessage] = []
-    func send(_ messages: [P.HelperMessage]) { sent += messages }
+    /// Counts sends, so a test waits for one with no clock (ENV-8).
+    let sends = CountSignal()
+    func send(_ messages: [P.HelperMessage]) {
+      sent += messages
+      sends.add()
+    }
+
+    /// Waits until `condition` holds, woken by each send. No clock and no
+    /// yield count: the suite's time limit is the hang limit.
+    @MainActor func untilSent(_ condition: () -> Bool) async {
+      while !Task.isCancelled {
+        let seen = sends.count
+        if condition() { return }
+        await sends.wait(until: seen + 1)
+      }
+    }
 
     var statuses: [P.Status] {
       sent.compactMap { if case .status(let message) = $0 { message.status } else { nil } }
@@ -462,7 +477,8 @@ import Testing
     let shelf = await openShelf()
 
     shelf.use(.colorPicker)
-    for _ in 0..<100 where sink.errors.isEmpty { await Task.yield() }
+    // Woken by the send itself, not by a count of yields (ENV-8 review 1).
+    await sink.untilSent { !sink.errors.isEmpty }
 
     #expect(runner.used == [.colorPicker])
     #expect(sink.errors.map(\.message) == ["tool: could not capture the screen area"])

@@ -383,9 +383,10 @@ import os
 
     let run = Task { await rig.tools.use(.textCapture) }
     while !rig.area.isSelecting { await Task.yield() }
-    // Bounded: without a time limit no timer ever starts, and the test must
-    // fail, not wait forever.
-    for _ in 0..<10_000 where timer.waits.isEmpty { await Task.yield() }
+    // A count wait, no yield count (ENV-8 review 1). Without a time limit
+    // no timer ever starts: the suite's hang limit cancels this wait and
+    // the test fails, not waits forever.
+    await timer.started.wait(until: 1)
     guard !timer.waits.isEmpty else {
       rig.area.finish(nil)
       _ = await run.value

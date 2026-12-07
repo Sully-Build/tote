@@ -6,7 +6,7 @@ import Testing
 /// The shelf state the view draws (BUILD_PLAN S10): loading, ordering,
 /// sections, selection, keyboard, click, hover, chips, search as you type.
 /// Driven by `FakeShelfSource`; no store, no clipboard, no window.
-@MainActor @Suite struct ShelfModelTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ShelfModelTests {
   nonisolated static let now = ShelfTimeTests.now
   static var calendar: Calendar { ShelfTimeTests.calendar }
 
@@ -47,11 +47,11 @@ import Testing
     await model.settle()
   }
 
-  /// Lets main-actor work run until `condition` holds (or gives up).
-  private func waitUntil(_ condition: () -> Bool) async {
-    for _ in 0..<10_000 where !condition() {
-      await Task.yield()
-    }
+  /// Waits until `condition` holds, woken by Observation, with no clock and
+  /// no yield count (ENV-8 review 1). The suite's time limit is the hang
+  /// limit.
+  private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
+    await untilObserved(condition)
     #expect(condition())
   }
 

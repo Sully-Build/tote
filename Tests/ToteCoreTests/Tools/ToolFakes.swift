@@ -226,11 +226,14 @@ final class FakeSelectionTimer: Sendable {
 
   var waits: [Duration] { state.withLock { $0.waits } }
   var cancelled: Int { state.withLock { $0.cancelled } }
+  /// Counts waits that started, for a wait with no clock (ENV-8).
+  let started = CountSignal()
 
   func expire() { expired.fire() }
 
   @Sendable func sleep(_ duration: Duration) async throws {
     state.withLock { $0.waits.append(duration) }
+    started.add()
     await withTaskCancellationHandler {
       await expired.wait()
     } onCancel: {
