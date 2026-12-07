@@ -193,7 +193,13 @@ const helperExpected: Record<string, HelperMessage> = {
   "event.action with text": {
     type: "event.action",
     actionId: "quick-note",
-    clip: { id: "c8", kind: "text", text: 'naïve café "quoted" line one\nline two 東京 🧳 / \\', paths: [] },
+    clip: {
+      id: "c8",
+      kind: "text",
+      text: 'naïve café "quoted" line one\nline two 東京 🧳 / \\',
+      paths: [],
+      tags: ["error", "stackTrace"],
+    },
   },
   "event.action with text at the limit": {
     type: "event.action",

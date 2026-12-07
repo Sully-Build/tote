@@ -8,6 +8,9 @@ public struct SearchQuery: Sendable, Equatable {
   public var terms: [String]
   /// From `@type` tokens. Empty means any kind; several mean any of them.
   public var kinds: Set<ClipKind>
+  /// From `@tag` tokens (`@error`, `@stacktrace`, `@output`). A clip
+  /// matches when it has every one of them. Empty means any tags.
+  public var tags: Set<AutoTag>
   /// From `@app` tokens, lower-cased. A clip matches when its app name or
   /// bundle id holds one of these. Empty means any app.
   public var apps: Set<String>
@@ -21,11 +24,13 @@ public struct SearchQuery: Sendable, Equatable {
   public var screenshotsOnly: Bool
 
   public init(
-    terms: [String] = [], kinds: Set<ClipKind> = [], apps: Set<String> = [],
-    category: ClipCategory.ID? = nil, favouritesOnly: Bool = false, screenshotsOnly: Bool = false
+    terms: [String] = [], kinds: Set<ClipKind> = [], tags: Set<AutoTag> = [],
+    apps: Set<String> = [], category: ClipCategory.ID? = nil, favouritesOnly: Bool = false,
+    screenshotsOnly: Bool = false
   ) {
     self.terms = terms
     self.kinds = kinds
+    self.tags = tags
     self.apps = apps
     self.category = category
     self.favouritesOnly = favouritesOnly
@@ -39,8 +44,10 @@ public struct SearchQuery: Sendable, Equatable {
   ///   is one term; an open quote runs to the end of the text.
   /// - A word that starts with an unquoted `@` is a filter. If its name is a
   ///   type word (`@image`, `@links`, `@colour`, see `kindWords`) it filters
-  ///   by kind; any other name (`@Finder`, `@"Visual Studio"`) filters by
-  ///   app. A lone `@` is ignored, so typing `@` does not empty the shelf.
+  ///   by kind; if it is a tag word (`@error`, `@stacktrace`, see
+  ///   `tagWords`) it filters by auto-tag; any other name (`@Finder`,
+  ///   `@"Visual Studio"`) filters by app. A lone `@` is ignored, so typing
+  ///   `@` does not empty the shelf.
   /// - `@` inside a word (`ana@example.com`) is plain text.
   public static func parse(_ text: String, category: ClipCategory.ID? = nil) -> SearchQuery {
     var query = SearchQuery(category: category)
@@ -50,6 +57,8 @@ public struct SearchQuery: Sendable, Equatable {
         if name.isEmpty { continue }
         if let kind = kindWords[name] {
           query.kinds.insert(kind)
+        } else if let tag = tagWords[name] {
+          query.tags.insert(tag)
         } else {
           query.apps.insert(name)
         }
@@ -70,6 +79,16 @@ public struct SearchQuery: Sendable, Equatable {
     "color": .color, "colors": .color, "colour": .color, "colours": .color,
     "code": .code,
     "json": .json,
+  ]
+
+  /// The words that name an auto-tag after `@` (audit finding 3). Only the
+  /// tags that are not also kinds: `@json`, `@url`, `@color` and `@code`
+  /// keep meaning the kind. `@terminal` is left to the app filter, since
+  /// Terminal is an app the user filters by; `@output` names the tag.
+  static let tagWords: [String: AutoTag] = [
+    "error": .error, "errors": .error,
+    "stacktrace": .stackTrace, "stacktraces": .stackTrace, "stack-trace": .stackTrace,
+    "output": .terminalOutput, "terminal-output": .terminalOutput,
   ]
 
   private struct Word {

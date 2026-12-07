@@ -1228,15 +1228,21 @@ extension ToteProtocol {
     /// Bundle id of the app the clip was copied from, if known.
     public var sourceApp: String?
 
+    /// The auto-tags Tote found in the clip's content, in ClipTag order. Empty:
+    /// none. Absent from a helper older than this field.
+    public var tags: [ClipTag]?
+
     /// Creates a `Clip` from its fields.
     public init(
-      id: String, kind: ClipKind, text: String? = nil, paths: [String], sourceApp: String? = nil
+      id: String, kind: ClipKind, text: String? = nil, paths: [String], sourceApp: String? = nil,
+      tags: [ClipTag]? = nil
     ) {
       self.id = id
       self.kind = kind
       self.text = text
       self.paths = paths
       self.sourceApp = sourceApp
+      self.tags = tags
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1245,6 +1251,7 @@ extension ToteProtocol {
       case text
       case paths
       case sourceApp
+      case tags
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1254,6 +1261,7 @@ extension ToteProtocol {
       self.text = try container.decodeIfPresent(String.self, forKey: .text)
       self.paths = try container.decode([String].self, forKey: .paths)
       self.sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)
+      self.tags = try container.decodeIfPresent([ClipTag].self, forKey: .tags)
       guard (self.text?.utf16.count ?? 0) <= 16_384 else {
         throw DecodingError.dataCorruptedError(
           forKey: .text, in: container, debugDescription: "longer than 16384 UTF-16 code units")
@@ -1274,7 +1282,22 @@ extension ToteProtocol {
       try container.encodeIfPresent(text, forKey: .text)
       try container.encode(paths, forKey: .paths)
       try container.encodeIfPresent(sourceApp, forKey: .sourceApp)
+      try container.encodeIfPresent(tags, forKey: .tags)
     }
+  }
+
+  /// An auto-tag, computed from a clip's content when it is copied (DESIGN.md
+  /// decisions 4 and 7): error (an error message), stackTrace, terminalOutput (a
+  /// shell prompt or command output), json, url, color, code. A clip can have
+  /// several, for example a stack trace has error and stackTrace.
+  public enum ClipTag: String, CaseIterable, Codable, Equatable, Sendable {
+    case error
+    case stackTrace
+    case terminalOutput
+    case json
+    case url
+    case color
+    case code
   }
 
   /// What a clip holds.

@@ -65,7 +65,7 @@ import os
       clip
         == P.Clip(
           id: String(id), kind: P.ClipKind(rawValue: kind.rawValue)!, text: "value of \(kind)",
-          paths: [], sourceApp: "com.example.editor"))
+          paths: [], sourceApp: "com.example.editor", tags: []))
     #expect(folder.files.isEmpty)
   }
 
@@ -83,6 +83,24 @@ import os
     let sent = try exporter.clip(id).text
     #expect(sent == String(repeating: "a", count: WireText.limit - 1))
     #expect((sent?.utf16.count ?? 0) <= WireText.limit)
+  }
+
+  /// Audit finding 3: the host gets the auto-tags (Sully's "send to chat"
+  /// can use them), in wire order, so the same clip always reads the same.
+  @Test func theClipGoesWithItsAutoTagsInWireOrder() throws {
+    var clip = Self.text(.text, "Traceback (most recent call last)")
+    clip.tags = [.terminalOutput, .stackTrace, .error]
+    let id = try insert(clip)
+    #expect(try exporter.clip(id).tags == [.error, .stackTrace, .terminalOutput])
+  }
+
+  @Test(arguments: [
+    (AutoTag.error, P.ClipTag.error), (.stackTrace, .stackTrace),
+    (.terminalOutput, .terminalOutput), (.json, .json), (.url, .url), (.color, .color),
+    (.code, .code),
+  ])
+  func everyAutoTagHasItsWireTag(tag: AutoTag, wire: P.ClipTag) {
+    #expect(P.ClipTag(tag) == wire)
   }
 
   @Test func aClipWithoutAnAppGoesWithoutOne() throws {

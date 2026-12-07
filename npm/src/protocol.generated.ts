@@ -967,6 +967,11 @@ export interface Clip {
   paths: string[];
   /** Bundle id of the app the clip was copied from, if known. */
   sourceApp?: string;
+  /**
+   * The auto-tags Tote found in the clip's content, in ClipTag order.
+   * Empty: none. Absent from a helper older than this field.
+   */
+  tags?: ClipTag[];
 }
 
 /**
@@ -985,7 +990,33 @@ export function decodeClip(value: unknown, path = "$"): Clip {
     ...(object["sourceApp"] == null
       ? {}
       : { sourceApp: readString(object["sourceApp"], `${path}.sourceApp`) }),
+    ...(object["tags"] == null
+      ? {}
+      : { tags: readArray(object["tags"], `${path}.tags`, decodeClipTag) }),
   };
+}
+
+/**
+ * An auto-tag, computed from a clip's content when it is copied (DESIGN.md
+ * decisions 4 and 7): error (an error message), stackTrace, terminalOutput
+ * (a shell prompt or command output), json, url, color, code. A clip can
+ * have several, for example a stack trace has error and stackTrace.
+ */
+export type ClipTag =
+  | "error"
+  | "stackTrace"
+  | "terminalOutput"
+  | "json"
+  | "url"
+  | "color"
+  | "code";
+
+/** Every ClipTag, in schema order. */
+export const clipTagValues: readonly ClipTag[] = ["error", "stackTrace", "terminalOutput", "json", "url", "color", "code"];
+
+/** Checks that `value` is a valid ClipTag. */
+export function decodeClipTag(value: unknown, path = "$"): ClipTag {
+  return readEnum(value, path, clipTagValues);
 }
 
 /** What a clip holds. */

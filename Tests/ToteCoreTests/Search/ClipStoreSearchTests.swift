@@ -20,7 +20,7 @@ import os
   @discardableResult
   private func add(
     _ text: String?, kind: ClipKind = .text, app: String? = "com.apple.TextEdit",
-    appName: String? = "TextEdit", ocr: String? = nil
+    appName: String? = "TextEdit", ocr: String? = nil, tags: Set<AutoTag> = []
   ) throws -> Clip.ID {
     clock.advance(seconds: 1)
     let data = Data((text ?? "image \(UUID())").utf8)
@@ -28,7 +28,7 @@ import os
     let id = try store.insert(
       NewClip(
         items: [[.init(type: type, data: data)]], kind: kind, text: text, sourceApp: app,
-        sourceAppName: appName)
+        sourceAppName: appName, tags: tags)
     ).clip.id
     if let ocr { try store.setOCRText(ocr, clipID: id) }
     return id
@@ -230,6 +230,30 @@ import os
     try add("let y = 1", kind: .code, app: "com.microsoft.VSCode", appName: "Code")
 
     #expect(try search("@vscode @code fetch") == [hit])
+  }
+
+  // MARK: tags
+
+  /// Audit finding 3: the auto-tags stored with a clip are searchable.
+  @Test func aTagFilterKeepsOnlyClipsWithThatTag() throws {
+    let error = try add("TypeError: x is undefined", tags: [.error])
+    let trace = try add("Traceback (most recent call last)", tags: [.error, .stackTrace])
+    try add("error handling notes")
+    let shell = try add("$ ls -la", tags: [.terminalOutput])
+
+    #expect(try search("@error") == [trace, error])
+    #expect(try search("@stacktrace") == [trace])
+    #expect(try search("@output") == [shell])
+  }
+
+  @Test func everyTagFilterMustHoldWithTheRestOfTheQuery() throws {
+    try add("TypeError: x is undefined", tags: [.error])
+    let trace = try add("Traceback: x failed", tags: [.error, .stackTrace])
+    let other = try add("Traceback: y failed", tags: [.error, .stackTrace])
+
+    #expect(try search("@error @stacktrace") == [other, trace])
+    #expect(try search("@error @stacktrace x") == [trace])
+    #expect(try search("@error @output").isEmpty)
   }
 
   // MARK: pages

@@ -467,9 +467,19 @@
         "sourceApp": {
           "type": "string",
           "description": "Bundle id of the app the clip was copied from, if known."
+        },
+        "tags": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ClipTag" },
+          "description": "The auto-tags Tote found in the clip's content, in ClipTag order. Empty: none. Absent from a helper older than this field."
         }
       },
       "required": ["id", "kind", "paths"]
+    },
+    "ClipTag": {
+      "description": "An auto-tag, computed from a clip's content when it is copied (DESIGN.md decisions 4 and 7): error (an error message), stackTrace, terminalOutput (a shell prompt or command output), json, url, color, code. A clip can have several, for example a stack trace has error and stackTrace.",
+      "type": "string",
+      "enum": ["error", "stackTrace", "terminalOutput", "json", "url", "color", "code"]
     },
     "ClipKind": {
       "description": "What a clip holds.",

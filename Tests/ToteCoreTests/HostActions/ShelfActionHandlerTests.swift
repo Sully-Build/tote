@@ -74,7 +74,7 @@ import Testing
               actionId: "send-to-chat",
               clip: P.Clip(
                 id: String(id), kind: .text, text: "hello", paths: [],
-                sourceApp: "com.example.editor")))
+                sourceApp: "com.example.editor", tags: [])))
         ]
       ])
     #expect(closes == 1)

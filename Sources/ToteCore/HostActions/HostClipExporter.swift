@@ -101,9 +101,12 @@ public struct HostClipExporter: Sendable {
     case .file: paths = try filePaths(of: clip)
     case .text, .link, .color, .code, .json: paths = []
     }
+    // In wire order, so the same clip always reads the same to the host.
+    let tags = try store.tags(of: id).map(ToteProtocol.ClipTag.init)
     return .forHost(
       id: String(id), kind: ToteProtocol.ClipKind(clip.kind), text: clip.text, paths: paths,
-      sourceApp: clip.sourceApp)
+      sourceApp: clip.sourceApp,
+      tags: ToteProtocol.ClipTag.allCases.filter(tags.contains))
   }
 
   /// File name extensions for the picture types a card draws.
@@ -138,6 +141,23 @@ public struct HostClipExporter: Sendable {
         else { return nil }
         return url.path
       }
+  }
+}
+
+extension ToteProtocol.ClipTag {
+  /// The store keeps tags by `AutoTag` raw value (`stack-trace`); the wire
+  /// uses lowerCamelCase (`stackTrace`). The switch makes a new tag on
+  /// either side a build error here.
+  public init(_ tag: AutoTag) {
+    switch tag {
+    case .error: self = .error
+    case .stackTrace: self = .stackTrace
+    case .terminalOutput: self = .terminalOutput
+    case .json: self = .json
+    case .url: self = .url
+    case .color: self = .color
+    case .code: self = .code
+    }
   }
 }
 

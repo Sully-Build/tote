@@ -35,7 +35,7 @@ extension ClipStore {
 
   /// Clips that match every part of `query`, newest first (last copy time,
   /// then newest id). Free-text terms must all match (text or OCR text,
-  /// ignoring case); `@type` kinds, `@app` names and the category narrow
+  /// ignoring case); `@type` kinds, `@tag` tags, `@app` names and the category narrow
   /// the result. An empty query lists every clip.
   ///
   /// `textPrefix` cuts `text` and `ocrText` of each result to that many
@@ -95,6 +95,11 @@ extension ClipStore {
       let kinds = query.kinds.map(\.rawValue).sorted()
       sql.add(
         "kind IN (\(Array(repeating: "?", count: kinds.count).joined(separator: ", ")))", kinds)
+    }
+    // One condition per tag, so a clip must have them all. The index on
+    // `clip_tags.tag` serves each lookup.
+    for tag in query.tags.map(\.rawValue).sorted() {
+      sql.add("id IN (SELECT clip_id FROM clip_tags WHERE tag = ?)", tag)
     }
     if !query.apps.isEmpty {
       var parts: [String] = []

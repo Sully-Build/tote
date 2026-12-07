@@ -173,7 +173,9 @@ Events:
 
 - `status`: the status changed.
 - `action`: the user picked one of your actions on a clip. `clip` has `id`,
-  `kind`, `text` (cut to 16,384 UTF-16 units), `paths` and `sourceApp`.
+  `kind`, `text` (cut to 16,384 UTF-16 units), `paths`, `sourceApp` and
+  `tags` (auto-tags such as `error`, `stackTrace`, `terminalOutput`; empty
+  when there are none).
   Images and files come as paths, never as bytes. An image is a file under
   `<dataDir>/exports/`, kept about a day; copy it if you need it longer.
 - `error`: `{ code, message }`. Codes from the helper: `badMessage`,

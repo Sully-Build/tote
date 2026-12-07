@@ -47,6 +47,22 @@ import Testing
     ("@image @link", SearchQuery(kinds: [.image, .link])),
     ("@image @images", SearchQuery(kinds: [.image])),
 
+    // @tag: an auto-tag word (audit finding 3), any case. Several must
+    // all hold: a clip can have many tags, unlike one kind.
+    ("@error", SearchQuery(tags: [.error])),
+    ("@Errors", SearchQuery(tags: [.error])),
+    ("@stacktrace", SearchQuery(tags: [.stackTrace])),
+    ("@stack-trace", SearchQuery(tags: [.stackTrace])),
+    ("@output", SearchQuery(tags: [.terminalOutput])),
+    ("@terminal-output", SearchQuery(tags: [.terminalOutput])),
+    ("@error @stacktrace", SearchQuery(tags: [.error, .stackTrace])),
+    ("@error null", SearchQuery(terms: ["null"], tags: [.error])),
+    // Tag names that are also kind words stay kinds, as before.
+    ("@json", SearchQuery(kinds: [.json])),
+    ("@url", SearchQuery(kinds: [.link])),
+    // `@terminal` stays an app filter: Terminal is an app users filter by.
+    ("@terminal", SearchQuery(apps: ["terminal"])),
+
     // @app: any other name. Lower-cased, matched loosely by the search.
     ("@Finder", SearchQuery(apps: ["finder"])),
     ("@safari @Notes", SearchQuery(apps: ["safari", "notes"])),

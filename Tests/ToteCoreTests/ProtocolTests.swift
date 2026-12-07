@@ -215,7 +215,8 @@ let expectedMessages: [String: AnyMessage] = [
           id: "c8",
           kind: .text,
           text: "naïve café \"quoted\" line one\nline two 東京 🧳 / \\",
-          paths: []
+          paths: [],
+          tags: [.error, .stackTrace]
         )
       )
     )
