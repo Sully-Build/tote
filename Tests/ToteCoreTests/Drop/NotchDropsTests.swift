@@ -284,6 +284,34 @@ import Testing
     #expect(rig.notch.phase(on: rig.laptop) == .open)
   }
 
+  /// A copy stored right after the drop, before the shelf has loaded: the
+  /// dropped card stays the selected one, even though it is no longer first.
+  @Test func aCopyRightAfterTheDropDoesNotTakeTheSelection() async throws {
+    let worker = HeldWorker()
+    let rig = try NotchDropRig(worker: worker)
+    try await rig.historyOf("one", "two")
+    worker.runAll()
+    await rig.shelf.settle()
+    rig.shelf.handle(ShelfKeyPress(.right))
+    #expect(rig.shelf.selection != nil)
+
+    rig.startDrag(Self.text)
+    rig.move(to: Self.onLaptopNotch)
+    rig.drop(Self.text)
+    worker.runAll()
+    rig.pipelineRig.storeClock.advance(seconds: 1)
+    rig.pipelineRig.copyText("copied at once after")
+    rig.pipelineRig.poll()
+    worker.runAll()
+    await rig.shelf.settle()
+
+    let dropped = try #require(try rig.clips().first { $0.text == "dropped words" })
+    #expect(rig.outcomes == [.stored(dropped.id)])
+    // The copy is newer, so the dropped card is second.
+    #expect(rig.shelf.entries.map(\.id).dropFirst().first == dropped.id)
+    #expect(rig.shelf.selection == dropped.id)
+  }
+
   /// The drag's app is the app in front: the notch never takes focus, so
   /// the app the drag came from is still active.
   @Test func theClipNamesTheAppInFront() async throws {
