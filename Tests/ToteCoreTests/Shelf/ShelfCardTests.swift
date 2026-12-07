@@ -157,7 +157,7 @@ import Testing
     ]
     for (name, text) in shapes {
       for kind in [ClipKind.text, .code, .json, .link, .color, .image] {
-        let card = expectWithinBudget(.milliseconds(50)) {
+        let card = expectWithinBudget(.milliseconds(20)) {
           Self.card(Self.clip(kind, text: text))
         }
         #expect(card.title.count <= ShelfCard.titleLimit + 1, "\(name)")

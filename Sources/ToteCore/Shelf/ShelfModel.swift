@@ -1,0 +1,377 @@
+import Foundation
+import Observation
+
+/// What a click on a card does (DESIGN.md decision 24). The host sends it in
+/// settings (`ToteProtocol.ClickAction`); W1 maps one to the other.
+public enum ShelfClickAction: Sendable, Hashable {
+  case paste, copy
+}
+
+public struct ShelfSettings: Sendable, Hashable {
+  public var clickAction: ShelfClickAction
+  /// Accessibility is granted, so Tote can paste into the app in front.
+  /// Without it, Enter and a paste click copy instead (DESIGN.md
+  /// decision 15).
+  public var canPaste: Bool
+
+  public init(clickAction: ShelfClickAction = .paste, canPaste: Bool = true) {
+    self.clickAction = clickAction
+    self.canPaste = canPaste
+  }
+}
+
+/// The shelf's buttons in row 1 (DESIGN.md section 3).
+public enum ShelfTool: Sendable, Hashable, CaseIterable {
+  /// Calls the host app (decision 17; S16).
+  case quickNote
+  /// Select a screen area and OCR it (S15).
+  case textCapture
+  /// S15.
+  case colorPicker
+  /// Switch to the expanded view (S12).
+  case expand
+}
+
+/// What the shelf asks the rest of the helper to do. The shelf never
+/// writes the clipboard or sends keys itself: S8 pastes and copies, and
+/// closes the notch after a paste (`NotchModel.didPaste`).
+public enum ShelfAction: Sendable, Hashable {
+  case paste(Clip.ID)
+  case copy(Clip.ID)
+  case tool(ShelfTool)
+  /// The "+" chip. S12 owns creating categories.
+  case newCategory
+}
+
+/// What the card area shows.
+public enum ShelfDisplay: Sendable, Hashable {
+  /// The first page has not arrived yet.
+  case loading
+  case cards
+  /// No clips at all.
+  case empty
+  /// Clips exist, but none match the search text or chip.
+  case noResults
+  /// The source failed and there is nothing to show.
+  case failed
+}
+
+/// One card in the row, with the title of the day section it starts.
+public struct ShelfEntry: Sendable, Equatable, Identifiable {
+  public let card: ShelfCard
+  /// "Today", "Yesterday", ... on the first card of each day section.
+  public let sectionTitle: String?
+  public var id: Clip.ID { card.id }
+}
+
+/// The shelf: the one state the ToteUI shelf draws, and every decision it
+/// needs (BUILD_PLAN S10). The view sends key presses, clicks, hovers and
+/// chip taps here and draws what comes back.
+@MainActor @Observable public final class ShelfModel {
+  /// Cards per page. The row scrolls sideways, so a page is about 15
+  /// screens of cards; more load as the end comes near.
+  nonisolated public static let pageSize = 60
+  /// Load the next page when a card this close to the end shows or is
+  /// selected.
+  nonisolated public static let loadMoreDistance = 10
+
+  public private(set) var entries: [ShelfEntry] = []
+  public private(set) var chips: [ShelfChip] = ShelfChip.row(categories: [])
+  public private(set) var filter: ShelfFilter = .all
+  /// The search box. Setting it searches again and selects the best match.
+  public var searchText = "" {
+    didSet { if searchText != oldValue { reload(keepSelection: false) } }
+  }
+  public private(set) var selection: Clip.ID?
+  public var focus: ShelfFocus = .cards
+  public private(set) var hovered: Clip.ID?
+  /// The card shown in the preview panel (S11 draws it).
+  public private(set) var previewed: Clip.ID?
+  public var settings = ShelfSettings()
+  /// Receives paste, copy, tool and "+" requests.
+  @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
+
+  public var cards: [ShelfCard] { entries.map(\.card) }
+
+  public var display: ShelfDisplay {
+    if !entries.isEmpty { return .cards }
+    if failed { return .failed }
+    if !loaded { return .loading }
+    return searchText.isEmpty && filter == .all ? .empty : .noResults
+  }
+
+  /// No first page yet since `opened()`: shows `.loading`. Later loads keep
+  /// the old cards on screen until the new ones arrive, so typing does not
+  /// flash a spinner on every key.
+  private var loaded = false
+  private var failed = false
+  private var next: SearchCursor?
+  private var query: SearchQuery?
+  private var slots: [Clip.ID: QuickPasteSlot] = [:]
+  private var items: [ShelfItem] = []
+
+  @ObservationIgnored private let source: any ShelfSource
+  @ObservationIgnored private let now: @Sendable () -> Date
+  @ObservationIgnored private let calendar: Calendar
+  /// Bumped by every reload. A load that finishes after a newer one started
+  /// is dropped, so a slow search for "in" never replaces the results of
+  /// "invoice" that the user typed after it.
+  @ObservationIgnored private var generation = 0
+  @ObservationIgnored private var loadingMore = false
+  @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
+  @ObservationIgnored private var nextTaskID = 0
+
+  public init(
+    source: any ShelfSource, now: @escaping @Sendable () -> Date = Date.init,
+    calendar: Calendar = .current
+  ) {
+    self.source = source
+    self.now = now
+    self.calendar = calendar
+  }
+
+  // MARK: - Opening and loading
+
+  /// The shelf opened: a fresh start with the newest clip selected and the
+  /// keyboard on the cards. The chip filter stays, the search text does not.
+  public func opened() {
+    focus = .cards
+    hovered = nil
+    previewed = nil
+    loaded = false
+    if searchText.isEmpty {
+      reload(keepSelection: false)
+    } else {
+      searchText = ""
+    }
+  }
+
+  /// Loads again and keeps the selected card if it is still there. Call it
+  /// when the history changes under the shelf (a new copy, a deletion).
+  public func refresh() {
+    reload(keepSelection: true)
+  }
+
+  /// Waits until every load and write started so far has finished.
+  public func settle() async {
+    while let task = tasks.values.first {
+      await task.value
+    }
+  }
+
+  private func reload(keepSelection: Bool) {
+    generation += 1
+    let generation = generation
+    let query = filter.query(searchText: searchText)
+    self.query = query
+    loadingMore = false
+    run { [source] in
+      do {
+        async let newest = source.newest(limit: QuickPasteSlot.count)
+        async let categories = source.categories()
+        let page =
+          if let query {
+            try await source.page(query, limit: Self.pageSize, after: nil)
+          } else {
+            ShelfPage(items: [], next: nil)
+          }
+        let (newestIDs, categoryList) = try await (newest, categories)
+        guard generation == self.generation else { return }
+        if case .category(let id) = self.filter, !categoryList.contains(where: { $0.id == id }) {
+          // The category was deleted under the shelf.
+          self.filter = .all
+          self.chips = ShelfChip.row(categories: categoryList)
+          self.reload(keepSelection: keepSelection)
+          return
+        }
+        self.chips = ShelfChip.row(categories: categoryList)
+        self.slots = QuickPasteSlot.slots(newestFirst: newestIDs)
+        self.failed = false
+        self.loaded = true
+        self.show(page.items, next: page.next, keepSelection: keepSelection)
+      } catch {
+        guard generation == self.generation else { return }
+        self.failed = true
+        self.loaded = true
+        self.show([], next: nil, keepSelection: false)
+      }
+    }
+  }
+
+  private func loadMoreIfNear(_ id: Clip.ID) {
+    guard let next, let query, !loadingMore,
+      let index = entries.firstIndex(where: { $0.id == id }),
+      index >= entries.count - Self.loadMoreDistance
+    else { return }
+    loadingMore = true
+    let generation = generation
+    run { [source] in
+      let page = try? await source.page(query, limit: Self.pageSize, after: next)
+      guard generation == self.generation else { return }
+      self.loadingMore = false
+      guard let page else { return }
+      let known = Set(self.items.map(\.clip.id))
+      let added = page.items.filter { !known.contains($0.clip.id) }
+      self.show(self.items + added, next: page.next, keepSelection: true)
+    }
+  }
+
+  /// Starts main-actor work and keeps it until it ends, for `settle()`.
+  private func run(_ work: @escaping @MainActor () async -> Void) {
+    let id = nextTaskID
+    nextTaskID += 1
+    tasks[id] = Task { @MainActor in
+      await work()
+      self.tasks[id] = nil
+    }
+  }
+
+  private func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
+    self.items = items
+    self.next = next
+    let now = now()
+    var entries: [ShelfEntry] = []
+    entries.reserveCapacity(items.count)
+    var day: ShelfSectionDay?
+    for item in items {
+      let itemDay = ShelfSectionDay(for: item.clip.copiedAt, now: now, calendar: calendar)
+      let card = ShelfCard(item, now: now, slot: slots[item.clip.id])
+      entries.append(ShelfEntry(card: card, sectionTitle: itemDay == day ? nil : itemDay.title))
+      day = itemDay
+    }
+    self.entries = entries
+
+    let ids = Set(entries.map(\.id))
+    if !(keepSelection && selection.map(ids.contains) == true) {
+      selection = entries.first?.id
+    }
+    if let previewed, !ids.contains(previewed) { self.previewed = nil }
+    if previewed != nil { previewed = selection }
+    if let hovered, !ids.contains(hovered) { self.hovered = nil }
+  }
+
+  // MARK: - Keyboard
+
+  /// A key press in the open shelf. Returns `false` for keys the shelf does
+  /// not use, so they go on to the text field or to macOS.
+  @discardableResult
+  public func handle(_ press: ShelfKeyPress) -> Bool {
+    guard let command = ShelfKeyMap.command(for: press, focus: focus) else { return false }
+    perform(command)
+    return true
+  }
+
+  public func perform(_ command: ShelfCommand) {
+    switch command {
+    case .move(let move):
+      self.move(move)
+    case .togglePreview:
+      guard let selection else { return }
+      previewed = previewed == nil ? selection : nil
+    case .activate:
+      guard let selection else { return }
+      onAction?(settings.canPaste ? .paste(selection) : .copy(selection))
+    case .copy:
+      guard let selection else { return }
+      onAction?(.copy(selection))
+    case .focusSearch(let typing):
+      focus = .search
+      if let typing { searchText += typing }
+    case .deleteBackwardInSearch:
+      focus = .search
+      if !searchText.isEmpty { searchText.removeLast() }
+    case .focusCards:
+      focus = .cards
+    }
+  }
+
+  private func move(_ move: ShelfMove) {
+    guard !entries.isEmpty else { return }
+    let current = selection.flatMap { id in entries.firstIndex { $0.id == id } }
+    let index: Int
+    switch (move, current) {
+    case (.first, _), (_, nil): index = 0
+    case (.last, _): index = entries.count - 1
+    case (.previous, let current?): index = max(current - 1, 0)
+    case (.next, let current?): index = min(current + 1, entries.count - 1)
+    }
+    select(entries[index].id)
+  }
+
+  private func select(_ id: Clip.ID) {
+    selection = id
+    if previewed != nil { previewed = id }
+    loadMoreIfNear(id)
+  }
+
+  // MARK: - Pointer
+
+  public func isSelected(_ id: Clip.ID) -> Bool { selection == id }
+
+  /// The preview and favourite buttons show on the card under the pointer
+  /// (DESIGN.md section 3).
+  public func showsButtons(on id: Clip.ID) -> Bool { hovered == id }
+
+  public func click(_ id: Clip.ID) {
+    select(id)
+    let paste = settings.clickAction == .paste && settings.canPaste
+    onAction?(paste ? .paste(id) : .copy(id))
+  }
+
+  /// The pointer entered (`inside`) or left a card. A late "left" for a card
+  /// the pointer already left does not clear the card it is on now.
+  public func hover(_ id: Clip.ID, inside: Bool) {
+    if inside {
+      hovered = id
+    } else if hovered == id {
+      hovered = nil
+    }
+  }
+
+  /// The eye button.
+  public func togglePreview(of id: Clip.ID) {
+    if previewed == id {
+      previewed = nil
+    } else {
+      selection = id
+      previewed = id
+    }
+  }
+
+  /// The star button. Writes to the store, then loads again.
+  public func toggleFavourite(_ id: Clip.ID) {
+    guard let card = entries.first(where: { $0.id == id })?.card else { return }
+    run { [source] in
+      try? await source.setFavourite(!card.isFavourite, clipID: id)
+      self.refresh()
+    }
+  }
+
+  /// The row of cards scrolled a card into view.
+  public func cardAppeared(_ id: Clip.ID) {
+    loadMoreIfNear(id)
+  }
+
+  // MARK: - Chips and tools
+
+  public func tap(_ chip: ShelfChip) {
+    if let filter = chip.filter(afterTapWhen: filter) {
+      self.filter = filter
+      reload(keepSelection: false)
+    } else if chip == .newCategory {
+      onAction?(.newCategory)
+    }
+  }
+
+  /// A kind picked in the types chip's menu; `nil` is "All types". Picking
+  /// the kind that is already on turns it off.
+  public func pick(kind: ClipKind?) {
+    let picked: ShelfFilter = kind.map { .kind($0) } ?? .all
+    filter = picked == filter ? .all : picked
+    reload(keepSelection: false)
+  }
+
+  public func use(_ tool: ShelfTool) {
+    onAction?(.tool(tool))
+  }
+}
