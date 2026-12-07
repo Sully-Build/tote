@@ -100,7 +100,10 @@ import Testing
     ("GitHub fine-grained token", "github_pat_" + body(22) + "_" + body(59), .apiKey),
     ("GitLab token", "glpat-" + body(20), .apiKey),
     ("Slack bot token", "xoxb-" + "1234567890-" + body(24), .apiKey),
-    ("Slack webhook", "https://hooks.slack.com/services/" + "T0001ABCD/B0002EFGH/" + body(24), .apiKey),
+    (
+      "Slack webhook", "https://hooks.slack.com/services/" + "T0001ABCD/B0002EFGH/" + body(24),
+      .apiKey
+    ),
     ("Stripe secret key", "sk_" + "live_" + body(24), .apiKey),
     ("Stripe test key", "sk_" + "test_" + body(24), .apiKey),
     ("Stripe restricted key", "rk_" + "live_" + body(24), .apiKey),
@@ -152,7 +155,9 @@ import Testing
     ("lowercase key", "api_key=k9f8g7h6j5", .envSecret),
     ("Windows line ends", "PORT=3000\r\nDB_PASSWORD=hunter22\r\n", .envSecret),
     ("inline comment", "DB_PASSWORD=hunter22 # prod", .envSecret),
-    ("URL with a password", "DATABASE_URL=postgres://app:pa55word@db.internal:5432/app", .envSecret),
+    (
+      "URL with a password", "DATABASE_URL=postgres://app:pa55word@db.internal:5432/app", .envSecret
+    ),
     // Near-misses.
     ("no secret in the names", "PORT=3000\nNODE_ENV=production\nLOG_LEVEL=debug", nil),
     ("empty value", "DB_PASSWORD=", nil),

@@ -25,6 +25,17 @@ public struct CopyCandidate: Equatable, Sendable {
   }
 }
 
+extension CopyCandidate: CustomStringConvertible, CustomDebugStringConvertible {
+  /// Types, app and sizes only: the text is the user's clipboard content and
+  /// must never reach a log or a crash report (AGENTS.md rule 7).
+  public var description: String {
+    let app = sourceAppBundleID ?? "unknown"
+    return "CopyCandidate(types: \(types), app: \(app), bytes: \(byteCount), \(texts.count) text)"
+  }
+
+  public var debugDescription: String { description }
+}
+
 /// Whether a copy is stored.
 public enum CopyDecision: Equatable, Sendable {
   case keep

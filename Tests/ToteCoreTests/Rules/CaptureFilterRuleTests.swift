@@ -18,7 +18,8 @@ import Testing
       CaptureRules(ignoredApps: ["com.example.Vault"]), .skip(.ignoredApp("com.example.vault"))
     ),
     (
-      "ignored app, other case", CopyCandidate(types: [text], sourceAppBundleID: "COM.EXAMPLE.VAULT"),
+      "ignored app, other case",
+      CopyCandidate(types: [text], sourceAppBundleID: "COM.EXAMPLE.VAULT"),
       CaptureRules(ignoredApps: [" com.example.vault "]), .skip(.ignoredApp("com.example.vault"))
     ),
     (
@@ -26,7 +27,8 @@ import Testing
       CaptureRules(ignoredApps: ["com.example.Vault"]), .keep
     ),
     (
-      "ignored id is only a prefix", CopyCandidate(types: [text], sourceAppBundleID: "com.example.VaultHelper"),
+      "ignored id is only a prefix",
+      CopyCandidate(types: [text], sourceAppBundleID: "com.example.VaultHelper"),
       CaptureRules(ignoredApps: ["com.example.Vault"]), .keep
     ),
     (
@@ -47,7 +49,8 @@ import Testing
       CaptureRules(maxItemBytes: 5 * mb), .skip(.tooLarge(byteCount: 5 * mb + 1, limit: 5 * mb))
     ),
     (
-      "no limit", CopyCandidate(types: [text], byteCount: 900 * mb), CaptureRules(maxItemBytes: nil),
+      "no limit", CopyCandidate(types: [text], byteCount: 900 * mb),
+      CaptureRules(maxItemBytes: nil),
       .keep
     ),
     // Order: pause first, then types, then app, then size, then patterns.
@@ -71,7 +74,8 @@ import Testing
     ),
     // Pattern checks: on by default, and can be turned off.
     (
-      "patterns on by default", CopyCandidate(types: [text], texts: ["-----BEGIN PRIVATE KEY-----"]),
+      "patterns on by default",
+      CopyCandidate(types: [text], texts: ["-----BEGIN PRIVATE KEY-----"]),
       CaptureRules(), .skip(.sensitiveContent(.privateKey))
     ),
     (
@@ -87,7 +91,9 @@ import Testing
   ]
 
   @Test(arguments: cases)
-  func rulesDecide(name: String, candidate: CopyCandidate, rules: CaptureRules, expected: CopyDecision) {
+  func rulesDecide(
+    name: String, candidate: CopyCandidate, rules: CaptureRules, expected: CopyDecision
+  ) {
     #expect(CaptureFilter.decide(candidate, rules: rules) == expected, "\(name)")
   }
 
