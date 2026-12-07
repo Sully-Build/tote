@@ -20,6 +20,7 @@ import path from "node:path";
 import {
   PROTOCOL_VERSION,
   decodeHostMessage,
+  type DefaultCategory,
   type HelperMessage,
   type HostAction,
   type PasteboardAccessMessage,
@@ -77,6 +78,8 @@ export interface FakeScenario {
   clearedCount?: number;
   /** Answer history.clear with event.error internal (no history open). */
   refuseClear?: boolean;
+  /** Answer defaultCategories.set with event.error badMessage, as the real helper does for a bad list. */
+  refuseDefaultCategories?: boolean;
 }
 
 export interface FakeLogEntry {
@@ -91,6 +94,8 @@ export interface FakeLogEntry {
   settings?: Settings;
   /** For a received actions.set: the actions it carried. */
   actions?: HostAction[];
+  /** For a received defaultCategories.set: the defaults it carried. */
+  categories?: DefaultCategory[];
 }
 
 const args = process.argv.slice(2);
@@ -207,6 +212,9 @@ function handle(line: string): void {
     id: message.id,
     ...(message.type === "settings.set" ? { settings: message.settings } : {}),
     ...(message.type === "actions.set" ? { actions: message.actions } : {}),
+    ...(message.type === "defaultCategories.set"
+      ? { categories: message.categories }
+      : {}),
   });
   if (scenario.exitOnRequest) process.exit(1);
   if (scenario.ignoreRequests) return;
@@ -252,6 +260,24 @@ function handle(line: string): void {
       actions = message.actions;
       write({ type: "actions", replyTo: message.id, actions });
       for (const extra of scenario.afterActions ?? []) write(extra);
+      break;
+    case "defaultCategories.set":
+      // The fake keeps no record of seen ids: that is the real helper's
+      // store (ToteCore tests). It answers as for a first start.
+      if (scenario.refuseDefaultCategories) {
+        write({
+          type: "event.error",
+          code: "badMessage",
+          message: "fake: default categories refused",
+          replyTo: message.id,
+        });
+        break;
+      }
+      write({
+        type: "defaultCategories",
+        replyTo: message.id,
+        added: message.categories.map((category) => category.id),
+      });
       break;
     case "pasteboard.requestAccess": {
       if (scenario.refusePasteboardRequest) {

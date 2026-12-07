@@ -61,6 +61,13 @@ public final class HelperSession {
   /// once with an `internal` error.
   public var onClearHistory: ((ToteProtocol.HistoryClearMessage) -> Void)?
 
+  /// Adds the host's default categories to the history (R5) and returns
+  /// the answer. Called only with a list `DefaultCategoryCheck` accepts.
+  /// While it is `nil` (`--headless`, or no store) the request fails at
+  /// once with an `internal` error.
+  public var onDefaultCategories:
+    ((ToteProtocol.DefaultCategoriesSetMessage) -> ToteProtocol.HelperMessage)?
+
   private let currentStatus: () -> ToteProtocol.Status
   private var lastStatus: ToteProtocol.Status?
 
@@ -146,6 +153,15 @@ public final class HelperSession {
       }
       onClearHistory(request)
       return nil
+    case .defaultCategoriesSet(let request):
+      // Refused whole, nothing added or recorded: the same rule as actions.
+      if let problem = DefaultCategoryCheck.problem(in: request.categories) {
+        return error(.badMessage, problem, replyTo: request.id)
+      }
+      guard let onDefaultCategories else {
+        return error(.internal, "no clip history is open", replyTo: request.id)
+      }
+      return onDefaultCategories(request)
     }
   }
 
@@ -202,6 +218,7 @@ public enum HelperOutput {
     case .pasteboardAccess: ToteProtocol.PasteboardAccessMessage.messageType
     case .actions: ToteProtocol.ActionsMessage.messageType
     case .historyCleared: ToteProtocol.HistoryClearedMessage.messageType
+    case .defaultCategories: ToteProtocol.DefaultCategoriesMessage.messageType
     }
   }
 

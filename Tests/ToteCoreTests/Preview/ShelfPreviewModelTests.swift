@@ -64,7 +64,10 @@ import Testing
     model.handle(ShelfKeyPress(.right))
     await model.settle()
     #expect(model.preview.state?.body == .text("clip 2"))
-    #expect(previewSource.calls == [1, 2])
+    // Two loads may reach the source in either order: the model promises
+    // which clip is shown, not an order between loads. A stale load is
+    // dropped (`detailsOfACardAlreadyLeftAreDropped`).
+    #expect(previewSource.calls.sorted() == [1, 2])
     space()
     #expect(model.preview.state == nil)
   }

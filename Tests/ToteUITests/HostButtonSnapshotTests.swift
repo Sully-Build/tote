@@ -51,7 +51,8 @@ import Testing
 
   // MARK: in the shelf
 
-  /// A text card: the send menu, one host button, eye, star.
+  /// A text card: one host button, eye, star, three dots (R3: no send
+  /// menu).
   @Test func aHoveredCardWithOneHostButton() async {
     let model = await loaded([Self.chat, Self.quickNote])
     model.hover(2, inside: true)
@@ -105,7 +106,7 @@ import Testing
       ShelfFixtures.items[3], now: ShelfFixtures.now, slot: QuickPasteSlot(digit: 4))
     let view = ShelfCardView(
       card: card, isSelected: false, showsButtons: true, resources: resources,
-      actions: buttons + [Self.quickNote], hostButtons: buttons
+      hostButtons: buttons
     )
     .padding(8)
     .background(Color.black)

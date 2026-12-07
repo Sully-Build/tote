@@ -159,6 +159,19 @@ const hostExpected: Record<string, HostMessage> = {
       theme: {},
     },
   },
+  "defaultCategories.set": {
+    type: "defaultCategories.set",
+    id: "r12",
+    categories: [
+      { id: "prompts", name: "Prompts", color: "purple" },
+      { id: "snippets", name: "Snippets", color: "teal" },
+    ],
+  },
+  "defaultCategories.set with no categories": {
+    type: "defaultCategories.set",
+    id: "r13",
+    categories: [],
+  },
   "history.clear": { type: "history.clear", id: "r9" },
 };
 
@@ -189,6 +202,11 @@ const helperExpected: Record<string, HelperMessage> = {
       clickAction: "paste",
       screens: [],
     },
+  },
+  defaultCategories: {
+    type: "defaultCategories",
+    replyTo: "r12",
+    added: ["snippets"],
   },
   "event.action": {
     type: "event.action",

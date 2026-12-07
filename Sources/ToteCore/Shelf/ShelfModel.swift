@@ -516,6 +516,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// (DESIGN.md section 3).
   public func showsButtons(on id: Clip.ID) -> Bool { hovered == id }
 
+  /// The three-dot button that opens the card's menu (item R3) shows on the
+  /// card under the pointer and also on the selected card: else a user who
+  /// only uses the keyboard never sees that a card has a menu, and the
+  /// right click is the only way to put a clip in a category.
+  public func showsMoreButton(on id: Clip.ID) -> Bool { hovered == id || selection == id }
+
   public func click(_ id: Clip.ID) {
     select(id)
     let paste = settings.clickAction == .paste && settings.canPaste

@@ -112,8 +112,8 @@ private struct VerticalFade: View {
 }
 
 /// One card with everything the pointer can do to it: click, hover, the
-/// host's buttons, the eye and star buttons, and the right-click menu. Shared by the shelf's
-/// row and the expanded grid.
+/// host's buttons, the eye and star buttons, and the card menu (right click
+/// and three dots). Shared by the shelf's row and the expanded grid.
 struct ShelfCardCell: View {
   let model: ShelfModel
   let card: ShelfCard
@@ -126,14 +126,18 @@ struct ShelfCardCell: View {
     ShelfCardView(
       card: card, isSelected: model.isSelected(card.id),
       showsButtons: model.showsButtons(on: card.id), resources: resources,
-      actions: model.actions(for: card.id),
       hostButtons: model.cardButtons(for: card.id),
+      showsMore: model.showsMoreButton(on: card.id),
+      moreMenu: cardMenu,
       onPreview: { model.togglePreview(of: card.id) },
       onFavourite: { model.toggleFavourite(card.id) },
-      onPick: { model.pick($0, on: card.id) },
       onHostButton: { model.pressCardButton($0, on: card.id) }
     )
   }
+
+  /// The card's one menu: the right click and the three dots (R3) both
+  /// open this.
+  var cardMenu: CardMenuContent { CardMenuContent(model: model, id: card.id) }
 
   var body: some View {
     cardView
@@ -142,7 +146,7 @@ struct ShelfCardCell: View {
       .shelfCardDrag(card, resources: resources)
       .onHover { inside in model.hover(card.id, inside: inside) }
       .onAppear { model.cardAppeared(card.id) }
-      .contextMenu { CardMenuContent(model: model, id: card.id) }
+      .contextMenu { cardMenu }
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
   }
@@ -151,7 +155,7 @@ struct ShelfCardCell: View {
 /// A card's right-click menu (S12, S16, audit 2): draws `ShelfCardMenu.items` in
 /// order and sends each pick to `ShelfModel.choose`. Which entries show,
 /// their order and every title are decided in ToteCore.
-private struct CardMenuContent: View {
+struct CardMenuContent: View {
   let model: ShelfModel
   let id: Clip.ID
 

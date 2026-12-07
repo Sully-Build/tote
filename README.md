@@ -78,6 +78,8 @@ const tote = startTote({
     { id: "send-to-chat", label: "Send to chat", types: ["any"], symbol: "bubble.left", cardButton: true },
     { id: "quick-note", label: "Quick note", types: ["text", "image"] },
   ],
+  // Optional: categories the user starts with. See "Default categories".
+  defaultCategories: [{ id: "prompts", name: "Prompts", color: "purple" }],
 });
 
 tote.on("action", ({ id, clip }) => {
@@ -127,6 +129,8 @@ close and exits on its own. It never outlives your app.
   all back.
 - **Actions, if you have any.** `actions` is optional. The client sends
   them after every start, before the settings.
+- **Default categories, if you have any.** `defaultCategories` is
+  optional. The client sends them after every start, after the actions.
 
 ## Settings
 
@@ -226,6 +230,28 @@ clipboard history, and more permissions unlock more features. The notice
 names your app as the place to turn Tote off, so give the user that switch
 (`paused`) in your settings.
 
+## Default categories
+
+Each default is `{ id, name, color }`. `color` is one of `red`, `orange`,
+`yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Limits: at most 12
+defaults; ids unique, not empty and at most 100 characters; names with
+text, at most 32 characters, and different from each other (case aside).
+`startTote` throws `badOptions` for a list outside these limits.
+
+- Tote adds a default the first time it sees its id, after the user's own
+  categories, and records the id in its history. Keep each id the same in
+  every release.
+- From then on the category is the user's. A rename, recolour or delete is
+  never undone, and a later change to the default's name or colour in your
+  app changes nothing.
+- A default whose name the user already has (case aside) is recorded and
+  not added a second time.
+- A default you stop sending stays, with its clips.
+- Clips go in a category only when the user puts them there.
+
+Clear history keeps the record. If the database file is damaged, the new
+history has no record, and your defaults are added again.
+
 ## What Tote never stores or sends
 
 - Copies marked `org.nspasteboard.ConcealedType`,
@@ -298,6 +324,7 @@ language.
 | `settings.get` | `settings` |
 | `settings.set` (the complete settings) | `settings` (now in force), or `event.error` with `badSettings` |
 | `actions.set` | `actions`, or `event.error` with `badMessage` |
+| `defaultCategories.set` | `defaultCategories` (the ids added), or `event.error` with `badMessage` or `internal` |
 | `pasteboard.requestAccess` | `pasteboard.access` |
 
 The helper also sends these on its own: `status` (after `hello`, and each

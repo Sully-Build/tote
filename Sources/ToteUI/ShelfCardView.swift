@@ -5,20 +5,25 @@ import ToteCore
 /// One card on the shelf (DESIGN.md section 3): full-bleed content, a
 /// footer with the title, the source-app icon, the age and the `^⌘N`
 /// badge; preview and favourite buttons on hover; an accent outline when
-/// selected. Draws a `ShelfCard`; every value comes from ToteCore.
+/// selected; the three dots on hover and on the selected card. Draws a
+/// `ShelfCard`; every value comes from ToteCore.
 struct ShelfCardView: View {
   let card: ShelfCard
   let isSelected: Bool
   let showsButtons: Bool
   let resources: ShelfResources
-  /// The host actions this card offers (S16), in the hover menu.
-  var actions: [ShelfHostAction] = []
   /// The host's buttons on this card (R1, `ShelfModel.cardButtons`), drawn
   /// before the eye and star. Each has a symbol.
   var hostButtons: [ShelfHostAction] = []
+  /// The three-dot button shows (R3, `ShelfModel.showsMoreButton`): on hover
+  /// and on the selected card, where the other buttons are hover only.
+  var showsMore: Bool = false
+  /// The card's menu, the one its right click opens (`ShelfCardCell`). The
+  /// three dots open exactly this, so the two can never list different
+  /// entries. No menu, no three dots.
+  var moreMenu: CardMenuContent? = nil
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
-  var onPick: (ShelfHostAction.ID) -> Void = { _ in }
   var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
 
   /// The card colour behind text, code, links and symbols.
@@ -193,32 +198,32 @@ struct ShelfCardView: View {
 
   // MARK: hover buttons
 
-  /// One row, right to left from the corner: star, eye, the host's buttons
-  /// (R1), then the send menu. Each is a `CardButton`, so a later button
-  /// (R3's "more") is one more entry in this row.
+  /// One row, left to right: the host's buttons (R1), eye and star on
+  /// hover, then the three dots (R3), which also show on the selected card.
+  /// The three dots open the card's menu, which lists every host action, so
+  /// S16's hover "send" menu is gone (R3 decision). At most 5 buttons:
+  /// 5 x 28 + 4 x 6 + 2 x 8 = 180 pt, inside the narrowest card (200 pt).
   @ViewBuilder private var corner: some View {
-    if showsButtons {
+    let more = showsMore ? moreMenu : nil
+    if showsButtons || more != nil {
       HStack(spacing: 6) {
-        if !actions.isEmpty {
-          // A plain button that opens an AppKit menu: a SwiftUI `Menu`
-          // draws its label faded in this panel, so the button would be
-          // hard to see on a dark card.
-          CardButton(symbol: "arrowshape.turn.up.right", help: "Send to the app") {
-            ActionsMenu.show(actions, onPick: onPick)
+        if showsButtons {
+          // Icon only: the label is the tooltip and the spoken name, so a
+          // long label never changes the row.
+          ForEach(hostButtons) { action in
+            if let symbol = action.symbol {
+              CardButton(symbol: symbol, help: action.label) { onHostButton(action.id) }
+            }
           }
+          CardButton(symbol: "eye", help: "Preview", action: onPreview)
+          CardButton(
+            symbol: card.isFavourite ? "star.fill" : "star",
+            help: card.isFavourite ? "Remove from favorites" : "Add to favorites",
+            action: onFavourite)
         }
-        // Icon only: the label is the tooltip and the spoken name, so a
-        // long label never changes the row.
-        ForEach(hostButtons) { action in
-          if let symbol = action.symbol {
-            CardButton(symbol: symbol, help: action.label) { onHostButton(action.id) }
-          }
+        if let more {
+          MoreButton { more }
         }
-        CardButton(symbol: "eye", help: "Preview", action: onPreview)
-        CardButton(
-          symbol: card.isFavourite ? "star.fill" : "star",
-          help: card.isFavourite ? "Remove from favorites" : "Add to favorites",
-          action: onFavourite)
       }
       .modifier(RowBacking(isOn: !isFullBleed))
     }
@@ -312,6 +317,34 @@ private struct CardButton: View {
   }
 }
 
+/// The three dots (R3): a SwiftUI `Menu` with the card's own menu content,
+/// so it opens the same menu as a right click, anchored at the button. An
+/// AppKit menu built here would be a second copy of the card menu that a
+/// new entry (R6's Delete) could miss. Opening it changes nothing and sends
+/// nothing; only a pick does, through the same `ShelfModel` calls as the
+/// right click. The menu does not activate Tote, so the app in front keeps
+/// focus (AGENTS rule 5).
+struct MoreButton<Content: View>: View {
+  static var symbol: String { "ellipsis" }
+  static var help: String { "More" }
+
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    Menu(content: content) {
+      CardButtonFace(symbol: Self.symbol, isVertical: true)
+    }
+    // A plain button style draws the label as it is: the default menu
+    // style fades it (S16 saw that in a snapshot).
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(Self.help)
+    .accessibilityLabel(Self.help)
+  }
+}
+
 /// The host actions as an AppKit menu under the pointer, opened by the
 /// click that is being handled. The items call back into the shelf model,
 /// which decides what is sent (`ShelfModel.pick`).
@@ -342,12 +375,16 @@ private final class ClosureMenuItem: NSMenuItem {
 }
 
 /// The round look of every hover button.
-private struct CardButtonFace: View {
+struct CardButtonFace: View {
   let symbol: String
+  /// Turns the symbol a quarter turn: `ellipsis` has no vertical form on
+  /// macOS 14, so the three dots are the same symbol turned upright.
+  var isVertical = false
 
   var body: some View {
     Image(systemName: symbol)
       .font(.system(size: 12, weight: .semibold))
+      .rotationEffect(isVertical ? .degrees(90) : .zero)
       .foregroundStyle(.white)
       .frame(width: 28, height: 28)
       .background(.black.opacity(0.5), in: Circle())
