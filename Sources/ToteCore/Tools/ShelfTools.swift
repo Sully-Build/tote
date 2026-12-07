@@ -13,8 +13,12 @@ public enum ToolFailure: Equatable, Sendable {
 /// What one use of a shelf tool came to. Holds ids and rule reasons only,
 /// never the colour or the text (AGENTS.md rule 7), so the helper may log it.
 public enum ToolOutcome: Equatable, Sendable {
-  /// The clip is in the history (new, or an older one moved to the top).
+  /// The clip is in the history (new, or an older one moved to the top)
+  /// and on the clipboard.
   case stored(Clip.ID)
+  /// The clip is in the history, but the clipboard write failed (R10). The
+  /// clipboard may be empty.
+  case storedNotCopied(Clip.ID)
   /// The user pressed Esc in the loupe or the selection, or the run was
   /// cancelled.
   case cancelled
@@ -37,14 +41,27 @@ public enum ToolOutcome: Equatable, Sendable {
 
   /// What the host hears: failures only, with a fixed text.
   public var errorEvent: ToteProtocol.ErrorEventMessage? {
-    guard case .failed(let failure) = self else { return nil }
-    let message =
-      switch failure {
-      case .capture: "tool: could not capture the screen area"
-      case .textRecognition: "tool: could not read text in the screen area"
-      case .store: "tool: could not store the clip"
-      }
+    let message: String
+    switch self {
+    case .failed(.capture): message = "tool: could not capture the screen area"
+    case .failed(.textRecognition): message = "tool: could not read text in the screen area"
+    case .failed(.store): message = "tool: could not store the clip"
+    case .storedNotCopied: message = "tool: could not write the clipboard"
+    default: return nil
+    }
     return ToteProtocol.ErrorEventMessage(code: .internal, message: message)
+  }
+
+  /// Whether the shelf opens again after a tool that closed it: when there
+  /// is something to see in it, the new clip or a message (R10,
+  /// `ShelfToolMessage`). A cancel stays quiet: the user chose it. The
+  /// permission paths bring macOS's prompt or System Settings to the
+  /// front, and the shelf would sit over them.
+  public var reopensShelf: Bool {
+    switch self {
+    case .stored, .storedNotCopied, .notReady, .skipped, .noText, .failed: true
+    case .cancelled, .busy, .askedForScreenRecording, .openedScreenRecordingSettings: false
+    }
   }
 }
 
@@ -65,7 +82,15 @@ public enum ToolOutcome: Equatable, Sendable {
 ///
 /// Both tools close the shelf first (the loupe and the selection need the
 /// whole screen, and the shelf covers its top) and open it again when a
-/// clip was stored, so the user sees the new clip, newest and selected.
+/// clip was stored, so the user sees the new clip, newest and selected, or
+/// when the helper has a message to show there (R10: no text, a refusal,
+/// a failure).
+///
+/// A stored result is also copied to the clipboard (R10, user decision
+/// Q14), so ⌘V pastes it at once. The write is Tote's own (S8's marker), so
+/// the watcher does not store it a second time. Nothing kept, nothing
+/// copied: the copy comes only after the store took the clip, so a rule
+/// that refuses it (pause included) leaves the clipboard as it was.
 ///
 /// Text capture needs Screen Recording (DESIGN.md section 6). Without it the
 /// tool asks first (decision 15): the macOS prompt the first time, the
@@ -95,6 +120,7 @@ public enum ToolOutcome: Equatable, Sendable {
   private let screenRecording: any ScreenRecordingAccess
   private let askLedger: any ScreenRecordingAskLedger
   private let areaCapture: any ScreenAreaCapture
+  private let pasteboard: any PasteboardWriter
   private let closeShelf: @MainActor () -> Void
   private let showShelf: @MainActor () -> Void
   /// The selection time limit's wait. `nil` = `Task.sleep`. Optional, not
@@ -102,6 +128,7 @@ public enum ToolOutcome: Equatable, Sendable {
   /// default-argument closure crashed debug builds.
   private let sleep: (@Sendable (Duration) async throws -> Void)?
 
+  /// - `pasteboard`: the general pasteboard, written as Tote's own.
   /// - `closeShelf`: closes the open notch.
   /// - `showShelf`: opens the shelf again on the new clip.
   /// - `sleep`: tests run the selection time limit out by hand.
@@ -109,7 +136,7 @@ public enum ToolOutcome: Equatable, Sendable {
     sink: any ToolClipSink, frontmost: any FrontmostAppSource, clock: any CaptureClock,
     colorSampler: any ColorSampler, screenRecording: any ScreenRecordingAccess,
     askLedger: any ScreenRecordingAskLedger, areaCapture: any ScreenAreaCapture,
-    recognizer: any TextRecognizer = VisionTextRecognizer(),
+    pasteboard: any PasteboardWriter, recognizer: any TextRecognizer = VisionTextRecognizer(),
     sleep: (@Sendable (Duration) async throws -> Void)? = nil,
     closeShelf: @escaping @MainActor () -> Void, showShelf: @escaping @MainActor () -> Void
   ) {
@@ -121,18 +148,19 @@ public enum ToolOutcome: Equatable, Sendable {
     self.screenRecording = screenRecording
     self.askLedger = askLedger
     self.areaCapture = areaCapture
+    self.pasteboard = pasteboard
     self.recognizer = recognizer
     self.closeShelf = closeShelf
     self.showShelf = showShelf
   }
 
-  /// Runs one tool. `nil` for a tool that is not S15's (quick note is the
-  /// host's, expand is S12's).
   /// The helper is exiting: ends a text capture selection still on screen.
   public func stop() {
     areaCapture.stop()
   }
 
+  /// Runs one tool. `nil` for a tool that is not S15's (quick note is the
+  /// host's, expand is S12's).
   public func use(_ tool: ShelfTool) async -> ToolOutcome? {
     switch tool {
     case .colorPicker: return await pickColor()
@@ -151,7 +179,7 @@ public enum ToolOutcome: Equatable, Sendable {
     let color = await colorSampler.pickColor()
     isUsingScreen = false
     guard let color, !Task.isCancelled else { return .cancelled }
-    return await store(ToolClip.color(color, sourceApp: sourceApp, at: clock.now()))
+    return reopen(await store(ToolClip.color(color, sourceApp: sourceApp, at: clock.now())))
   }
 
   private func captureText() async -> ToolOutcome {
@@ -173,6 +201,12 @@ public enum ToolOutcome: Equatable, Sendable {
       return .askedForScreenRecording
     }
     closeShelf()
+    return reopen(await selectAndRead(from: sourceApp))
+  }
+
+  /// Text capture once the shelf is closed: the selection, the read, the
+  /// store.
+  private func selectAndRead(from sourceApp: SourceApp?) async -> ToolOutcome {
     isUsingScreen = true
     let image: Data?
     do {
@@ -255,9 +289,17 @@ public enum ToolOutcome: Equatable, Sendable {
     }
   }
 
+  /// Stores the clip, then copies it. The copy is the tool clip itself:
+  /// one plain-text item, the colour's hex or the captured text.
   private func store(_ copy: CapturedCopy) async -> ToolOutcome {
     let outcome = await sink.storeToolClip(copy)
-    if case .stored = outcome { showShelf() }
+    guard case .stored(let id) = outcome else { return outcome }
+    return pasteboard.writeOwn(copy.items) ? outcome : .storedNotCopied(id)
+  }
+
+  /// The end of a run that closed the shelf.
+  private func reopen(_ outcome: ToolOutcome) -> ToolOutcome {
+    if outcome.reopensShelf { showShelf() }
     return outcome
   }
 }

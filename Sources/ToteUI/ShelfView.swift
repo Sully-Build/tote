@@ -53,7 +53,7 @@ public struct ShelfView: View {
       cardArea
         .padding(.top, 10)
         .frame(maxHeight: .infinity, alignment: .top)
-        .overlay(alignment: .topTrailing) { undoBar }
+        .overlay(alignment: .topTrailing) { headerLine }
     }
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
@@ -71,6 +71,33 @@ public struct ShelfView: View {
         CategoryEditorView(model: model, editor: editor, theme: themed.theme)
       }
     }
+  }
+
+  /// What shows at the right end of the first day header line: R10's tool
+  /// message, then R6's undo bar. Neither covers a card.
+  private var headerLine: some View {
+    HStack(spacing: 0) {
+      toolMessageBar
+      undoBar
+    }
+  }
+
+  /// R10: after a tool use with something to say, until its time runs out.
+  /// Same line, height and motion as the undo bar; 8 pt left of it when
+  /// both show. Under Reduce Motion it still fades, without moving.
+  @ViewBuilder private var toolMessageBar: some View {
+    ZStack {
+      if let message = model.shownToolMessage {
+        ShelfToolMessageBar(message: message, theme: themed.theme)
+          .padding(.trailing, model.undo != nil && model.notice == nil ? 8 : 0)
+          .offset(y: 6)
+          .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
+      }
+    }
+    .animation(
+      reduceMotion
+        ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.85),
+      value: model.shownToolMessage)
   }
 
   /// R6: after a delete, until its undo window ends. At the right end of

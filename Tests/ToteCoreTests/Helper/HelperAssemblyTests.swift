@@ -468,6 +468,38 @@ import Testing
     #expect(notch.opens == 1)
   }
 
+  /// R10: what a tool use came to shows at the top of the shelf; the host
+  /// hears only of failures. The message is fixed text (rule 7).
+  @Test(arguments: [
+    ToolOutcome.noText, .skipped(.paused), .failed(.textRecognition), .storedNotCopied(1),
+  ])
+  func aToolMessageReachesTheShelf(_ outcome: ToolOutcome) async throws {
+    let runner = try #require(toolBox.runner)
+    runner.outcome = outcome
+    let shelf = await openShelf()
+
+    shelf.use(.textCapture)
+    for _ in 0..<100 where shelf.toolMessage == nil { await Task.yield() }
+
+    #expect(shelf.toolMessage == ShelfToolMessage(outcome))
+    #expect(shelf.toolMessage != nil)
+    #expect(sink.errors.map(\.message) == [outcome.errorEvent?.message].compactMap { $0 })
+    #expect(logs.lines.isEmpty)
+  }
+
+  @Test func aStoredToolClipClearsAnOldMessage() async throws {
+    let runner = try #require(toolBox.runner)
+    let shelf = await openShelf()
+    shelf.showMessage(for: .noText)
+    runner.outcome = .stored(1)
+
+    shelf.use(.colorPicker)
+    for _ in 0..<100 where shelf.toolMessage != nil { await Task.yield() }
+
+    #expect(runner.used == [.colorPicker])
+    #expect(shelf.toolMessage == nil)
+  }
+
   // MARK: clear history (audit finding 1)
 
   func clearHistory(id: String = "c1") throws {

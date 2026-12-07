@@ -135,6 +135,39 @@ struct FakeCaptureError: Error {}
   }
 }
 
+/// The general pasteboard as Tote writes it (`SystemPasteboard.writeOwn`):
+/// the items with the own-write marker on each, on the same fake pasteboard
+/// the pipeline's watcher reads (R10). Never touches NSPasteboard.
+@MainActor final class FakeToolPasteboard: PasteboardWriter {
+  let board: FakePasteboard
+  private let log: ToolLog
+  var succeeds = true
+  private(set) var writes: [[CapturedCopy.Item]] = []
+
+  init(board: FakePasteboard, log: ToolLog) {
+    self.board = board
+    self.log = log
+  }
+
+  /// The text of each write, in order.
+  var texts: [String] {
+    writes.map { items in
+      items.flatMap(\.representations).map { String(decoding: $0.data, as: UTF8.self) }.joined()
+    }
+  }
+
+  func writeOwn(_ items: [CapturedCopy.Item]) -> Bool {
+    log.entries.append("copy")
+    writes.append(items)
+    guard succeeds else { return false }
+    board.copy(
+      items.map { item in
+        item.representations.map { ($0.type, Optional($0.data)) } + [(.toteOwnWrite, Data())]
+      })
+    return true
+  }
+}
+
 /// ShelfTools over the real capture pipeline (rules, detection, in-memory
 /// store) with every system part faked.
 @MainActor final class ToolRig {
@@ -148,6 +181,8 @@ struct FakeCaptureError: Error {}
   let ledger: FakeAskLedger
   let area: FakeAreaCapture
   let recognizer: FakeRecognizer
+  /// Where the tools copy their result (R10).
+  let pasteboard: FakeToolPasteboard
   let tools: ShelfTools
 
   init(
@@ -162,11 +197,13 @@ struct FakeCaptureError: Error {}
     ledger = FakeAskLedger(hasAsked: asked)
     area = FakeAreaCapture(log: log)
     self.recognizer = recognizer
+    pasteboard = FakeToolPasteboard(board: pipelineRig.pasteboard, log: log)
     let log = self.log
     tools = ShelfTools(
       sink: sink ?? pipelineRig.pipeline, frontmost: pipelineRig.frontmost,
       clock: pipelineRig.captureClock, colorSampler: sampler, screenRecording: screen,
-      askLedger: ledger, areaCapture: area, recognizer: recognizer, sleep: sleep,
+      askLedger: ledger, areaCapture: area, pasteboard: pasteboard, recognizer: recognizer,
+      sleep: sleep,
       closeShelf: { log.entries.append("close") }, showShelf: { log.entries.append("show") })
   }
 
