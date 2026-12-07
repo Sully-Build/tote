@@ -37,9 +37,18 @@ public struct ShelfTheme: Sendable {
         .sRGB, red: host.accent.red, green: host.accent.green, blue: host.accent.blue,
         opacity: host.accent.alpha),
       cardRadius: CGFloat(host.cornerRadius), cardSize: cardSize,
-      fontFamily: host.fontFamily.flatMap { family in
-        NSFontManager.shared.availableMembers(ofFontFamily: family) == nil ? nil : family
-      })
+      fontFamily: host.fontFamily.flatMap { Self.isInstalled($0) ? $0 : nil })
+  }
+
+  /// Whether a font family is installed, asked once per family: the views
+  /// build a theme on every redraw, for every card.
+  @MainActor private static var installed: [String: Bool] = [:]
+
+  @MainActor private static func isInstalled(_ family: String) -> Bool {
+    if let known = installed[family] { return known }
+    let found = NSFontManager.shared.availableMembers(ofFontFamily: family) != nil
+    installed[family] = found
+    return found
   }
 
   /// Text in the host's font. Code keeps the system monospaced font (its
