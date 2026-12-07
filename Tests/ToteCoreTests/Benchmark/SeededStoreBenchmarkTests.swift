@@ -82,9 +82,9 @@ import UniformTypeIdentifiers
       Benchmark.report("shelf model: slowest page", scroll.slowest)
       #expect(scroll.cards == Self.clipCount)
       expectWork(scroll.total, within: .seconds(20))
-      Benchmark.report(
-        megabytes: "memory growth (meaningful only when run alone)",
-        Benchmark.footprint() - footprintBefore)
+      print(
+        Benchmark.memoryGrowthLine(
+          Benchmark.footprint() - footprintBefore, measuredAlone: Benchmark.measuredAlone))
 
       // A copy of 20,000 files reads as "10,000+ files".
       let files = try store.shelfItems(
@@ -194,8 +194,23 @@ enum Benchmark {
     print("benchmark: \(what): \(work.cpu) CPU, \(work.wall) wall")
   }
 
-  static func report(megabytes what: String, _ bytes: Int) {
-    print("benchmark: \(what): \(bytes / 1_048_576) MB")
+  /// Set to 1 when this benchmark runs alone (`TOTE_MEMORY_REPORT=1 swift
+  /// test --filter SeededStoreBenchmarkTests`): only then is the process's
+  /// footprint about this test.
+  static var measuredAlone: Bool {
+    ProcessInfo.processInfo.environment["TOTE_MEMORY_REPORT"] == "1"
+  }
+
+  /// The memory line of the gate log (AUDIT nice-to-have 12). In a full run
+  /// other tests free memory while this one runs, so the growth printed as
+  /// "-607 MB" and read as a bug. Then it says "n/a"; alone, a fall is said
+  /// in words, never as a negative growth. The helper's real memory is
+  /// measured by `scripts/memory-benchmark.sh` in a process of its own.
+  static func memoryGrowthLine(_ bytes: Int, measuredAlone: Bool) -> String {
+    let prefix = "benchmark: memory growth: "
+    guard measuredAlone else { return prefix + "n/a in a full run (scripts/memory-benchmark.sh)" }
+    if bytes < 0 { return prefix + "none (fell by \(-bytes / 1_048_576) MB)" }
+    return prefix + "\(bytes / 1_048_576) MB"
   }
 
   /// The process's physical footprint in bytes, as Activity Monitor shows
