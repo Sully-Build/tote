@@ -38,21 +38,38 @@ public struct NewClip: Sendable, Equatable {
   /// Display name of that app, as capture saw it. Kept so the card can
   /// show it even after the app is removed from the Mac.
   public var sourceAppName: String?
+  /// The copy is a screenshot the screenshot folder watcher found (S14), so
+  /// the shelf's screenshots chip can show it.
+  public var isScreenshot: Bool
   /// Auto-tags type detection (S5) gave the copy. Stored with the clip so
   /// filters never have to run detection over the whole history again.
   public var tags: Set<AutoTag>
 
   public init(
     items: [[PasteboardRepresentation]], kind: ClipKind, text: String?, sourceApp: String?,
-    sourceAppName: String? = nil, tags: Set<AutoTag> = []
+    sourceAppName: String? = nil, isScreenshot: Bool = false, tags: Set<AutoTag> = []
   ) {
     self.items = items
     self.kind = kind
     self.text = text
     self.sourceApp = sourceApp
     self.sourceAppName = sourceAppName
+    self.isScreenshot = isScreenshot
     self.tags = tags
   }
+}
+
+/// Where an image clip is in OCR (S14). Only image clips have a state; other
+/// clips have none (`nil`).
+public enum OCRState: String, Sendable, CaseIterable, Codable {
+  /// Not read yet. The OCR worker reads these, newest first. Kept in the
+  /// database so a helper restart does not lose the queue.
+  case pending
+  /// Read. `Clip.ocrText` holds the text, or `nil` when there was none.
+  case done
+  /// The image could not be read (not an image, too large, timed out). Not
+  /// tried again, so one bad image cannot keep the worker busy forever.
+  case failed
 }
 
 /// A stored clip.
@@ -67,6 +84,8 @@ public struct Clip: Sendable, Equatable, Identifiable {
   public var text: String?
   /// Text that OCR (S14) found in an image clip. Searched like `text`.
   public var ocrText: String?
+  /// `nil` for a clip that is not an image.
+  public var ocrState: OCRState?
   /// Bundle id of the source app.
   public var sourceApp: String?
   /// Display name of the source app, as first captured.
@@ -76,6 +95,8 @@ public struct Clip: Sendable, Equatable, Identifiable {
   public var copiedAt: Date
   public var isPinned: Bool
   public var isFavourite: Bool
+  /// The clip came from the screenshot folder, as first stored.
+  public var isScreenshot: Bool
 }
 
 /// One stored pasteboard type of one item of a clip.

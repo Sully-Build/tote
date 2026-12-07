@@ -45,8 +45,10 @@ public final class ClipStore: Sendable {
   // MARK: clips
 
   /// Stores a copy. If the same content is already stored, that clip's time
-  /// moves to now and nothing else changes (pins, favourites, categories and
-  /// OCR text stay).
+  /// moves to now and nothing else changes (pins, favourites, categories,
+  /// OCR text and state, and the screenshot flag stay).
+  ///
+  /// A new image clip waits for OCR (`OCRState.pending`).
   ///
   /// A copy with a type in `PasteboardType.neverStored` (AGENTS.md rule 6)
   /// is refused before anything is written. Capture skips these first; this
@@ -76,12 +78,15 @@ public final class ClipStore: Sendable {
 
       try db.execute(
         sql: """
-          INSERT INTO clips (content_hash, kind, text, source_app, source_app_name, copied_at)
-          VALUES (?, ?, ?, ?, ?, ?)
+          INSERT INTO clips (
+            content_hash, kind, text, source_app, source_app_name, copied_at, ocr_state,
+            is_screenshot)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           """,
         arguments: [
           hash, newClip.kind.rawValue, newClip.text, newClip.sourceApp, newClip.sourceAppName,
           copiedAt.timeIntervalSince1970,
+          newClip.kind == .image ? OCRState.pending.rawValue : nil, newClip.isScreenshot,
         ])
       let id = db.lastInsertedRowID
       for (itemIndex, item) in items.enumerated() {
@@ -128,8 +133,18 @@ public final class ClipStore: Sendable {
   }
 
   /// Records what OCR (S14) read in an image clip, so search finds it.
+  /// For an image clip this also ends its OCR wait (`OCRState.done`), so the
+  /// OCR worker does not read the image again and overwrite this text.
+  /// `recordOCR(_:clipID:)` is the worker's way in; both leave the same state.
   public func setOCRText(_ text: String?, clipID: Clip.ID) throws {
-    try updateClip(clipID, sql: "UPDATE clips SET ocr_text = ? WHERE id = ?", text)
+    try updateClip(
+      clipID,
+      sql: """
+        UPDATE clips SET ocr_text = ?,
+          ocr_state = CASE WHEN kind = 'image' THEN 'done' ELSE ocr_state END
+        WHERE id = ?
+        """,
+      text)
   }
 
   private func updateClip(_ id: Clip.ID, sql: String, _ value: (any DatabaseValueConvertible)?)
@@ -148,8 +163,8 @@ public final class ClipStore: Sendable {
   // MARK: rows
 
   static let clipColumns = """
-    id, content_hash, kind, text, ocr_text, source_app, source_app_name, copied_at, is_pinned,
-    is_favourite
+    id, content_hash, kind, text, ocr_text, ocr_state, source_app, source_app_name, copied_at,
+    is_pinned, is_favourite, is_screenshot
     """
 
   static func fetchClip(_ db: Database, id: Clip.ID) throws -> Clip? {
@@ -162,17 +177,26 @@ public final class ClipStore: Sendable {
     guard let kind = ClipKind(rawValue: kindName) else {
       throw DatabaseError(message: "unknown clip kind in row \(row["id"] as Int64)")
     }
+    let ocrStateName: String? = row["ocr_state"]
+    let ocrState = try ocrStateName.map { name in
+      guard let state = OCRState(rawValue: name) else {
+        throw DatabaseError(message: "unknown OCR state in row \(row["id"] as Int64)")
+      }
+      return state
+    }
     return Clip(
       id: row["id"],
       contentHash: row["content_hash"],
       kind: kind,
       text: row["text"],
       ocrText: row["ocr_text"],
+      ocrState: ocrState,
       sourceApp: row["source_app"],
       sourceAppName: row["source_app_name"],
       copiedAt: Date(timeIntervalSince1970: row["copied_at"]),
       isPinned: row["is_pinned"],
-      isFavourite: row["is_favourite"]
+      isFavourite: row["is_favourite"],
+      isScreenshot: row["is_screenshot"]
     )
   }
 }

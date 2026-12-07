@@ -5,11 +5,11 @@ extension ToteProtocol.Settings {
   /// the settings and sends them complete after every start, so these only
   /// matter for a host that has none saved yet. DESIGN.md: 30 days
   /// (decision 16), on by default (decision 15), click pastes, every screen
-  /// on its default (notch if it has one, else the pill). No size limit until
-  /// the host sets one.
+  /// on its default (notch if it has one, else the pill), the default
+  /// shortcuts (decision 13). No size limit until the host sets one.
   public static let defaults = Self(
     paused: false, retention: .days30, maxItemSizeMB: nil, ignoredApps: [], skippedTypes: [],
-    clickAction: .paste, screens: [])
+    clickAction: .paste, screens: [], shortcuts: .defaults)
 }
 
 /// The helper's side of the stdio protocol: host lines in, helper messages

@@ -16,11 +16,17 @@ enum HelperStatus {
   /// Clip count and pasteboard access come from the capture pipeline (W1).
   /// Without one (the store did not open) the count is 0 and
   /// `pasteboardAccess` is absent: this helper does not watch the clipboard.
-  @MainActor static func live(pipeline: CapturePipeline?) -> ToteProtocol.Status {
+  @MainActor static func live(
+    paster: Paster, hotkeys: HotkeyController, pipeline: CapturePipeline?
+  ) -> ToteProtocol.Status {
     let permissions = ToteProtocol.Permissions(
       accessibility: AXIsProcessTrusted() ? .granted : .notGranted,
       screenRecording: CGPreflightScreenCaptureAccess() ? .granted : .notGranted)
-    return pipeline?.status(permissions: permissions)
+    var status =
+      pipeline?.status(permissions: permissions)
       ?? ToteProtocol.Status(clipCount: 0, permissions: permissions)
+    status.needsAccessibility = paster.needsAccessibility
+    status.shortcuts = hotkeys.status
+    return status
   }
 }

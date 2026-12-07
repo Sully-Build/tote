@@ -48,50 +48,83 @@ case .run(let dataDir, let headless):
 
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
-
-  // MARK: W1 capture pipeline (begin)
-  // Clipboard capture -> rules -> detection -> store. Every decision is in
-  // ToteCore's `CapturePipeline`; this block only builds the real adapters.
-  // Nothing is read until the host's first settings.set (the host may have
-  // saved `paused: true`), and the retention sweep waits for them too.
-  // Merge note: S8 also opens the store here. Keep one `ClipStore` instance
-  // and pass it to both the pipeline and the paster.
+  // The clip history, opened here for Ctrl+Cmd+digit (S8). The slice that
+  // wires capture into the helper should store into this same instance.
   let store = try? ClipStore(dataDir: URL(fileURLWithPath: dataDir, isDirectory: true))
   if store == nil {
-    // Path only; it is the host's choice, not clipboard content.
     FileHandle.standardError.write(Data("ToteHelper: cannot open the store in \(dataDir)\n".utf8))
   }
+
+  // MARK: W1 capture pipeline (begin)
+  // Clipboard capture -> rules -> detection -> store, into S8's `store`
+  // above (one instance). Every decision is in ToteCore's `CapturePipeline`;
+  // this block only builds the real adapters. Nothing is read until the
+  // host's first settings.set (the host may have saved `paused: true`), and
+  // the retention sweep waits for them too. Without a store, no capture.
   let pipeline = store.map { store in
     CapturePipeline(
       pasteboard: SystemPasteboard(.general), frontmost: SystemFrontmostApp(),
       clock: SystemCaptureClock(), ticker: MainRunLoopTicker(), store: store,
       worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker())
   }
+  // A new clip or a sweep: send the count now, not at the next 2 s tick.
+  pipeline?.onChange = { StdioHost.current?.refreshStatus() }
+  pipeline?.onEvent = { event in
+    // Failures only, and only the step: never content (AGENTS.md rule 7).
+    if case .failed(let step) = event {
+      FileHandle.standardError.write(Data("ToteHelper: \(step) step failed\n".utf8))
+    }
+  }
+  // MARK: W1 capture pipeline (end)
+
+  let paster = Paster(
+    pasteboard: SystemPasteboard(.general), keystroke: CGEventPasteKeystroke(),
+    accessibility: SystemAccessibility(), scheduler: TaskNotchScheduler())
+  let notch = NotchWindowController(
+    settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens))
+
+  /// After every paste or copy from history: close the notch, tell the
+  /// host about a failure, and send the new status (needsAccessibility) now
+  /// rather than at the next 2 s refresh.
+  func finish(_ result: PasteResult) {
+    if result.closesNotch { notch.model.didPaste() }
+    if let error = result.errorEvent { StdioHost.current?.send([.eventError(error)]) }
+    StdioHost.current?.refreshStatus()
+  }
+
+  let hotkeys = HotkeyController(registrar: CarbonHotkeyRegistrar()) { command in
+    switch command {
+    case .openNotch:
+      notch.openFromShortcut()
+    case .pasteRecent(let index):
+      guard let store else { return finish(.readFailed) }
+      finish(paster.pasteRecent(index: index, from: store))
+    }
+  }
+
   let session = HelperSession(status: {
-    MainActor.assumeIsolated { HelperStatus.live(pipeline: pipeline) }
+    MainActor.assumeIsolated {
+      HelperStatus.live(paster: paster, hotkeys: hotkeys, pipeline: pipeline)
+    }
   })
   if let pipeline {
+    // W1: every accepted settings.set, also an unchanged one (the first one
+    // starts capture), and the host's pasteboard access request (S17).
     session.onSettingsReceived = { settings in
       MainActor.assumeIsolated { pipeline.apply(settings) }
     }
     session.onPasteboardRequestAccess = { request in
       MainActor.assumeIsolated { pipeline.answer(request) }
     }
-    // A new clip or a sweep: send the count now, not at the next 2 s tick.
-    pipeline.onChange = { StdioHost.current?.refreshStatus() }
-    pipeline.onEvent = { event in
-      // Failures only, and only the step: never content (AGENTS.md rule 7).
-      if case .failed(let step) = event {
-        FileHandle.standardError.write(Data("ToteHelper: \(step) step failed\n".utf8))
-      }
-    }
   }
-  // MARK: W1 capture pipeline (end)
-
-  let notch = NotchWindowController(
-    settings: NotchScreenSettings(screens: session.settings.screens))
+  hotkeys.apply(session.settings.shortcutsInForce)
   session.onSettingsChange = { settings in
     notch.update(settings: NotchScreenSettings(screens: settings.screens))
+    hotkeys.apply(settings.shortcutsInForce)
+    // A clash shows in status at once. Sent after the settings answer, not
+    // in the middle of it.
+    DispatchQueue.main.async { StdioHost.current?.refreshStatus() }
+    // Capture rules and retention: `session.onSettingsReceived` above (W1).
   }
   let host = StdioHost(session: session)
   StdioHost.current = host

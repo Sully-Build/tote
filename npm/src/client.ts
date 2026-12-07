@@ -127,6 +127,12 @@ export interface Tote {
   /**
    * Replaces all settings. Resolves with the settings now in force. The
    * client keeps them and sends them again after every restart.
+   *
+   * Rejects at once with `badSettings` when the settings do not match the
+   * schema. Settings that match it can still be refused by the helper with
+   * `badSettings` (for example `maxItemSizeMB` outside 1 to 250, or a
+   * shortcut with no command, control or option key). Then the helper
+   * keeps the settings it had, and so does the client.
    */
   setSettings(settings: Settings): Promise<Settings>;
   /**
@@ -321,12 +327,20 @@ class ToteClient implements Tote {
     } catch (error) {
       return Promise.reject(error);
     }
-    if (this.#state !== "stopped") this.#settings = checked;
+    // Kept for restarts only once the helper takes them. Settings it
+    // refuses (SettingsCheck: a size of 0, a shortcut with no modifier)
+    // would be refused again after a restart, and the new helper would run
+    // on its defaults: capture on for a host that had paused it. The
+    // callback runs as a microtask right after the answer, long before a
+    // restarted helper (spawned after a back-off timer) can say hello.
     return this.#request("settings", (id) => ({
       type: "settings.set",
       id,
       settings: checked,
-    }));
+    })).then((accepted) => {
+      this.#settings = accepted;
+      return accepted;
+    });
   }
 
   on<E extends keyof ToteEvents>(

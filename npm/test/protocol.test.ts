@@ -79,6 +79,35 @@ const hostExpected: Record<string, HostMessage> = {
     id: "r4",
     settings: { paused: true, retention: "days7", ignoredApps: [], skippedTypes: [], clickAction: "copy", screens: [] },
   },
+  "settings.set with shortcuts": {
+    type: "settings.set",
+    id: "r6",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      clickAction: "paste",
+      screens: [],
+      shortcuts: {
+        openNotch: { key: "v", modifiers: ["control", "command"] },
+        pasteRecent: { modifiers: ["control", "option", "shift"] },
+      },
+    },
+  },
+  "settings.set with every shortcut off": {
+    type: "settings.set",
+    id: "r7",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      clickAction: "copy",
+      screens: [],
+      shortcuts: {},
+    },
+  },
   "settings.set with an unknown field": {
     type: "settings.set",
     id: "r5",
@@ -92,6 +121,15 @@ const helperExpected: Record<string, HelperMessage> = {
   status: {
     type: "status",
     status: { clipCount: 42, permissions: { accessibility: "granted", screenRecording: "notGranted" } },
+  },
+  "status with paste and shortcut state": {
+    type: "status",
+    status: {
+      clipCount: 3,
+      permissions: { accessibility: "notGranted", screenRecording: "notGranted" },
+      needsAccessibility: true,
+      shortcuts: { openNotch: "on", pasteRecent: "clash" },
+    },
   },
   settings: {
     type: "settings",

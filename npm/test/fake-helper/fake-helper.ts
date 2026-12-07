@@ -37,6 +37,12 @@ export interface FakeScenario {
   ignoreRequests?: boolean;
   /** Answer settings.set with event.error badSettings. */
   refuseSettings?: boolean;
+  /**
+   * Answer a settings.set whose maxItemSizeMB is 0 with event.error
+   * badSettings and keep the settings in force, as the real helper's
+   * SettingsCheck does. Other settings are accepted.
+   */
+  refuseSizeZero?: boolean;
   /** Raw lines written after hello and status. */
   afterHello?: string[];
   /** Raw lines written after each settings.set answer. */
@@ -198,7 +204,10 @@ function handle(line: string): void {
       write({ type: "settings", replyTo: message.id, settings });
       break;
     case "settings.set":
-      if (scenario.refuseSettings) {
+      if (
+        scenario.refuseSettings ||
+        (scenario.refuseSizeZero && message.settings.maxItemSizeMB === 0)
+      ) {
         write({
           type: "event.error",
           code: "badSettings",
