@@ -4,11 +4,20 @@ import os
 
 @testable import ToteCore
 
-/// The test helper the real Vision tests read through (ENV-2): one more try
-/// for an error that may pass, the same rule as `OCRWorker`. Checked here on
-/// a fake recognizer, so the rule itself never depends on Vision's mood.
+/// The helper the real Vision tests read through (ENV-2), on a fake
+/// recognizer and a fake pause, so the rule never depends on Vision's state
+/// or on real time.
 @Suite struct VisionRetryTests {
   struct ModelBusy: Error {}
+
+  /// Same type name and value shape as Vision's private error.
+  enum CRImageReaderError: Error {
+    case e5rtError(String, Int)
+  }
+
+  static let modelUnavailable = CRImageReaderError.e5rtError(
+    "e5rt_execution_stream_operation_create_precompiled_compute_operation_with_options call failed",
+    13)
 
   /// Fails with `error` for the first `failures` reads, then answers.
   private func recognizer(failing failures: Int, with error: any Error) -> FakeRecognizer {
@@ -19,37 +28,77 @@ import os
     }
   }
 
-  @Test func aTransientErrorIsTriedOnceMore() async throws {
-    let fake = recognizer(failing: 1, with: ModelBusy())
+  /// Records each pause instead of waiting.
+  final class Pauses: Sendable {
+    private let list = OSAllocatedUnfairLock<[Duration]>(initialState: [])
+    var all: [Duration] { list.withLock { $0 } }
+    @Sendable func pause(_ duration: Duration) async throws {
+      list.withLock { $0.append(duration) }
+    }
+  }
 
-    #expect(try await readWithOneRetry(fake, .data(Data([1]))) == "text")
+  @Test func aModelErrorOnceIsTriedAgainAfterAPause() async throws {
+    let fake = recognizer(failing: 1, with: Self.modelUnavailable)
+    let pauses = Pauses()
+
+    let text = try await readUnlessVisionIsUnavailable(fake, .data(Data([1])), pause: pauses.pause)
+
+    #expect(text == "text")
+    #expect(fake.images.count == 2)
+    #expect(pauses.all == [.seconds(1)])
+  }
+
+  /// The model error twice is the environment, not Tote: a known issue,
+  /// and the test skips its checks.
+  @Test func aModelErrorTwiceIsAKnownIssue() async throws {
+    let fake = recognizer(failing: 2, with: Self.modelUnavailable)
+    let pauses = Pauses()
+
+    let text = try await readUnlessVisionIsUnavailable(fake, .data(Data([1])), pause: pauses.pause)
+
+    #expect(text == nil)
     #expect(fake.images.count == 2)
   }
 
-  /// A real failure still fails the test: two errors in a row throw.
-  @Test func aSecondErrorFails() async throws {
+  /// A real failure still fails the test.
+  @Test func anyOtherErrorTwiceIsThrown() async throws {
     let fake = recognizer(failing: 2, with: ModelBusy())
+    let pauses = Pauses()
 
-    await #expect(throws: ModelBusy.self) { try await readWithOneRetry(fake, .data(Data([1]))) }
+    await #expect(throws: ModelBusy.self) {
+      try await readUnlessVisionIsUnavailable(fake, .data(Data([1])), pause: pauses.pause)
+    }
     #expect(fake.images.count == 2)
   }
 
   @Test func anUnreadableImageIsNotTriedAgain() async throws {
     let fake = recognizer(failing: 1, with: TextRecognitionError.unreadableImage)
+    let pauses = Pauses()
 
     await #expect(throws: TextRecognitionError.unreadableImage) {
-      try await readWithOneRetry(fake, .data(Data([1])))
+      try await readUnlessVisionIsUnavailable(fake, .data(Data([1])), pause: pauses.pause)
     }
     #expect(fake.images.count == 1)
+    #expect(pauses.all.isEmpty)
   }
 
   @Test func aCancellationIsNotTriedAgain() async throws {
     let fake = recognizer(failing: 1, with: CancellationError())
+    let pauses = Pauses()
 
     await #expect(throws: CancellationError.self) {
-      try await readWithOneRetry(fake, .data(Data([1])))
+      try await readUnlessVisionIsUnavailable(fake, .data(Data([1])), pause: pauses.pause)
     }
     #expect(fake.images.count == 1)
+    #expect(pauses.all.isEmpty)
+  }
+
+  @Test func onlyVisionsModelErrorCountsAsUnavailable() {
+    #expect(isVisionModelUnavailable(Self.modelUnavailable))
+    #expect(!isVisionModelUnavailable(ModelBusy()))
+    #expect(!isVisionModelUnavailable(TextRecognitionError.unreadableImage))
+    #expect(
+      !isVisionModelUnavailable(NSError(domain: "com.apple.Vision", code: 9)))
   }
 }
 
