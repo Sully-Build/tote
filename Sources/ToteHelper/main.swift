@@ -31,7 +31,9 @@ case .notchDemo:
   var dragSource: StoreDragSource?
   do {
     let store = try DemoShelf.makeStore()
-    shelf = ShelfModel(source: StoreShelfSource(store: store))
+    shelf = ShelfModel(
+      source: StoreShelfSource(store: store),
+      deleter: StoreClipDeleter(store: store, exporter: nil))
     dragSource = StoreDragSource(store: store)
   } catch {
     FileHandle.standardError.write(Data("ToteHelper: demo store failed, empty notch\n".utf8))

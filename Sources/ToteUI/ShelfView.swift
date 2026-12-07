@@ -78,6 +78,9 @@ public struct ShelfView: View {
     ZStack {
       if let undo = model.undo, model.notice == nil {
         ShelfUndoBar(undo: undo, theme: themed.theme) { model.undoDelete() }
+          // Half into the shelf's bottom margin, so it covers less of the
+          // cards' bottom lines.
+          .offset(y: 6)
           .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
       }
     }

@@ -38,7 +38,7 @@ struct ShelfUndoBar: View {
       .accessibilityLabel(undo.button)
     }
     .padding(.horizontal, 14)
-    .frame(height: 32)
+    .frame(height: 30)
     .background(Color(white: 0.17), in: Capsule())
     .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
     .fixedSize()
