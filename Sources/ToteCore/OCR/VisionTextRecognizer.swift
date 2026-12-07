@@ -80,25 +80,22 @@ public struct VisionTextRecognizer: TextRecognizer {
   /// The blocking part of a read: the picture, Vision, the lines.
   ///
   /// The picture is at most `OCRPicture.maxPixelSize` on its long side
-  /// (R14b), decoded here so Vision never works on the full image.
-  ///
-  /// All of it runs in its own autorelease pool (R14b). Vision autoreleases
-  /// large objects, and a worker thread may not drain its pool between
-  /// reads: 20 reads of text-heavy 2,880 x 1,800 screenshots in a loop with
-  /// no pool left 160 to 280 MB (peak 278 to 386 MB, over the 250 MB cap);
-  /// with a pool per read 86 to 102 MB (peak 205 to 222 MB).
+  /// (R14b), decoded here so Vision never works on the full image. Measured
+  /// through this code (`ToteMemoryBenchmark ocr`: 20 text-heavy 2,880 x
+  /// 1,800 screenshots in a row): 106 to 110 MB after the reads and a peak
+  /// of 225 to 229 MB, against 122 to 125 MB and 242 to 245 MB when Vision
+  /// got the file; it read slightly more text (77,059 characters against
+  /// 76,876).
   static func recognize(
     _ image: OCRImage, with request: VNRecognizeTextRequest,
     onPicture: (@Sendable (CGImage) -> Void)?, beforePerform: (@Sendable () -> Void)?
   ) throws -> [String] {
-    try autoreleasepool {
-      let picture = try OCRPicture.make(image)
-      onPicture?(picture)
-      let handler = VNImageRequestHandler(cgImage: picture)
-      beforePerform?()
-      try handler.perform([request])
-      return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-    }
+    let picture = try OCRPicture.make(image)
+    onPicture?(picture)
+    let handler = VNImageRequestHandler(cgImage: picture)
+    beforePerform?()
+    try handler.perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
   }
 }
 
