@@ -143,15 +143,19 @@ import Testing
   @Test func aCopyOfSeveralItemsReadsBackItemByItemInOrder() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
     let first = Data("file:///a.png".utf8)
+    let firstName = Data("a.png".utf8)
     let second = Data("file:///b.pdf".utf8)
-    let name = Data("b.pdf".utf8)
+    let secondName = Data("b.pdf".utf8)
     let id = try store.insert(
       NewClip(
         items: [
-          [.init(type: "public.file-url", data: first)],
+          [
+            .init(type: "public.file-url", data: first),
+            .init(type: "public.utf8-plain-text", data: firstName),
+          ],
           [
             .init(type: "public.file-url", data: second),
-            .init(type: "public.utf8-plain-text", data: name),
+            .init(type: "public.utf8-plain-text", data: secondName),
           ],
         ], kind: .file, text: nil, sourceApp: nil)
     ).clip.id
@@ -161,9 +165,13 @@ import Testing
         StoredRepresentation(
           item: 0, type: "public.file-url", byteCount: first.count, content: .inline(first)),
         StoredRepresentation(
+          item: 0, type: "public.utf8-plain-text", byteCount: firstName.count,
+          content: .inline(firstName)),
+        StoredRepresentation(
           item: 1, type: "public.file-url", byteCount: second.count, content: .inline(second)),
         StoredRepresentation(
-          item: 1, type: "public.utf8-plain-text", byteCount: name.count, content: .inline(name)),
+          item: 1, type: "public.utf8-plain-text", byteCount: secondName.count,
+          content: .inline(secondName)),
       ])
   }
 
