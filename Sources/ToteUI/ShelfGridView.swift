@@ -112,7 +112,7 @@ private struct VerticalFade: View {
 }
 
 /// One card with everything the pointer can do to it: click, hover, the
-/// eye and star buttons, and the right-click menu. Shared by the shelf's
+/// host's buttons, the eye and star buttons, and the right-click menu. Shared by the shelf's
 /// row and the expanded grid.
 struct ShelfCardCell: View {
   let model: ShelfModel
@@ -124,9 +124,11 @@ struct ShelfCardCell: View {
       card: card, isSelected: model.isSelected(card.id),
       showsButtons: model.showsButtons(on: card.id), resources: resources,
       actions: model.actions(for: card.id),
+      hostButtons: model.cardButtons(for: card.id),
       onPreview: { model.togglePreview(of: card.id) },
       onFavourite: { model.toggleFavourite(card.id) },
-      onPick: { model.pick($0, on: card.id) }
+      onPick: { model.pick($0, on: card.id) },
+      onHostButton: { model.pressCardButton($0, on: card.id) }
     )
     .onTapGesture { model.click(card.id) }
     // Drag-out (S13), from the shelf row and the expanded grid alike.

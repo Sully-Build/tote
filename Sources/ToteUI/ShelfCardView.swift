@@ -13,9 +13,13 @@ struct ShelfCardView: View {
   let resources: ShelfResources
   /// The host actions this card offers (S16), in the hover menu.
   var actions: [ShelfHostAction] = []
+  /// The host's buttons on this card (R1, `ShelfModel.cardButtons`), drawn
+  /// before the eye and star. Each has a symbol.
+  var hostButtons: [ShelfHostAction] = []
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
   var onPick: (ShelfHostAction.ID) -> Void = { _ in }
+  var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
 
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
@@ -182,6 +186,9 @@ struct ShelfCardView: View {
 
   // MARK: hover buttons
 
+  /// One row, right to left from the corner: star, eye, the host's buttons
+  /// (R1), then the send menu. Each is a `CardButton`, so a later button
+  /// (R3's "more") is one more entry in this row.
   @ViewBuilder private var corner: some View {
     if showsButtons {
       HStack(spacing: 6) {
@@ -191,6 +198,13 @@ struct ShelfCardView: View {
           // hard to see on a dark card.
           CardButton(symbol: "arrowshape.turn.up.right", help: "Send to the app") {
             ActionsMenu.show(actions, onPick: onPick)
+          }
+        }
+        // Icon only: the label is the tooltip and the spoken name, so a
+        // long label never changes the row.
+        ForEach(hostButtons) { action in
+          if let symbol = action.symbol {
+            CardButton(symbol: symbol, help: action.label) { onHostButton(action.id) }
           }
         }
         CardButton(symbol: "eye", help: "Preview", action: onPreview)

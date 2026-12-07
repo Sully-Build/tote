@@ -347,8 +347,8 @@ extension ToteProtocol {
     public var id: String
 
     /// Every host action, in the order the notch lists them. Empty: none. At most
-    /// 12. Ids must be unique and not empty, and every label must have text
-    /// (limits in HostAction).
+    /// 12. Ids must be unique and not empty, every label must have text, and a
+    /// symbol is at most 100 characters (limits in HostAction).
     public var actions: [HostAction]
 
     /// Creates a `ActionsSetMessage` from its fields.
@@ -525,17 +525,39 @@ extension ToteProtocol {
     /// no clip.
     public var types: [HostActionType]
 
+    /// The SF Symbol name drawn on the action's card button, for example
+    /// bubble.left. At most 100 characters. The label is the button's tooltip and
+    /// accessibility label. Absent, or a name this Mac's SF Symbols do not have:
+    /// no card button (the action stays in the card menu).
+    public var symbol: String?
+
+    /// Show the action as a button on each card it applies to, before the preview
+    /// and favourite buttons, while the card is hovered. Needs symbol. A card
+    /// shows at most 2 such buttons: the first actions in this list that have
+    /// cardButton true, a symbol this Mac can draw, and the card's kind. A click
+    /// does the same as picking the action in the card menu (event.action, then
+    /// the notch closes). Absent or false: no button. Every action stays in the
+    /// card menu either way.
+    public var cardButton: Bool?
+
     /// Creates a `HostAction` from its fields.
-    public init(id: String, label: String, types: [HostActionType]) {
+    public init(
+      id: String, label: String, types: [HostActionType], symbol: String? = nil,
+      cardButton: Bool? = nil
+    ) {
       self.id = id
       self.label = label
       self.types = types
+      self.symbol = symbol
+      self.cardButton = cardButton
     }
 
     private enum CodingKeys: String, CodingKey {
       case id
       case label
       case types
+      case symbol
+      case cardButton
     }
 
     public init(from decoder: any Decoder) throws {
@@ -543,6 +565,8 @@ extension ToteProtocol {
       self.id = try container.decode(String.self, forKey: .id)
       self.label = try container.decode(String.self, forKey: .label)
       self.types = try container.decode([HostActionType].self, forKey: .types)
+      self.symbol = try container.decodeIfPresent(String.self, forKey: .symbol)
+      self.cardButton = try container.decodeIfPresent(Bool.self, forKey: .cardButton)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -550,6 +574,8 @@ extension ToteProtocol {
       try container.encode(id, forKey: .id)
       try container.encode(label, forKey: .label)
       try container.encode(types, forKey: .types)
+      try container.encodeIfPresent(symbol, forKey: .symbol)
+      try container.encodeIfPresent(cardButton, forKey: .cardButton)
     }
   }
 

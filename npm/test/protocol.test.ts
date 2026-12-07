@@ -124,6 +124,15 @@ const hostExpected: Record<string, HostMessage> = {
     ],
   },
   "actions.set with no actions": { type: "actions.set", id: "r9", actions: [] },
+  "actions.set with card buttons": {
+    type: "actions.set",
+    id: "r12",
+    actions: [
+      { id: "send-to-chat", label: "Send to chat", types: ["any"], symbol: "bubble.left", cardButton: true },
+      { id: "attach", label: "Attach", types: ["image"], symbol: "paperclip", cardButton: false },
+      { id: "quick-note", label: "Quick note", types: ["text"], cardButton: true },
+    ],
+  },
   "settings.set with a theme": {
     type: "settings.set",
     id: "r10",
@@ -232,6 +241,11 @@ const helperExpected: Record<string, HelperMessage> = {
     type: "actions",
     replyTo: "r8",
     actions: [{ id: "quick-note", label: "Quick note", types: ["text", "image"] }],
+  },
+  "actions with a card button": {
+    type: "actions",
+    replyTo: "r12",
+    actions: [{ id: "send-to-chat", label: "Send to chat", types: ["any"], symbol: "bubble.left", cardButton: true }],
   },
   "event.action with files": {
     type: "event.action",
