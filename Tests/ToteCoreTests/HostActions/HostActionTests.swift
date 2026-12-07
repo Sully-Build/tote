@@ -142,7 +142,8 @@ import Testing
       Self.action("quick-note", "Quick note", [.text, .image]),
     ]
 
-    let reply = session.receive(try line(.actionsSet(P.ActionsSetMessage(id: "r1", actions: actions))))
+    let reply = session.receive(
+      try line(.actionsSet(P.ActionsSetMessage(id: "r1", actions: actions))))
 
     #expect(reply == [.actions(P.ActionsMessage(replyTo: "r1", actions: actions))])
     #expect(session.actions == actions)
@@ -189,7 +190,8 @@ import Testing
 
   @Test func anActionsSetWithAnUnknownTypeIsABadMessageWithItsID() {
     let session = makeSession()
-    let json = #"{"type":"actions.set","id":"r3","actions":[{"id":"a","label":"A","types":["sticker"]}]}"#
+    let json =
+      #"{"type":"actions.set","id":"r3","actions":[{"id":"a","label":"A","types":["sticker"]}]}"#
     let reply = session.receive(.line(Data(json.utf8)))
     guard case .eventError(let error) = reply.first else {
       Issue.record("expected an error, got \(reply)")

@@ -1,6 +1,6 @@
 import Foundation
-import os
 import Testing
+import os
 
 @testable import ToteCore
 
@@ -55,7 +55,8 @@ import Testing
     let line: String
   }
 
-  nonisolated static let generic = "To pause Tote or turn it off, open the settings of the app that runs it."
+  nonisolated static let generic =
+    "To pause Tote or turn it off, open the settings of the app that runs it."
 
   @Test(arguments: [
     NameRow(name: nil, line: generic),

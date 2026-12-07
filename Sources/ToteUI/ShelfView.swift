@@ -417,7 +417,8 @@ private struct NoticeView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(
       Color.white.opacity(0.07),
-      in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
+      in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+    )
     .padding(.top, ShelfView.Layout.header + 6)
     .frame(maxHeight: .infinity, alignment: .top)
     .accessibilityElement(children: .contain)

@@ -94,7 +94,9 @@ import Testing
     #expect(closes == 0)
   }
 
-  @Test(arguments: [ShelfAction.tool(.expand), .tool(.textCapture), .tool(.colorPicker), .newCategory])
+  @Test(arguments: [
+    ShelfAction.tool(.expand), .tool(.textCapture), .tool(.colorPicker), .newCategory,
+  ])
   func toolsOfLaterSlicesDoNothingYet(action: ShelfAction) {
     handler.handle(action)
     #expect(sent.isEmpty)

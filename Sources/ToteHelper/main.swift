@@ -136,7 +136,12 @@ case .run(let dataDir, let headless):
     shelf.onAction = { handler.handle($0) }
   }
   // A new clip or a sweep changes what the shelf shows.
-  if let shelf { pipeline?.onChange = { StdioHost.current?.refreshStatus(); shelf.refresh() } }
+  if let shelf {
+    pipeline?.onChange = {
+      StdioHost.current?.refreshStatus()
+      shelf.refresh()
+    }
+  }
   // MARK: S16 shelf actions (end)
 
   let hotkeys = HotkeyController(registrar: CarbonHotkeyRegistrar()) { command in

@@ -58,7 +58,8 @@ import Testing
     await open(with: [Self.sendToChat, Self.attach])
     model.pick(Self.sendToChat.id, on: 2)
     model.pick(Self.attach.id, on: 3)
-    #expect(actions == [.host(actionID: "send-to-chat", clipID: 2), .host(actionID: "attach", clipID: 3)])
+    #expect(
+      actions == [.host(actionID: "send-to-chat", clipID: 2), .host(actionID: "attach", clipID: 3)])
   }
 
   /// A menu drawn before the host changed its list, or for a kind the action
@@ -91,7 +92,10 @@ import Testing
     model.use(.quickNote)
     model.perform(.move(.next))
     model.use(.quickNote)
-    #expect(actions == [.host(actionID: "quick-note", clipID: 1), .host(actionID: "quick-note", clipID: 2)])
+    #expect(
+      actions == [
+        .host(actionID: "quick-note", clipID: 1), .host(actionID: "quick-note", clipID: 2),
+      ])
   }
 
   @Test func quickNoteDoesNothingForAKindItDoesNotTake() async {
