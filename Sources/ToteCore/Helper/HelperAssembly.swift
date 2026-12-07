@@ -2,8 +2,9 @@ import Foundation
 
 /// What the live helper needs from the notch windows (ToteUI's
 /// `NotchWindowController`). Behind a protocol so the assembly is tested
-/// without a window (AGENTS.md rule 2).
-@MainActor public protocol HelperNotch: AnyObject {
+/// without a window (AGENTS.md rule 2). Its key focus gates the paster's
+/// Cmd+V (B1).
+@MainActor public protocol HelperNotch: KeyFocusHolder {
   /// Closes the open notch, as after a paste (`NotchModel.didPaste`).
   func closeAfterPaste()
   /// Opens the shelf, as the global shortcut does.
@@ -108,8 +109,10 @@ extension ShelfTools: ShelfToolRunner {}
   /// The shelf over the store. `nil` without a store (an empty notch).
   public let shelf: ShelfModel?
   /// The notch windows. Set before `start`; until then nothing closes or
-  /// opens.
-  public weak var notch: (any HelperNotch)?
+  /// opens. The paster waits on their key focus before Cmd+V (B1).
+  public weak var notch: (any HelperNotch)? {
+    didSet { parts.paster.keyFocus = notch }
+  }
   /// Where messages go. Set before `start`.
   public weak var output: (any HelperMessageSink)?
 
@@ -153,6 +156,12 @@ extension ShelfTools: ShelfToolRunner {}
     // Copies of sent images go after about a day: at start, and after each
     // retention sweep (not only on the next image sent).
     exporter?.removeOldExports()
+    // B1: the clip stays copied and no Cmd+V went out. The log and the
+    // host get the step only, never the clip (AGENTS.md rule 7).
+    parts.paster.onKeystrokeSkipped = { [unowned self] in
+      self.parts.log("ToteHelper: paste: Tote kept key focus; Cmd+V not sent")
+      self.output?.send([.eventError(Paster.keystrokeSkippedError)])
+    }
     connectPipeline()
     connectSession()
     shelf?.onAction = { [unowned self] in self.handler?.handle($0) }

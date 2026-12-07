@@ -16,9 +16,21 @@ import Testing
   }
 
   @Test func canTakeKeyForTypingButNeverBecomesMain() {
+    panel.allowsKey = true
     #expect(panel.canBecomeKey)
     #expect(!panel.canBecomeMain)
     #expect(!panel.becomesKeyOnlyIfNeeded)
+  }
+
+  /// B1: a closed panel must not take key focus back when another Tote
+  /// panel orders out, or the paste's Cmd+V beeps in Tote. A new panel is
+  /// closed; the controller allows key only while its shelf is open.
+  @Test func takesKeyOnlyWhileItsShelfIsOpen() {
+    #expect(!panel.canBecomeKey)
+    panel.allowsKey = true
+    #expect(panel.canBecomeKey)
+    panel.allowsKey = false
+    #expect(!panel.canBecomeKey)
   }
 
   @Test func sitsAboveTheMenuBarOnEverySpaceAndOverFullscreenApps() {

@@ -15,6 +15,19 @@ import Testing
     var closes = 0
     var opens = 0
     var screens: [[P.ScreenSetting]] = []
+    /// The open shelf's panel is key, as after a click or Enter in it.
+    var holdsKeyFocus = false
+    let waiters = KeyFocusWaiters()
+    func whenKeyFocusReleased(_ released: @escaping @MainActor () -> Void)
+      -> any NotchCancellable
+    {
+      waiters.add(released)
+    }
+    /// The closed panel orders out and gives key focus back.
+    func releaseKeyFocus() {
+      holdsKeyFocus = false
+      waiters.check(holdsKeyFocus: false)
+    }
     func closeAfterPaste() { closes += 1 }
     func openFromShortcut() { opens += 1 }
     func update(screens: [P.ScreenSetting]) { self.screens.append(screens) }
@@ -285,6 +298,85 @@ import Testing
 
     #expect(paste.log.writes == [PasteRecentTests.written("paste me")])
     #expect(notch.closes == 1)
+  }
+
+  /// B1: every way to paste from the open shelf (click, Enter, Paste As)
+  /// starts while its panel is key. Cmd+V waits for the notch to give key
+  /// focus back; sent before, it reaches Tote's panel and macOS beeps.
+  @Test(arguments: ["click", "enter", "pasteAs"])
+  func aPasteFromTheOpenShelfWaitsForTheNotchToLetGoOfKeyFocus(way: String) async throws {
+    try set(.defaults)
+    copy("paste me")
+    let shelf = await openShelf()
+    let id = try #require(shelf.cards.first?.id)
+    notch.holdsKeyFocus = true
+    paste.log.toteHoldsKeyFocus = true
+
+    switch way {
+    case "click": shelf.click(id)
+    case "enter":
+      shelf.perform(.move(.first))
+      shelf.perform(.activate)
+    default: shelf.paste(id, as: .uppercase)
+    }
+
+    #expect(paste.log.writes.count == 1)
+    #expect(notch.closes == 1)
+    paste.scheduler.advance(by: Paster.keystrokeDelay * 4)
+    #expect(paste.log.keystrokes == 0)
+    #expect(!paste.log.entries.contains(.keystrokeIntoTote), "Cmd+V reached Tote's own panel")
+
+    notch.releaseKeyFocus()
+    paste.log.toteHoldsKeyFocus = false
+    paste.scheduler.advance(by: Paster.keystrokeDelay)
+    #expect(paste.log.keystrokes == 1)
+    paste.scheduler.advance(by: .seconds(5))
+    #expect(sink.errors.isEmpty, "a paste that worked reports nothing")
+  }
+
+  /// Ctrl+Cmd+digit while the shelf is open and key waits the same way.
+  @Test func theDigitShortcutWhileTheShelfIsKeyWaitsToo() throws {
+    try set(.defaults)
+    copy("newest")
+    notch.holdsKeyFocus = true
+
+    registrar.press(HotkeyControllerTests.ctrlCmdDigit(0x12))
+    paste.scheduler.advance(by: Paster.keystrokeDelay * 4)
+    #expect(paste.log.keystrokes == 0)
+
+    notch.releaseKeyFocus()
+    paste.scheduler.advance(by: Paster.keystrokeDelay)
+    #expect(paste.log.keystrokes == 1)
+  }
+
+  /// The bounded wait ran out: the helper's log says so, by step only
+  /// (AGENTS.md rule 7), and no Cmd+V is sent.
+  /// The bounded wait ran out (B1 review round 1, the user's decision): the
+  /// clip stays copied, no Cmd+V is sent, the helper's log says so, and the
+  /// host gets `event.error` `internal` with a fixed text. Neither holds
+  /// the clip (AGENTS.md rule 7).
+  @Test func aPasteThatNeverGetsKeyFocusBackIsLoggedAndReported() async throws {
+    try set(.defaults)
+    copy("secret words")
+    let shelf = await openShelf()
+    notch.holdsKeyFocus = true
+
+    shelf.click(try #require(shelf.cards.first?.id))
+    #expect(sink.errors.isEmpty, "nothing is reported before the limit")
+    paste.scheduler.advance(by: .seconds(5))
+
+    #expect(paste.log.keystrokes == 0)
+    #expect(paste.log.writes == [PasteRecentTests.written("secret words")])
+    #expect(logs.lines == ["ToteHelper: paste: Tote kept key focus; Cmd+V not sent"])
+    #expect(!logs.lines.joined().contains("secret"))
+    #expect(
+      sink.errors == [
+        P.ErrorEventMessage(
+          code: .internal,
+          message: "paste: Cmd+V not sent because Tote kept key focus; the clip is on the clipboard"
+        )
+      ])
+    #expect(!sink.errors.map(\.message).joined().contains("secret"))
   }
 
   // MARK: hotkeys and tools

@@ -51,6 +51,14 @@ import Observation
     send(.resizeRequested(size), to: openScreen)
   }
 
+  /// Whether the shelf and preview panels on `screen` may become key: only
+  /// while that screen's shelf is open (B1). A closed panel that could take
+  /// key would get it back from AppKit when another Tote panel orders out,
+  /// and a paste's Cmd+V would then beep in Tote, not paste.
+  public func allowsKey(on screen: ScreenID) -> Bool {
+    phase(on: screen) == .open
+  }
+
   /// Whether the panel on `screen` should take mouse events.
   public func acceptsMouse(on screen: ScreenID) -> Bool {
     interactions[screen]?.acceptsMouse ?? false

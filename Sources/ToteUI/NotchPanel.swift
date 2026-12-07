@@ -15,6 +15,11 @@ final class NotchPanel: NSPanel {
   /// Any other key while the panel is key and no text field took it: the
   /// shelf's card row (`ShelfModel.handle`). Returns whether it used it.
   var onKey: ((ShelfKeyPress) -> Bool)?
+  /// Whether the panel may become key: only while its shelf is open
+  /// (`NotchWindowController.apply`). A closed panel that could still take
+  /// key would get it back from AppKit when another Tote panel orders out,
+  /// and a paste's Cmd+V would beep there instead of pasting (B1).
+  var allowsKey = false
 
   init(frame: CGRect) {
     super.init(
@@ -44,7 +49,7 @@ final class NotchPanel: NSPanel {
     ignoresMouseEvents = true
   }
 
-  override var canBecomeKey: Bool { true }
+  override var canBecomeKey: Bool { allowsKey }
   override var canBecomeMain: Bool { false }
 
   override func cancelOperation(_ sender: Any?) {
