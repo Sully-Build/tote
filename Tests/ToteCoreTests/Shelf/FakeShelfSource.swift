@@ -19,6 +19,8 @@ final class FakeShelfSource: ShelfSource {
     var failing = false
     /// Writes (S12) throw while this is set; reads still work.
     var failingWrites = false
+    /// Only `setMember` throws (a create that works, then an add that fails).
+    var failingMembers = false
     var writes: [Write] = []
   }
 
@@ -57,6 +59,7 @@ final class FakeShelfSource: ShelfSource {
   }
   func set(failing: Bool) { state.withLock { $0.failing = failing } }
   func set(failingWrites: Bool) { state.withLock { $0.failingWrites = failingWrites } }
+  func set(failingMembers: Bool) { state.withLock { $0.failingMembers = failingMembers } }
   var writes: [Write] { state.withLock { $0.writes } }
   var categoryList: [ClipCategory] { state.withLock { $0.categories } }
   func members(of category: ClipCategory.ID) -> Set<Clip.ID> {
@@ -203,6 +206,10 @@ final class FakeShelfSource: ShelfSource {
   }
 
   func setMember(_ member: Bool, clipID: Clip.ID, categoryID: ClipCategory.ID) async throws {
+    if state.withLock({ $0.failingMembers }) {
+      state.withLock { $0.writes.append(.member(clipID, categoryID, member)) }
+      throw Failure()
+    }
     try write(.member(clipID, categoryID, member)) { state in
       if member {
         state.members[categoryID, default: []].insert(clipID)

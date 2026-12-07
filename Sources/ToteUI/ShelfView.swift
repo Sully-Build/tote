@@ -165,6 +165,15 @@ private struct ChipRow: View {
         }
       }
     }
+    // Many or long category chips run past the right edge: fade them there
+    // like the cards, instead of a hard cut through a letter.
+    .mask {
+      HStack(spacing: 0) {
+        Color.black
+        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+          .frame(width: ShelfGridView.edgeFade)
+      }
+    }
   }
 
   @ViewBuilder private func chipView(_ chip: ShelfChip) -> some View {

@@ -104,6 +104,9 @@ public struct CategoryEditor: Sendable, Equatable {
   public var isConfirmingDelete = false
   /// A write is in flight: the buttons wait.
   public var isSaving = false
+  /// A card still to put in this category: "New category…" on a card made
+  /// the category but could not add the card. The next save adds it.
+  public var pendingClip: Clip.ID?
 
   public init(mode: Mode, name: String = "", color: CategoryColor? = nil) {
     self.mode = mode

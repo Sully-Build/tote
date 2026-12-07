@@ -69,6 +69,29 @@ import Testing
     #expect(model.cards.first { $0.id == 3 }?.categoryIDs == [3])
   }
 
+  /// Review round 1: the category was made, but putting the card in it
+  /// failed. Saving again must not make a second category (it would be
+  /// "taken"); it only puts the card in.
+  @Test func whenOnlyAddingTheCardFailsSavingAgainOnlyAddsTheCard() async {
+    await open()
+    source.set(failingMembers: true)
+    model.newCategory(adding: 3)
+    model.setEditorName("Keep")
+    model.saveEditor()
+    await model.settle()
+    #expect(model.editor?.problem == .saveFailed)
+    #expect(model.editor?.mode == .edit(3))
+    #expect(model.editor?.name == "Keep")
+    #expect(model.categories.map(\.name).contains("Keep"))
+
+    source.set(failingMembers: false)
+    model.saveEditor()
+    await model.settle()
+    #expect(model.editor == nil)
+    #expect(source.writes == [.create("Keep", nil), .member(3, 3, true), .member(3, 3, true)])
+    #expect(model.cards.first { $0.id == 3 }?.categoryIDs == [3])
+  }
+
   @Test(arguments: [
     ("", CategoryNameProblem.empty),
     ("brand", .taken),

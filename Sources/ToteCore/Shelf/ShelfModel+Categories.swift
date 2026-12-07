@@ -77,26 +77,38 @@ extension ShelfModel {
     }
     let color = editor.color
     let mode = editor.mode
+    let pendingClip = editor.pendingClip
     let old = editing.flatMap { id in categories.first { $0.id == id } }
     self.editor?.isSaving = true
     self.editor?.problem = nil
     run { [source] in
+      // The editor this save came from; the user may close it and open
+      // another while the writes run, and that one is left alone.
+      var current = mode
       do {
         switch mode {
         case .create(let clip):
           let made = try await source.createCategory(name: name, color: color)
           if let clip {
+            // From here the category exists: if adding the card fails, a
+            // second save must only add the card, not make it again.
+            if self.editor?.mode == current {
+              self.editor?.mode = .edit(made.id)
+              self.editor?.pendingClip = clip
+            }
+            current = .edit(made.id)
             try await source.setMember(true, clipID: clip, categoryID: made.id)
           }
         case .edit(let id):
           if old?.name != name { try await source.renameCategory(id: id, to: name) }
           if old?.color != color { try await source.setCategoryColor(id: id, color) }
+          if let pendingClip {
+            try await source.setMember(true, clipID: pendingClip, categoryID: id)
+          }
         }
-        // Only the editor this save came from; the user may have closed it
-        // and opened another while the write ran.
-        if self.editor?.mode == mode { self.editor = nil }
+        if self.editor?.mode == current { self.editor = nil }
       } catch {
-        if self.editor?.mode == mode {
+        if self.editor?.mode == current {
           self.editor?.isSaving = false
           self.editor?.problem = .saveFailed
         }
@@ -122,6 +134,8 @@ extension ShelfModel {
       do {
         try await source.deleteCategory(id: id)
         if self.editor?.mode == .edit(id) { self.editor = nil }
+        // `reload` would also send a filter on a missing category back to
+        // All; this only saves one load of the deleted category's filter.
         if self.filter == .category(id) { self.filter = .all }
       } catch {
         if self.editor?.mode == .edit(id) {
