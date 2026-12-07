@@ -63,9 +63,53 @@ import Testing
     #expect(source.favourites.isEmpty)
   }
 
-  @Test func aPickInTheSendMenuSendsItsActionWithThisCard() async throws {
+  // MARK: the three dots (R3)
+
+  /// The three dots open this card's menu, the very one its right click
+  /// opens. Opening it sends nothing, previews nothing and writes nothing.
+  @Test func theThreeDotsOpenThisCardsMenu() async throws {
+    let cell = try await cell()
+    model.hover(2, inside: true)
+    let view = cell.cardView
+    #expect(view.showsMore)
+    let menu = try #require(view.moreMenu)
+    #expect(menu.id == 2)
+    #expect(menu.model === model)
+    #expect(cell.cardMenu.id == menu.id && cell.cardMenu.model === menu.model)
+    #expect(recorder.actions.isEmpty)
+    #expect(model.previewed == nil)
+    await model.settle()
+    #expect(source.favourites.isEmpty)
+  }
+
+  /// Keyboard only: the selected card shows the three dots, the other
+  /// buttons stay hover only.
+  @Test func theSelectedCardShowsTheThreeDotsWithoutHover() async throws {
+    _ = try await cell()
+    let selected = try #require(model.selection)
+    let card = try #require(model.entries.first { $0.id == selected }?.card)
+    let view = ShelfCardCell(model: model, card: card, resources: ShelfFixtures.resources).cardView
+    #expect(view.showsMore)
+    #expect(!view.showsButtons)
+    #expect(view.moreMenu?.id == selected)
+  }
+
+  /// S16's send menu is gone from the row, so its actions must be in the
+  /// three-dot menu: the card button's action and the menu-only one.
+  @Test func theThreeDotMenuListsEveryHostActionOfThisCard() async throws {
     let view = try await cell().cardView
-    view.onPick("quick-note")
+    let menu = try #require(view.moreMenu.flatMap { $0.model.menu(for: $0.id) })
+    let listed = menu.items.compactMap { item -> ShelfHostAction.ID? in
+      if case .host(let action) = item { action.id } else { nil }
+    }
+    #expect(listed == ["send-to-chat", "quick-note"])
+  }
+
+  /// A pick in the three-dot menu takes the right click's path
+  /// (`CardMenuContent` sends `model.choose` with the menu's card).
+  @Test func aPickInTheThreeDotMenuSendsItsActionWithThisCard() async throws {
+    let menu = try #require(try await cell().cardView.moreMenu)
+    menu.model.choose(.host(HostButtonSnapshotTests.quickNote), on: menu.id)
     #expect(recorder.actions == [.host(actionID: "quick-note", clipID: 2)])
   }
 
