@@ -55,16 +55,28 @@ extension PickedColor {
 /// Area selection and capture with macOS's own tool, `screencapture -i`:
 /// the crosshair the user knows from Cmd+Shift+4 (Space for a window, Esc
 /// to cancel), on every screen, with no window of Tote's own that could
-/// take focus. The PNG goes to a new temp file that is read and deleted at
+/// take focus. The PNG goes to a new temp folder that is read and deleted at
 /// once, so the picture of the screen is never kept; only its text is.
+///
+/// A cancel of the calling task (the time limit, or the run cancelled) and
+/// `stop()` (the helper is exiting) end the `screencapture` process, so the
+/// crosshair never outlives the request. A folder left by a helper that was
+/// killed is removed at the next launch (`TextCaptureLeftovers`).
 @MainActor public final class SystemScreenAreaCapture: ScreenAreaCapture {
+  public static let folderPrefix = TextCaptureLeftovers.prefix
   static let tool = URL(fileURLWithPath: "/usr/sbin/screencapture")
 
-  public init() {}
+  private let temporaryFolder: URL
+  private var running: ScreenCaptureRun?
+
+  public init(temporaryFolder: URL = FileManager.default.temporaryDirectory) {
+    self.temporaryFolder = temporaryFolder
+  }
 
   public func captureArea() async throws -> Data? {
-    let folder = FileManager.default.temporaryDirectory
-      .appendingPathComponent("tote-text-capture-\(UUID().uuidString)", isDirectory: true)
+    try Task.checkCancellation()
+    let folder = temporaryFolder.appendingPathComponent(
+      Self.folderPrefix + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     let file = folder.appendingPathComponent("area.png")
@@ -74,17 +86,74 @@ extension PickedColor {
     // -i: the user selects the area; -x: no sound. No -c: never the
     // clipboard.
     process.arguments = ["-i", "-x", file.path]
+    let run = ScreenCaptureRun(process)
+    running = run
+    defer { if running === run { running = nil } }
+    try await withTaskCancellationHandler {
+      try await run.waitUntilEnded()
+    } onCancel: {
+      run.stop()
+    }
+    // A stopped capture may still have written a file; it is not read.
+    guard !run.wasStopped, !Task.isCancelled else { return nil }
+    // Esc leaves no file.
+    guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+    return try Data(contentsOf: file)
+  }
+
+  /// Ends a selection still on screen. The helper calls it before it exits.
+  public func stop() {
+    running?.stop()
+  }
+}
+
+/// One `screencapture` process. `stop()` may come from any thread (a task
+/// cancel handler) at any time: before the launch (then it never launches),
+/// during it, or after the end. A `Process` must not be terminated before
+/// it was launched (that raises an exception), so launch and terminate
+/// happen under one lock.
+final class ScreenCaptureRun: @unchecked Sendable {
+  private let process: Process
+  private let lock = NSLock()
+  private var launched = false
+  private var stopped = false
+
+  init(_ process: Process) { self.process = process }
+
+  var wasStopped: Bool { lock.withLock { stopped } }
+
+  /// Launches the process (unless already stopped) and returns when it has
+  /// ended. Throws when it cannot launch.
+  func waitUntilEnded() async throws {
     try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
       process.terminationHandler = { _ in continuation.resume() }
-      do {
-        try process.run()
-      } catch {
+      let launch: Result<Bool, Error> = lock.withLock {
+        guard !stopped else { return .success(false) }
+        do {
+          try process.run()
+          launched = true
+          return .success(true)
+        } catch {
+          return .failure(error)
+        }
+      }
+      switch launch {
+      case .success(true):
+        break  // The termination handler resumes.
+      case .success(false):
+        process.terminationHandler = nil
+        continuation.resume()
+      case .failure(let error):
         process.terminationHandler = nil
         continuation.resume(throwing: error)
       }
     }
-    // Esc leaves no file.
-    guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-    return try Data(contentsOf: file)
+  }
+
+  func stop() {
+    lock.withLock {
+      stopped = true
+      if launched, process.isRunning { process.terminate() }
+    }
   }
 }

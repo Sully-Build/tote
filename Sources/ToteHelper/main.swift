@@ -158,13 +158,18 @@ case .run(let dataDir, let headless):
   // clicks a tool. Text capture reads through `VisionGate.shared`, so it
   // never runs Vision next to the background OCR worker. Tool clips go
   // through the pipeline (rules, detection, store); without one, no tools.
+  // A picture of the screen left by a helper that was killed mid-capture
+  // is removed now (off the main thread: the temp folder can be large).
+  DispatchQueue.global(qos: .utility).async {
+    TextCaptureLeftovers.remove(in: FileManager.default.temporaryDirectory, now: Date())
+  }
+  let areaCapture = SystemScreenAreaCapture()
   let tools = pipeline.flatMap { pipeline in
     store.map { store in
       ShelfTools(
         sink: pipeline, frontmost: SystemFrontmostApp(), clock: SystemCaptureClock(),
         colorSampler: SystemColorSampler(), screenRecording: SystemScreenRecordingAccess(),
-        askLedger: StoreScreenRecordingAskLedger(store: store),
-        areaCapture: SystemScreenAreaCapture(),
+        askLedger: StoreScreenRecordingAskLedger(store: store), areaCapture: areaCapture,
         // The same close as after a paste or a host action.
         closeShelf: { notch.model.didPaste() }, showShelf: { notch.openFromShortcut() })
     }
@@ -257,6 +262,8 @@ case .run(let dataDir, let headless):
   }
   let host = StdioHost(session: session)
   StdioHost.current = host
+  // S15: a crosshair still on screen ends with the helper.
+  host.onExit = { areaCapture.stop() }
   host.start()
   notch.start()
   // Permissions change outside the helper (the user grants one in System

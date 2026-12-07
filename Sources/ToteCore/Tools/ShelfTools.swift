@@ -75,6 +75,13 @@ public enum ToolOutcome: Equatable, Sendable {
 /// `VisionGate.shared` unless a test passes its own, so a text capture never
 /// runs Vision next to the background OCR worker (decisions.md, W2).
 @MainActor public final class ShelfTools {
+  /// How long the area selection may stay up. Past it the selection is
+  /// cancelled (which ends `screencapture`) and the tools are free again.
+  /// The failure it prevents: a selection nobody finishes (the user walked
+  /// away, a stuck crosshair) would keep both tools `.busy` until the
+  /// helper restarts. Two minutes is far longer than any real selection.
+  public static let selectionTimeLimit: Duration = .seconds(120)
+
   /// `true` while the loupe or the area selection is up. A second tool
   /// then answers `.busy`: two loupes, or a loupe over a selection, would
   /// fight for the same clicks.
@@ -90,16 +97,23 @@ public enum ToolOutcome: Equatable, Sendable {
   private let areaCapture: any ScreenAreaCapture
   private let closeShelf: @MainActor () -> Void
   private let showShelf: @MainActor () -> Void
+  /// The selection time limit's wait. `nil` = `Task.sleep`. Optional, not
+  /// a default closure: W2 found that a cancelled `Task.sleep` inside a
+  /// default-argument closure crashed debug builds.
+  private let sleep: (@Sendable (Duration) async throws -> Void)?
 
   /// - `closeShelf`: closes the open notch.
   /// - `showShelf`: opens the shelf again on the new clip.
+  /// - `sleep`: tests run the selection time limit out by hand.
   public init(
     sink: any ToolClipSink, frontmost: any FrontmostAppSource, clock: any CaptureClock,
     colorSampler: any ColorSampler, screenRecording: any ScreenRecordingAccess,
     askLedger: any ScreenRecordingAskLedger, areaCapture: any ScreenAreaCapture,
     recognizer: any TextRecognizer = VisionTextRecognizer(),
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil,
     closeShelf: @escaping @MainActor () -> Void, showShelf: @escaping @MainActor () -> Void
   ) {
+    self.sleep = sleep
     self.sink = sink
     self.frontmost = frontmost
     self.clock = clock
@@ -157,7 +171,10 @@ public enum ToolOutcome: Equatable, Sendable {
     isUsingScreen = true
     let image: Data?
     do {
-      image = try await areaCapture.captureArea()
+      image = try await captureWithinTimeLimit()
+    } catch is CancellationError {
+      isUsingScreen = false
+      return .cancelled
     } catch {
       isUsingScreen = false
       return .failed(.capture)
@@ -178,6 +195,43 @@ public enum ToolOutcome: Equatable, Sendable {
       return .noText
     }
     return await store(copy)
+  }
+
+  private enum SelectionEnd: Sendable {
+    case captured(Data?)
+    case timedOut
+  }
+
+  /// The selection, raced against `selectionTimeLimit`. The loser is
+  /// cancelled: a cancelled selection ends on screen (the
+  /// `ScreenAreaCapture` contract), a cancelled wait just stops. A timed-out
+  /// selection gives `nil`, as Esc does. A cancel of the whole run cancels
+  /// both and throws `CancellationError`.
+  private func captureWithinTimeLimit() async throws -> Data? {
+    let limit = Self.selectionTimeLimit
+    let sleep = self.sleep
+    return try await withThrowingTaskGroup(of: SelectionEnd.self) { group in
+      group.addTask { .captured(try await self.selectArea()) }
+      group.addTask {
+        if let sleep {
+          try await sleep(limit)
+        } else {
+          try await Task.sleep(for: limit)
+        }
+        return .timedOut
+      }
+      defer { group.cancelAll() }
+      try Task.checkCancellation()
+      switch try await group.next() {
+      case .captured(let image): return image
+      case .timedOut, nil: return nil
+      }
+    }
+  }
+
+  /// On the main actor, as the capture seam is.
+  private func selectArea() async throws -> Data? {
+    try await areaCapture.captureArea()
   }
 
   /// One more read after a failure that may pass (the first Vision read of

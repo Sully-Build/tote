@@ -8,6 +8,10 @@ import ToteCore
 /// runs this file for real, in `--headless` mode.
 @MainActor final class StdioHost {
   private let session: HelperSession
+  /// Runs just before the helper exits because the host is gone, so work
+  /// with a footprint outside this process ends with it (S15: a
+  /// `screencapture` crosshair still on screen).
+  var onExit: (@MainActor () -> Void)?
 
   init(session: HelperSession) {
     self.session = session
@@ -36,7 +40,7 @@ import ToteCore
         try FileHandle.standardOutput.write(contentsOf: HelperOutput.line(for: message))
       } catch {
         // The host closed stdout: nobody is listening, so stop.
-        exit(0)
+        exitHelper()
       }
     }
   }
@@ -62,11 +66,19 @@ import ToteCore
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           current?.handle(items)
-          if atEnd { exit(0) }
+          if atEnd {
+            current?.exitHelper()
+            exit(0)
+          }
         }
       }
       if atEnd { return }
     }
+  }
+
+  private func exitHelper() -> Never {
+    onExit?()
+    exit(0)
   }
 
   /// The one host of this process, for the reader thread to reach.

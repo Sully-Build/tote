@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @testable import ToteCore
 
@@ -75,6 +76,8 @@ struct FakeCaptureError: Error {}
 @MainActor final class FakeAreaCapture: ScreenAreaCapture {
   /// `nil` = the user pressed Esc.
   var result: Result<Data?, FakeCaptureError> = .success(Data([0x89, 0x50, 0x4E, 0x47]))
+  /// Throws `CancellationError`, as a capture may when its task is cancelled.
+  var cancellationOnCapture = false
   var holds = false
   private(set) var captures = 0
   private var waiting: CheckedContinuation<Data?, Never>?
@@ -82,19 +85,35 @@ struct FakeCaptureError: Error {}
 
   init(log: ToolLog) { self.log = log }
 
+  /// Times the task of a held selection was cancelled. The contract: a
+  /// cancel ends the selection (the real one ends `screencapture`).
+  private(set) var cancels = 0
+
   var isSelecting: Bool { waiting != nil }
 
   func captureArea() async throws -> Data? {
     captures += 1
     log.entries.append("capture")
     // Only the first selection is held (see FakeColorSampler).
-    if holds, waiting == nil { return await withCheckedContinuation { waiting = $0 } }
+    if holds, waiting == nil {
+      return await withTaskCancellationHandler {
+        await withCheckedContinuation { waiting = $0 }
+      } onCancel: {
+        Task { @MainActor in self.cancelled() }
+      }
+    }
+    if cancellationOnCapture { throw CancellationError() }
     return try result.get()
   }
 
   func finish(_ data: Data?) {
     waiting?.resume(returning: data)
     waiting = nil
+  }
+
+  private func cancelled() {
+    cancels += 1
+    finish(nil)
   }
 }
 
@@ -127,7 +146,8 @@ struct FakeCaptureError: Error {}
   init(
     granted: Bool = true, asked: Bool = false,
     recognizer: FakeRecognizer = FakeRecognizer(text: "Tote release plan"),
-    sink: (any ToolClipSink)? = nil
+    sink: (any ToolClipSink)? = nil,
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) throws {
     pipelineRig = try PipelineRig.inMemory()
     sampler = FakeColorSampler(log: log, color: Self.picked)
@@ -139,7 +159,7 @@ struct FakeCaptureError: Error {}
     tools = ShelfTools(
       sink: sink ?? pipelineRig.pipeline, frontmost: pipelineRig.frontmost,
       clock: pipelineRig.captureClock, colorSampler: sampler, screenRecording: screen,
-      askLedger: ledger, areaCapture: area, recognizer: recognizer,
+      askLedger: ledger, areaCapture: area, recognizer: recognizer, sleep: sleep,
       closeShelf: { log.entries.append("close") }, showShelf: { log.entries.append("show") })
   }
 
@@ -151,4 +171,30 @@ struct FakeCaptureError: Error {}
   var store: ClipStore { pipelineRig.store }
 
   func clips() throws -> [Clip] { try store.recentClips(limit: 100) }
+}
+
+/// A selection time limit the test runs out by hand. Records each limit it
+/// was asked to wait and each wait that was cancelled (the selection ended
+/// first).
+final class FakeSelectionTimer: Sendable {
+  private let state = OSAllocatedUnfairLock(initialState: (waits: [Duration](), cancelled: 0))
+  private let expired = Signal()
+
+  var waits: [Duration] { state.withLock { $0.waits } }
+  var cancelled: Int { state.withLock { $0.cancelled } }
+
+  func expire() { expired.fire() }
+
+  @Sendable func sleep(_ duration: Duration) async throws {
+    state.withLock { $0.waits.append(duration) }
+    await withTaskCancellationHandler {
+      await expired.wait()
+    } onCancel: {
+      expired.fire()
+    }
+    if Task.isCancelled {
+      state.withLock { $0.cancelled += 1 }
+      throw CancellationError()
+    }
+  }
 }

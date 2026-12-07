@@ -368,6 +368,77 @@ import os
     #expect(rig.log.entries == ["close", "sampler"])
   }
 
+  // MARK: selection time limit (review round 1)
+
+  /// A selection left open (the user walked away, a stuck crosshair) must
+  /// not keep both tools `.busy` until the helper restarts. At the limit
+  /// the selection is cancelled, which ends `screencapture`.
+  @Test func aSelectionLeftOpenPastTheTimeLimitIsCancelledAndFreesTheScreen() async throws {
+    let timer = FakeSelectionTimer()
+    let rig = try ToolRig(sleep: timer.sleep)
+    rig.applySettings()
+    rig.area.holds = true
+
+    let run = Task { await rig.tools.use(.textCapture) }
+    while !rig.area.isSelecting || timer.waits.isEmpty { await Task.yield() }
+    timer.expire()
+
+    #expect(await run.value == .cancelled)
+    #expect(timer.waits == [ShelfTools.selectionTimeLimit])
+    #expect(rig.area.cancels == 1)
+    #expect(rig.area.isSelecting == false)
+    #expect(rig.tools.isUsingScreen == false)
+    #expect(rig.recognizer.images.isEmpty)
+    #expect(try rig.clips().isEmpty)
+    // The screen is free: the next tool runs.
+    #expect(await rig.tools.use(.colorPicker) == .stored(try #require(try rig.clips().first).id))
+  }
+
+  @Test func theSelectionTimeLimitIsTwoMinutes() {
+    #expect(ShelfTools.selectionTimeLimit == .seconds(120))
+  }
+
+  /// A selection that ends in time stops the timer; the text is read.
+  @Test func aSelectionThatEndsInTimeStopsTheTimer() async throws {
+    let timer = FakeSelectionTimer()
+    let rig = try ToolRig(sleep: timer.sleep)
+    rig.applySettings()
+
+    let outcome = await rig.tools.use(.textCapture)
+
+    #expect(outcome == .stored(try #require(try rig.clips().first).id))
+    #expect(timer.waits == [ShelfTools.selectionTimeLimit])
+    #expect(timer.cancelled == 1)
+    #expect(rig.area.cancels == 0)
+  }
+
+  /// A cancelled run ends the selection on screen, not only the wait.
+  @Test func aCancelledRunEndsTheSelection() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.area.holds = true
+
+    let run = Task { await rig.tools.use(.textCapture) }
+    while !rig.area.isSelecting { await Task.yield() }
+    run.cancel()
+
+    #expect(await run.value == .cancelled)
+    #expect(rig.area.cancels == 1)
+    #expect(rig.tools.isUsingScreen == false)
+    #expect(rig.recognizer.images.isEmpty)
+  }
+
+  /// A capture that reports the cancel by throwing is a cancel, not a
+  /// failure (no `event.error` for the host).
+  @Test func aCaptureThatThrowsCancellationIsACancel() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.area.cancellationOnCapture = true
+
+    #expect(await rig.tools.use(.textCapture) == .cancelled)
+    #expect(rig.tools.isUsingScreen == false)
+  }
+
   /// The screen is free again once the selection ends, so the colour
   /// picker can open while the text is still being read.
   @Test func theScreenIsFreeWhileTheTextIsRead() async throws {

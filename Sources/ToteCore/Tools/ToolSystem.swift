@@ -46,6 +46,10 @@ public struct PickedColor: Sendable, Equatable {
 @MainActor public protocol ScreenAreaCapture: AnyObject {
   /// The selected area as image bytes (PNG), or `nil` when the user
   /// cancelled the selection (Esc). Throws when the capture could not run.
+  ///
+  /// When its task is cancelled it must end the selection on screen and
+  /// return soon (`nil` or `CancellationError`): `ShelfTools` cancels it at
+  /// its time limit and waits for it to end.
   func captureArea() async throws -> Data?
 }
 
@@ -62,16 +66,20 @@ public struct PickedColor: Sendable, Equatable {
 @MainActor public final class StoreScreenRecordingAskLedger: ScreenRecordingAskLedger {
   static let key = "tools.screenRecordingAsked"
   private let store: ClipStore
+  /// Kept in memory too, so a failed store write still opens Settings on
+  /// the next click of this run instead of a second ask that shows nothing.
+  private var askedThisRun = false
 
   public init(store: ClipStore) { self.store = store }
 
-  /// A read error counts as "not asked": the worst case is one more ask,
-  /// which macOS turns into nothing.
+  /// A read error counts as "not asked" (unless asked in this run): the
+  /// worst case is one more ask, which macOS turns into nothing.
   public var hasAsked: Bool {
-    ((try? store.setting(Bool.self, forKey: Self.key)) ?? nil) ?? false
+    askedThisRun || (((try? store.setting(Bool.self, forKey: Self.key)) ?? nil) ?? false)
   }
 
   public func markAsked() {
+    askedThisRun = true
     try? store.setSetting(true, forKey: Self.key)
   }
 }
