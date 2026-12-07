@@ -4,22 +4,56 @@ import SwiftUI
 import ToteCore
 
 /// The shelf's look. Our own style (DESIGN.md decision 25): a pure black
-/// panel plus an accent colour. Fixed values, not `Color.accentColor`: the
-/// system accent changes with the user's setting, so snapshots would change
-/// from Mac to Mac. S16 passes the host's accent, font and radius here.
+/// panel plus the host's accent colour, font and corner radius. Fixed
+/// values, not `Color.accentColor`: the system accent changes with the
+/// user's setting, so snapshots would change from Mac to Mac. The host's
+/// values arrive as `ShelfModel.theme` (`HostTheme`, S16); `ShelfView`
+/// draws with `ShelfTheme(host:cardSize:)` built from it.
 public struct ShelfTheme: Sendable {
   public var accent: Color
   public var cardRadius: CGFloat
   public var cardSize: CGSize
+  /// An installed font family, or `nil` for the system font.
+  public var fontFamily: String?
 
   public init(
     accent: Color = Color(.sRGB, red: 0.26, green: 0.56, blue: 1, opacity: 1),
     cardRadius: CGFloat = 16,
-    cardSize: CGSize = CGSize(width: 240, height: 172)
+    cardSize: CGSize = CGSize(width: 240, height: 172),
+    fontFamily: String? = nil
   ) {
     self.accent = accent
     self.cardRadius = cardRadius
     self.cardSize = cardSize
+    self.fontFamily = fontFamily
+  }
+
+  /// The host's theme. A family that is not installed on this Mac becomes
+  /// the system font here, so every text has one known fallback instead of
+  /// whatever SwiftUI picks for a missing name.
+  @MainActor public init(host: HostTheme, cardSize: CGSize = CGSize(width: 240, height: 172)) {
+    self.init(
+      accent: Color(
+        .sRGB, red: host.accent.red, green: host.accent.green, blue: host.accent.blue,
+        opacity: host.accent.alpha),
+      cardRadius: CGFloat(host.cornerRadius), cardSize: cardSize,
+      fontFamily: host.fontFamily.flatMap { family in
+        NSFontManager.shared.availableMembers(ofFontFamily: family) == nil ? nil : family
+      })
+  }
+
+  /// Text in the host's font. Code keeps the system monospaced font (its
+  /// columns must line up); symbols are not text and keep theirs.
+  public func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+    guard let fontFamily else { return .system(size: size, weight: weight) }
+    return .custom(fontFamily, size: size).weight(weight)
+  }
+
+  /// The same font for AppKit views (the search field).
+  @MainActor public func nsFont(size: CGFloat) -> NSFont {
+    fontFamily.flatMap {
+      NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: size)
+    } ?? .systemFont(ofSize: size)
   }
 }
 
