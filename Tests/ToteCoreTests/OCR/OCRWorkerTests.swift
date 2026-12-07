@@ -207,7 +207,11 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
     let recognizer = FakeRecognizer { _ in
       // Only the first read waits, so a second read (the bug) ends at once
       // and fails the test instead of hanging it.
-      guard calls.withLock({ $0 += 1; return $0 }) == 1 else { return "twice" }
+      let call = calls.withLock { count in
+        count += 1
+        return count
+      }
+      guard call == 1 else { return "twice" }
       started.fire()
       await release.wait()
       return "once"

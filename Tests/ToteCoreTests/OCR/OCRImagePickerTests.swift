@@ -29,7 +29,8 @@ import Testing
     Row(name: "gif", reps: [rep(0, "com.compuserve.gif")], expected: 0),
     Row(name: "webp", reps: [rep(0, "org.webmproject.webp")], expected: 0),
     Row(name: "bmp", reps: [rep(0, "com.microsoft.bmp")], expected: 0),
-    Row(name: "pdf only: not an image Vision reads", reps: [rep(0, "com.adobe.pdf")], expected: nil),
+    Row(
+      name: "pdf only: not an image Vision reads", reps: [rep(0, "com.adobe.pdf")], expected: nil),
     Row(name: "text only", reps: [rep(0, "public.utf8-plain-text")], expected: nil),
     Row(name: "nothing", reps: [], expected: nil),
     Row(
