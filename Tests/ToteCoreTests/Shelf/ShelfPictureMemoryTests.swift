@@ -7,9 +7,14 @@ import os
 
 /// Counts the requests to give freed memory back to macOS.
 final class FakeMemoryRelief: MemoryRelief {
-  private let count = OSAllocatedUnfairLock(initialState: 0)
-  var calls: Int { count.withLock { $0 } }
-  func relieve() { count.withLock { $0 += 1 } }
+  private let threads = OSAllocatedUnfairLock(initialState: [Bool]())
+  var calls: Int { threads.withLock { $0.count } }
+  /// For each call, whether it ran on the main thread.
+  var onMainThread: [Bool] { threads.withLock { $0 } }
+  func relieve() {
+    let main = Thread.isMainThread
+    threads.withLock { $0.append(main) }
+  }
 }
 
 /// R14b: when the notch closes, the card pictures leave memory except
@@ -48,8 +53,11 @@ final class FakeMemoryRelief: MemoryRelief {
     model = ShelfModel(
       source: source, now: { ShelfModelTests.now }, calendar: ShelfModelTests.calendar)
     model.filePictures = pictures
+    // Inline: these tests check when the relief runs; where it runs is
+    // `theReliefRunsOffTheMainThread`.
     model.pictureMemory = ShelfPictureMemory(
-      cache: cache, filePictures: pictures, relief: relief, scheduler: scheduler)
+      cache: cache, filePictures: pictures, relief: relief, scheduler: scheduler,
+      background: { $0() })
     for id in 1...30 {
       switch Self.kind(id) {
       case .image: source.set(image: Self.image(id), for: Clip.ID(id))
@@ -139,6 +147,25 @@ final class FakeMemoryRelief: MemoryRelief {
     scheduler.advance(by: ShelfPictureMemory.reliefDelay * 2)
 
     #expect(relief.calls == 0)
+  }
+
+  /// R14b review round 1: walking every malloc zone can take a while after
+  /// a long session, so the relief runs on a background queue, never on the
+  /// main thread that draws the notch.
+  @Test func theReliefRunsOffTheMainThread() async {
+    let relief = FakeMemoryRelief()
+    let memory = ShelfPictureMemory(
+      cache: PictureCache(), filePictures: nil, relief: relief, scheduler: scheduler)
+    memory.notchClosed(firstCards: [])
+    scheduler.advance(by: ShelfPictureMemory.reliefDelay)
+
+    // A count check with a hang limit (ENV-4), not a time check.
+    let deadline = ContinuousClock.now + .seconds(10)
+    while relief.calls == 0 && ContinuousClock.now < deadline {
+      try? await Task.sleep(for: .milliseconds(2))
+    }
+    #expect(relief.calls == 1)
+    #expect(relief.onMainThread == [false])
   }
 
   /// Every close trims, also one with only the first page loaded.

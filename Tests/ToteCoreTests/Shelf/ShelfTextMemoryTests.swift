@@ -24,6 +24,61 @@ import Testing
     #expect(ShelfCard.scanLimit == 1_024)
   }
 
+  /// R14b review round 1: the cap never cuts inside a character. A family
+  /// emoji is 7 scalars, a flag 2, an accented letter 2; a cut inside one
+  /// draws a broken emoji or a lone accent. The store's prefix may already
+  /// end inside a character, so a text of the cap's length or more loses
+  /// its last character too.
+  struct WholeCharacters: Sendable, CustomTestStringConvertible {
+    let name: String
+    let text: String
+    /// Every character the card keeps must be this one.
+    let unit: Character
+    var testDescription: String { name }
+  }
+
+  @Test(arguments: [
+    WholeCharacters(name: "family emoji", text: String(repeating: "👨‍👩‍👧‍👦", count: 200), unit: "👨‍👩‍👧‍👦"),
+    WholeCharacters(name: "skin tones", text: String(repeating: "👋🏽", count: 700), unit: "👋🏽"),
+    WholeCharacters(name: "flags", text: String(repeating: "🇵🇹", count: 600), unit: "🇵🇹"),
+    WholeCharacters(
+      name: "combining accents", text: String(repeating: "e\u{301}", count: 700), unit: "e\u{301}"),
+    WholeCharacters(name: "CJK", text: String(repeating: "請", count: 3_000), unit: "請"),
+    WholeCharacters(name: "Devanagari", text: String(repeating: "कि", count: 700), unit: "कि"),
+  ])
+  func theCapNeverCutsInsideACharacter(_ row: WholeCharacters) {
+    // Shifted by one scalar too, so the cut also falls inside a character
+    // made of an even number of scalars.
+    for shift in 0...1 {
+      let text = String(repeating: "x", count: shift) + row.text
+      // As the card gets it from the store (cut at the cap in scalars),
+      // and whole.
+      let storePrefix = String(
+        String.UnicodeScalarView(text.unicodeScalars.prefix(ShelfCard.scanLimit)))
+      for given in [storePrefix, text] {
+        let kept = ShelfCard.bounded(given)
+        #expect(kept.unicodeScalars.count <= ShelfCard.scanLimit, "\(row.name) +\(shift)")
+        #expect(kept.count > shift, "\(row.name) +\(shift)")
+        #expect(kept.dropFirst(shift).allSatisfy { $0 == row.unit }, "\(row.name) +\(shift)")
+      }
+    }
+  }
+
+  /// One character longer than the cap cannot be kept whole; its cut start
+  /// (the base letter with its first marks) is still drawn, never nothing.
+  @Test func aSingleCharacterLongerThanTheCapKeepsItsStart() {
+    let kept = ShelfCard.bounded(Self.marks)
+    #expect(kept.unicodeScalars.count == ShelfCard.scanLimit)
+    #expect(kept.unicodeScalars.first == "e")
+  }
+
+  /// A text under the cap is never touched, whatever it ends with.
+  @Test func aShortTextIsKeptAsItIs() {
+    for text in ["", "a", "👨‍👩‍👧‍👦", "e\u{301}", String(repeating: "x", count: ShelfCard.scanLimit - 1)] {
+      #expect(ShelfCard.bounded(text) == text)
+    }
+  }
+
   /// Every kind with every hard text: the card's text fits the cap, and a
   /// text under the cap is not changed by it.
   @Test(arguments: [ClipKind.text, .code, .json, .link, .color])

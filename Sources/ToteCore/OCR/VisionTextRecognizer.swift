@@ -90,12 +90,23 @@ public struct VisionTextRecognizer: TextRecognizer {
     _ image: OCRImage, with request: VNRecognizeTextRequest,
     onPicture: (@Sendable (CGImage) -> Void)?, beforePerform: (@Sendable () -> Void)?
   ) throws -> [String] {
-    let picture = try OCRPicture.make(image)
-    onPicture?(picture)
-    let handler = VNImageRequestHandler(cgImage: picture)
+    let handler = Self.handler(for: try OCRPicture.make(image), onPicture: onPicture)
     beforePerform?()
     try handler.perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+  }
+}
+
+extension VisionTextRecognizer {
+  /// Vision's input: the only place a handler is made, always from the
+  /// shrunk picture. The test hook sees the picture here and nowhere else,
+  /// so a read that hands Vision anything else (the full file again) never
+  /// calls it, and the pixel test fails (R14b review round 1).
+  static func handler(
+    for picture: CGImage, onPicture: (@Sendable (CGImage) -> Void)?
+  ) -> VNImageRequestHandler {
+    onPicture?(picture)
+    return VNImageRequestHandler(cgImage: picture)
   }
 }
 

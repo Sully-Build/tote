@@ -225,13 +225,23 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
     }
   }
 
-  /// The first `scanLimit` unicode scalars. Counted in scalars, not in
-  /// characters: one character can hold any number of combining marks, so
-  /// a character prefix is not bounded.
+  /// At most `scanLimit` unicode scalars, in whole characters. Counted in
+  /// scalars, not in characters: one character can hold any number of
+  /// combining marks, so a character prefix is not bounded.
+  ///
+  /// Never cut inside a character (R14b review round 1): a family emoji is
+  /// 7 scalars, a flag 2, an accented letter 2, and a cut one draws as a
+  /// broken emoji or a lone accent. A text of `scanLimit` scalars or more
+  /// may already be cut (the store reads the same prefix), so its last
+  /// character goes, unless it is the only one: a single character longer
+  /// than the cap keeps its cut start (the base letter and its first marks)
+  /// rather than nothing.
   static func bounded(_ text: String) -> String {
-    var scalars = String.UnicodeScalarView()
-    scalars.append(contentsOf: text.unicodeScalars.prefix(scanLimit))
-    return String(scalars)
+    let prefix = text.unicodeScalars.prefix(scanLimit)
+    var kept = String(String.UnicodeScalarView(prefix))
+    guard prefix.count == scanLimit, kept.count > 1 else { return kept }
+    kept.removeLast()
+    return kept
   }
 
   static func firstLine(of text: String) -> String? {

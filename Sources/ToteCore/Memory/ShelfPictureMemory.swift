@@ -15,7 +15,8 @@ import Foundation
   /// screen wide with 240 pt cards: under 8 cards on a 3,840 pt screen.
   public static let keptCards = 12
   /// How long after the close malloc is asked to give pages back: after
-  /// the close animation and the views' teardown.
+  /// the close animation and the views' teardown. The scheduler decides
+  /// when (a reopen before then cancels it); `background` runs it.
   public static let reliefDelay: Duration = .seconds(2)
 
   let cache: PictureCache
@@ -23,12 +24,17 @@ import Foundation
   private let relief: any MemoryRelief
   private let scheduler: any NotchScheduler
   private var pendingRelief: (any NotchCancellable)?
+  private let background: @Sendable (@escaping @Sendable () -> Void) -> Void
 
   public init(
     cache: PictureCache, filePictures: FilePictures?,
     relief: any MemoryRelief = MallocMemoryRelief(),
-    scheduler: any NotchScheduler = TaskNotchScheduler()
+    scheduler: any NotchScheduler = TaskNotchScheduler(),
+    background: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void = { work in
+      DispatchQueue.global(qos: .utility).async(execute: work)
+    }
   ) {
+    self.background = background
     self.cache = cache
     self.filePictures = filePictures
     self.relief = relief
@@ -47,7 +53,11 @@ import Foundation
     }
     cache.trim(keeping: keys)
     pendingRelief?.cancel()
-    pendingRelief = scheduler.schedule(after: Self.reliefDelay) { [relief] in relief.relieve() }
+    // Off the main thread: it walks every malloc zone, which can take a
+    // while after a long expanded-view session (review round 1).
+    pendingRelief = scheduler.schedule(after: Self.reliefDelay) { [relief, background] in
+      background { relief.relieve() }
+    }
   }
 
   /// The notch opened again: the memory is in use, nothing to give back.
