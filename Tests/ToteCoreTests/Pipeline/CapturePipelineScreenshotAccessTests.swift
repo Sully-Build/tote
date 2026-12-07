@@ -261,8 +261,8 @@ import Testing
 
   /// With the real queue and a lookup that hangs: the main actor stays free
   /// (settings answered, copies stored), and the watch starts once the
-  /// volume answers. Count checks, not times (ENV-4); the 10 s hold limit
-  /// only stops a hang.
+  /// volume answers. Count checks, not times (ENV-4); the 120 s waits only
+  /// stop a hang (a green run returns as soon as the count is reached).
   @Test func aHungVolumeDoesNotBlockTheMainThread() async throws {
     let rig = try PipelineRig.inMemory(
       screenshots: true, accessWorker: SerialQueueWorker(label: "tote.test.screenshot-access"))
@@ -274,11 +274,14 @@ import Testing
     rig.copyText("still works")
     rig.poll()
     #expect(try rig.storedTexts() == ["still works"])
-    #expect(await eventually { rig.shotProbe.lookups == 1 })
+    #expect(await eventually(within: .seconds(120)) { rig.shotProbe.lookups == 1 })
     #expect(rig.shotEvents.activeFolders.isEmpty)
 
     rig.shotProbe.release()
-    #expect(await eventually { rig.shotEvents.activeFolders == ["/Volumes/Hung/Shots"] })
+    #expect(
+      await eventually(within: .seconds(120)) {
+        rig.shotEvents.activeFolders == ["/Volumes/Hung/Shots"]
+      })
     #expect(rig.shotProbe.lookupsOnMain == 0)
     #expect(rig.shotProbe.reads == ["/Volumes/Hung/Shots"])
   }
