@@ -12,3 +12,4 @@ node_modules/
 npm/dist/
 *.tgz
 npm-debug.log*
+build/

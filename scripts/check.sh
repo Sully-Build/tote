@@ -108,6 +108,9 @@ require_tool perl "ships with macOS"
 step "swift format lint" swift format lint --strict --recursive Package.swift Sources Tests
 step "swift build" swift build
 step "swift test" swift test
+# The real helper binary, bundled and spoken to over stdio in --headless mode
+# (no windows, pasteboard or permission reads). Added by S7.
+step "helper smoke" node scripts/helper-smoke.mts
 
 # --- npm client ---------------------------------------------------------------
 if [[ -f npm/package.json ]]; then

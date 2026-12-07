@@ -20,9 +20,7 @@ public enum OCRImagePicker {
   /// The representation to read: in the first item that has an image type,
   /// the best image type. `nil` when no item has one.
   public static func pick(_ representations: [StoredRepresentation]) -> StoredRepresentation? {
-    // `String(describing:)` reads the type name whether `type` is a `String`
-    // or capture's `PasteboardType` (S6 changes it to the latter).
-    let images = representations.filter { imageTypes.contains(String(describing: $0.type)) }
+    let images = representations.filter { imageTypes.contains($0.type.rawValue) }
     guard let firstItem = images.map(\.item).min() else { return nil }
     return images.filter { $0.item == firstItem }.min { a, b in
       rank(a) < rank(b)
@@ -30,6 +28,6 @@ public enum OCRImagePicker {
   }
 
   private static func rank(_ representation: StoredRepresentation) -> Int {
-    imageTypes.firstIndex(of: String(describing: representation.type)) ?? .max
+    imageTypes.firstIndex(of: representation.type.rawValue) ?? .max
   }
 }

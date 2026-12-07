@@ -204,6 +204,28 @@ let expectedMessages: [String: AnyMessage] = [
   "event.error without a request": .helper(
     .eventError(ToteProtocol.ErrorEventMessage(code: .internal, message: "store unavailable"))
   ),
+  "status with pasteboard access": .helper(
+    .status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
+          clipCount: 0,
+          permissions: ToteProtocol.Permissions(
+            accessibility: .notGranted, screenRecording: .notGranted),
+          pasteboardAccess: ToteProtocol.PasteboardAccess(state: .needsAccess, copiesNotSaved: 3)
+        )
+      )
+    )
+  ),
+  "pasteboard.requestAccess": .host(
+    .pasteboardRequestAccess(ToteProtocol.PasteboardRequestAccessMessage(id: "r6"))
+  ),
+  "pasteboard.access": .helper(
+    .pasteboardAccess(
+      ToteProtocol.PasteboardAccessMessage(
+        replyTo: "r6", result: .asked,
+        pasteboardAccess: ToteProtocol.PasteboardAccess(state: .denied, copiesNotSaved: 0))
+    )
+  ),
 ]
 
 @Suite struct ProtocolTests {
@@ -271,5 +293,8 @@ let expectedMessages: [String: AnyMessage] = [
     #expect(ToteProtocol.HelloMessage.messageType == "hello")
     #expect(ToteProtocol.SettingsGetMessage.messageType == "settings.get")
     #expect(ToteProtocol.ActionEventMessage.messageType == "event.action")
+    #expect(
+      ToteProtocol.PasteboardRequestAccessMessage.messageType == "pasteboard.requestAccess")
+    #expect(ToteProtocol.PasteboardAccessMessage.messageType == "pasteboard.access")
   }
 }
