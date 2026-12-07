@@ -74,12 +74,18 @@ public enum SensitiveContent {
   static let envLine = regex(
     #"^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)=([^\r\n]*)$"#, options: [.anchorsMatchLines])
 
-  /// Name parts that mark a secret. `KEY` counts as a whole part only, so
-  /// `MONKEY` and `KEYBOARD` do not.
+  /// Name parts that mark a secret on their own. Whole parts only, so
+  /// `TOKENIZER` does not count.
   static let secretNameParts: Set<String> = [
     "SECRET", "SECRETS", "TOKEN", "TOKENS", "PASSWORD", "PASSWORDS", "PASSWD", "PWD",
-    "PASSPHRASE", "CREDENTIAL", "CREDENTIALS", "KEY", "APIKEY", "SECRETKEY", "ACCESSKEY",
-    "PRIVATEKEY",
+    "PASSPHRASE", "CREDENTIAL", "CREDENTIALS", "APIKEY", "SECRETKEY", "ACCESSKEY", "PRIVATEKEY",
+  ]
+  /// `KEY` marks a secret (`STRIPE_KEY`) unless another part says it is a
+  /// lookup key or points at one (`SORT_KEY`, `KEY_ID`, `KEY_FILE`). A
+  /// whole part only, so `MONKEY` and `KEYBOARD` do not count.
+  static let keyNamePart = "KEY"
+  static let lookupKeyNameParts: Set<String> = [
+    "SORT", "PRIMARY", "FOREIGN", "CACHE", "PARTITION", "PATH", "FILE", "ID", "NAME",
   ]
   /// Name parts that mark a value meant to be public (`NEXT_PUBLIC_…`,
   /// Stripe's publishable key).
@@ -88,6 +94,8 @@ public enum SensitiveContent {
   /// Values shorter than this are taken as placeholders. Six keeps
   /// `hunter2` and drops `abc`, `none`, `true`.
   static let minimumSecretLength = 6
+
+  static let pathPrefixes = ["/", "~/", "./", "../"]
 
   static let placeholderWords = [
     "changeme", "change_me", "change-me", "placeholder", "example", "redacted",
@@ -123,13 +131,16 @@ public enum SensitiveContent {
       previous = character
     }
     let parts = Set(spaced.uppercased().split(separator: "_").map(String.init))
-    return parts.isDisjoint(with: publicNameParts) && !parts.isDisjoint(with: secretNameParts)
+    guard parts.isDisjoint(with: publicNameParts) else { return false }
+    if !parts.isDisjoint(with: secretNameParts) { return true }
+    return parts.contains(keyNamePart) && parts.isDisjoint(with: lookupKeyNameParts)
   }
 
   /// The value without quotes, and without a trailing ` # comment` when it
-  /// is not quoted (dotenv rules).
+  /// is not quoted (dotenv rules). `KEY= # note` is an empty value.
   static func unquoted(_ raw: String) -> String {
     let value = raw.trimmingCharacters(in: .whitespaces)
+    if value.hasPrefix("#") { return "" }
     for quote in ["\"", "'"] where value.count >= 2 && value.hasPrefix(quote) {
       let inside = value.dropFirst()
       if let close = inside.firstIndex(of: Character(quote)) {
@@ -145,6 +156,9 @@ public enum SensitiveContent {
   static func looksReal(_ value: String) -> Bool {
     guard value.count >= minimumSecretLength else { return false }
     if value.hasPrefix("$") || value.hasPrefix("{{") { return false }
+    // A path names where a secret is, not the secret (`KEY_PATH=/etc/…`,
+    // `PWD=/Users/…` in shell output).
+    if pathPrefixes.contains(where: value.hasPrefix) { return false }
     if value.hasPrefix("<") && value.hasSuffix(">") { return false }
     if Set(value).count == 1 { return false }
     let lower = value.lowercased()
@@ -154,17 +168,33 @@ public enum SensitiveContent {
 
   // MARK: Card numbers
 
-  /// 13 to 19 digits, alone or in groups split by one space or dash, not
-  /// part of a longer digit run. The first digit is 2 to 6: every major
-  /// network (Mastercard 2/5, Amex and Diners 3, Visa 4, Discover and
-  /// UnionPay 6). That keeps out timestamps in milliseconds (1…) and many
-  /// long ids.
-  static let cardCandidate = regex(#"(?<![0-9])[2-6](?:[ \-]?[0-9]){12,18}(?![0-9])"#)
+  /// 13 to 19 digits in a row, or in the group shapes cards are printed in
+  /// (4-4-4-4 with an optional last group of 1 to 3, 4-6-4, 4-6-5) with one
+  /// kind of separator, a space or a dash. Never part of a longer digit
+  /// run. A list of small numbers (`2 3 4 … 13`) is not a card shape.
+  ///
+  /// The first digit is 2 to 6: every major network (Mastercard 2/5, Amex
+  /// and Diners 3, Visa 4, Discover and UnionPay 6). That keeps out
+  /// timestamps in milliseconds (1…) and many long ids.
+  static let cardCandidate = regex(
+    #"(?<![0-9])[2-6][0-9]{3}"#
+      + #"(?:[0-9]{9,15}|([ \-])[0-9]{4}\1[0-9]{4}\1[0-9]{4}(?:\1[0-9]{1,3})?|([ \-])[0-9]{6}\2[0-9]{4,5})"#
+      + #"(?![0-9])"#)
+
+  /// The only cards that start with 2 are Mastercard 2221 to 2720. Without
+  /// this, every 20xx date-time stamp (`20241207172830_create_users.rb`)
+  /// would reach the Luhn check and one in ten would be dropped.
+  static let twoSeriesRange = 2221...2720
 
   static func hasCardNumber(_ text: String, range: NSRange) -> Bool {
     for match in cardCandidate.matches(in: text, range: range) {
       guard let found = Range(match.range, in: text) else { continue }
       let digits = String(text[found].filter(\.isNumber))
+      if digits.hasPrefix("2"), let prefix = Int(digits.prefix(4)),
+        !twoSeriesRange.contains(prefix)
+      {
+        continue
+      }
       if Set(digits).count > 1 && passesLuhn(digits) { return true }
     }
     return false

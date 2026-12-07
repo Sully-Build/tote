@@ -43,6 +43,17 @@ import Testing
     ("two spaces between groups", "4111  1111  1111  1111", nil),
     ("dotted number", "4111.1111.1111.1111", nil),
     ("short numbers", "order 4111, line 1111, total 1111", nil),
+    // Review round 1: date-time stamps start with 20, but 2-series cards are
+    // only Mastercard 2221 to 2720.
+    ("Rails migration name", "20241207172830_create_users.rb", nil),
+    ("file name with a date-time", "backup-2024-12-07-17-28-30.tar", nil),
+    ("2-prefix outside 2221-2720", "2000000000000006", nil),  // Luhn-valid
+    ("2-series lower edge", "2221000000000009", .cardNumber),
+    ("2-series upper edge", "2720999999999996", .cardNumber),
+    // Separators only between card-shaped groups.
+    ("list of small numbers", "2 3 4 5 6 7 8 9 10 11 12 13", nil),
+    ("groups not in a card shape", "41 11 11 11 11 11 11 11", nil),
+    ("mixed separators", "4111-1111 1111-1111", nil),
   ]
 
   @Test(arguments: cardCases)
@@ -181,6 +192,27 @@ import Testing
     ("comment line", "# DB_PASSWORD=hunter22", nil),
     ("URL without a password", "DATABASE_URL=postgres://db.internal:5432/app", nil),
     ("prose", "Set the password in the settings page.", nil),
+    // Review round 1: paths are not secrets.
+    ("PWD in shell output", "PWD=/Users/me/dev/project", nil),
+    ("key path in home", "SSH_KEY_PATH=~/.ssh/id_ed25519", nil),
+    ("key path absolute", "KEY_PATH=/etc/ssl/server.key", nil),
+    ("relative path", "TOKEN_FILE=./secrets/token.txt", nil),
+    ("parent path", "SECRET_DIR=../shared/secrets", nil),
+    ("PWD part with a real value", "DB_PWD=hunter22", .envSecret),
+    // Comments after an empty or short value.
+    ("empty value then a comment", "API_TOKEN= # fill in later", nil),
+    ("short value then a long comment", "API_TOKEN=abc # a long comment here", nil),
+    ("value then a comment", "API_TOKEN=k9f8g7h6j5 # prod", .envSecret),
+    // KEY that names a lookup key, not a secret.
+    ("sort key", "SORT_KEY=created_at", nil),
+    ("cache key", "CACHE_KEY=user_profile", nil),
+    ("primary key", "PRIMARY_KEY=account_id", nil),
+    ("partition key", "PARTITION_KEY=tenant_id", nil),
+    ("foreign key", "FOREIGN_KEY=owner_ref", nil),
+    ("key id", "SIGNING_KEY_ID=key-2024-01", nil),
+    ("key name", "KMS_KEY_NAME=prod-signing", nil),
+    ("key file", "KEY_FILE=server-key.pem", nil),
+    ("secret word still wins", "CACHE_SECRET=s3cr3t-value", .envSecret),
   ]
 
   @Test(arguments: envCases)

@@ -14,5 +14,11 @@ import Testing
       #expect(printed.contains("public.utf8-plain-text"))
       #expect(printed.contains("1 text"))
     }
+    // `dump` walks a Mirror, not `description`.
+    var dumped = ""
+    dump(candidate, to: &dumped)
+    #expect(!dumped.contains("hunter22"))
+    #expect(dumped.contains("public.utf8-plain-text"))
+    #expect(dumped.contains("textCount"))
   }
 }

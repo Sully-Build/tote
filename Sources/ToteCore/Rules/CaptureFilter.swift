@@ -1,3 +1,5 @@
+// Default ignored pasteboard types from p0deje/Maccy (MIT).
+
 import Foundation
 
 /// What the filter needs to know about one copy. Built by the capture sink
@@ -34,6 +36,19 @@ extension CopyCandidate: CustomStringConvertible, CustomDebugStringConvertible {
   }
 
   public var debugDescription: String { description }
+}
+
+extension CopyCandidate: CustomReflectable {
+  /// `dump` and debuggers walk a `Mirror`, not `description`, so the mirror
+  /// leaves the text out too and gives only its count.
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "types": types, "sourceAppBundleID": sourceAppBundleID as Any, "byteCount": byteCount,
+        "textCount": texts.count,
+      ], displayStyle: .struct)
+  }
 }
 
 /// Whether a copy is stored.
