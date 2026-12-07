@@ -154,13 +154,13 @@ public enum ToolOutcome: Equatable, Sendable {
     self.showShelf = showShelf
   }
 
-  /// Runs one tool. `nil` for a tool that is not S15's (quick note is the
-  /// host's, expand is S12's).
   /// The helper is exiting: ends a text capture selection still on screen.
   public func stop() {
     areaCapture.stop()
   }
 
+  /// Runs one tool. `nil` for a tool that is not S15's (quick note is the
+  /// host's, expand is S12's).
   public func use(_ tool: ShelfTool) async -> ToolOutcome? {
     switch tool {
     case .colorPicker: return await pickColor()
