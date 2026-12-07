@@ -22,9 +22,11 @@ export type {
 } from "./client.ts";
 export { PROTOCOL_VERSION } from "./protocol.generated.ts";
 export type {
+  CategoryColor,
   ClickAction,
   Clip,
   ClipKind,
+  DefaultCategory,
   ErrorCode,
   HostAction,
   HostActionType,
