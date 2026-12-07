@@ -104,6 +104,15 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   public let isFavourite: Bool
   public let isPinned: Bool
 
+  /// A line under the picture in the body: "12 files" for a copy of
+  /// several files. Fixed digit grouping, so it does not change with the
+  /// Mac's region.
+  public var caption: String? {
+    guard case .files(let count) = content, count > 1 else { return nil }
+    return count.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
+      + " files"
+  }
+
   /// Whether the footer shows `title`. Text and code cards already show
   /// their text in the body, so their first line is not repeated below it.
   public var showsTitle: Bool {
@@ -155,13 +164,8 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
       title = Self.firstLine(of: text) ?? "Image"
       content = .image(item.image)
     case .file:
-      let count = max(item.fileCount, item.fileNames.count)
-      if let first = item.fileNames.first {
-        title = Self.cut(count > 1 ? "\(first) + \(count - 1) more" : first)
-      } else {
-        title = "File"
-      }
-      content = .files(count: count)
+      title = item.fileNames.first.map(Self.cut) ?? "File"
+      content = .files(count: max(item.fileCount, item.fileNames.count))
     }
   }
 

@@ -89,7 +89,7 @@ import Testing
     #expect(card.content == .image(image))
   }
 
-  @Test func aFileCardNamesTheFirstFileAndCountsTheRest() {
+  @Test func aFileCardNamesTheFirstFileAndCountsThemAll() {
     let one = Self.card(
       ShelfItem(clip: Self.clip(.file, text: nil), fileNames: ["Report.pdf"], fileCount: 1))
     #expect(one.title == "Report.pdf")
@@ -97,8 +97,15 @@ import Testing
 
     let three = Self.card(
       ShelfItem(clip: Self.clip(.file, text: nil), fileNames: ["a.png", "b.png"], fileCount: 3))
-    #expect(three.title == "a.png + 2 more")
+    // The count is in the body, so a long first name cannot cut it off.
+    #expect(three.title == "a.png")
     #expect(three.content == .files(count: 3))
+
+    #expect(one.caption == nil)
+    #expect(three.caption == "3 files")
+    let many = Self.card(
+      ShelfItem(clip: Self.clip(.file, text: nil), fileNames: ["a.png"], fileCount: 12_345))
+    #expect(many.caption == "12,345 files")
 
     let unknown = Self.card(ShelfItem(clip: Self.clip(.file, text: nil)))
     #expect(unknown.title == "File")
