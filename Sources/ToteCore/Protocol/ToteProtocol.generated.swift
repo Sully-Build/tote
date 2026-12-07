@@ -1,0 +1,559 @@
+// Generated from protocol/tote.schema.json by protocol/codegen. Do not edit:
+// change the schema and run `npm run protocol:generate`.
+//
+// Tote stdio protocol. Every message between the host (the npm client) and the
+// Tote helper. Each message is one line of UTF-8 JSON: the host writes
+// HostMessage lines to the helper's stdin, the helper writes HelperMessage
+// lines to its stdout. Large data (images, files) never crosses stdio;
+// messages carry ids, short text and file paths. Swift and TypeScript types
+// are generated from this file by protocol/codegen; it uses only the JSON
+// Schema subset that generator accepts.
+
+/// Constants of the stdio protocol.
+public enum ToteProtocol {
+  /// The protocol version (`x-protocol-version` in the schema). The helper
+  /// sends it in `hello`; the host stops a helper whose version differs. Bump
+  /// it on every change that an older peer cannot read.
+  public static let version = 1
+}
+
+/// A message the host sends to the helper.
+public enum HostMessage: Codable, Equatable, Sendable {
+  case settingsGet(SettingsGetMessage)
+  case settingsSet(SettingsSetMessage)
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    switch try container.decode(String.self, forKey: .type) {
+    case SettingsGetMessage.messageType:
+      self = .settingsGet(try SettingsGetMessage(from: decoder))
+    case SettingsSetMessage.messageType:
+      self = .settingsSet(try SettingsSetMessage(from: decoder))
+    default:
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "unknown HostMessage type")
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .settingsGet(let message):
+      try message.encode(to: encoder)
+    case .settingsSet(let message):
+      try message.encode(to: encoder)
+    }
+  }
+}
+
+/// A message the helper sends to the host.
+public enum HelperMessage: Codable, Equatable, Sendable {
+  case hello(HelloMessage)
+  case status(StatusMessage)
+  case settings(SettingsMessage)
+  case eventAction(ActionEventMessage)
+  case eventError(ErrorEventMessage)
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    switch try container.decode(String.self, forKey: .type) {
+    case HelloMessage.messageType:
+      self = .hello(try HelloMessage(from: decoder))
+    case StatusMessage.messageType:
+      self = .status(try StatusMessage(from: decoder))
+    case SettingsMessage.messageType:
+      self = .settings(try SettingsMessage(from: decoder))
+    case ActionEventMessage.messageType:
+      self = .eventAction(try ActionEventMessage(from: decoder))
+    case ErrorEventMessage.messageType:
+      self = .eventError(try ErrorEventMessage(from: decoder))
+    default:
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "unknown HelperMessage type")
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    switch self {
+    case .hello(let message):
+      try message.encode(to: encoder)
+    case .status(let message):
+      try message.encode(to: encoder)
+    case .settings(let message):
+      try message.encode(to: encoder)
+    case .eventAction(let message):
+      try message.encode(to: encoder)
+    case .eventError(let message):
+      try message.encode(to: encoder)
+    }
+  }
+}
+
+/// The first line the helper writes after it starts. The host compares
+/// protocolVersion with its own and stops a helper it cannot talk to.
+public struct HelloMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "hello"
+
+  /// The protocol version the helper speaks (x-protocol-version of this
+  /// schema).
+  public var protocolVersion: Int
+
+  /// The helper's release version, for logs.
+  public var toteVersion: String
+
+  /// Creates a `HelloMessage` from its fields.
+  public init(protocolVersion: Int, toteVersion: String) {
+    self.protocolVersion = protocolVersion
+    self.toteVersion = toteVersion
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case protocolVersion
+    case toteVersion
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type hello")
+    }
+    self.protocolVersion = try container.decode(Int.self, forKey: .protocolVersion)
+    self.toteVersion = try container.decode(String.self, forKey: .toteVersion)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(protocolVersion, forKey: .protocolVersion)
+    try container.encode(toteVersion, forKey: .toteVersion)
+  }
+}
+
+/// The helper's current status. Sent after hello and again each time the status
+/// changes, so the host always holds the latest one.
+public struct StatusMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "status"
+
+  /// The current status.
+  public var status: Status
+
+  /// Creates a `StatusMessage` from its fields.
+  public init(status: Status) {
+    self.status = status
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case status
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type status")
+    }
+    self.status = try container.decode(Status.self, forKey: .status)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(status, forKey: .status)
+  }
+}
+
+/// Asks the helper for its current settings. The helper answers with a settings
+/// message whose replyTo is this id, or an event.error with that replyTo.
+public struct SettingsGetMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "settings.get"
+
+  /// Request id chosen by the host, unique while the request is open.
+  public var id: String
+
+  /// Creates a `SettingsGetMessage` from its fields.
+  public init(id: String) {
+    self.id = id
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case id
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type settings.get")
+    }
+    self.id = try container.decode(String.self, forKey: .id)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(id, forKey: .id)
+  }
+}
+
+/// Replaces all of the helper's settings. The helper answers with a settings
+/// message (the settings now in force) whose replyTo is this id, or an
+/// event.error with code badSettings and that replyTo.
+public struct SettingsSetMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "settings.set"
+
+  /// Request id chosen by the host, unique while the request is open.
+  public var id: String
+
+  /// The new settings, complete.
+  public var settings: Settings
+
+  /// Creates a `SettingsSetMessage` from its fields.
+  public init(id: String, settings: Settings) {
+    self.id = id
+    self.settings = settings
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case id
+    case settings
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type settings.set")
+    }
+    self.id = try container.decode(String.self, forKey: .id)
+    self.settings = try container.decode(Settings.self, forKey: .settings)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(id, forKey: .id)
+    try container.encode(settings, forKey: .settings)
+  }
+}
+
+/// The settings now in force, in answer to settings.get or settings.set.
+public struct SettingsMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "settings"
+
+  /// The id of the request this answers.
+  public var replyTo: String
+
+  /// The settings now in force.
+  public var settings: Settings
+
+  /// Creates a `SettingsMessage` from its fields.
+  public init(replyTo: String, settings: Settings) {
+    self.replyTo = replyTo
+    self.settings = settings
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case replyTo
+    case settings
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type settings")
+    }
+    self.replyTo = try container.decode(String.self, forKey: .replyTo)
+    self.settings = try container.decode(Settings.self, forKey: .settings)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(replyTo, forKey: .replyTo)
+    try container.encode(settings, forKey: .settings)
+  }
+}
+
+/// The user picked a host action (for example Send to chat) on a clip in the
+/// notch.
+public struct ActionEventMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "event.action"
+
+  /// The id of the host action the user picked.
+  public var actionId: String
+
+  /// The clip the action applies to.
+  public var clip: Clip
+
+  /// Creates a `ActionEventMessage` from its fields.
+  public init(actionId: String, clip: Clip) {
+    self.actionId = actionId
+    self.clip = clip
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case actionId
+    case clip
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type event.action")
+    }
+    self.actionId = try container.decode(String.self, forKey: .actionId)
+    self.clip = try container.decode(Clip.self, forKey: .clip)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(actionId, forKey: .actionId)
+    try container.encode(clip, forKey: .clip)
+  }
+}
+
+/// Something went wrong in the helper, or a host request failed. The message
+/// never holds clipboard content.
+public struct ErrorEventMessage: Codable, Equatable, Sendable {
+  /// The value of this message's `type` key on the wire.
+  public static let messageType = "event.error"
+
+  /// What kind of error this is.
+  public var code: ErrorCode
+
+  /// A short description for logs. Never holds clipboard content.
+  public var message: String
+
+  /// The id of the failed request. Absent when the error is not the answer to a
+  /// request.
+  public var replyTo: String?
+
+  /// Creates a `ErrorEventMessage` from its fields.
+  public init(code: ErrorCode, message: String, replyTo: String? = nil) {
+    self.code = code
+    self.message = message
+    self.replyTo = replyTo
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type
+    case code
+    case message
+    case replyTo
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let type = try container.decode(String.self, forKey: .type)
+    guard type == Self.messageType else {
+      throw DecodingError.dataCorruptedError(
+        forKey: .type, in: container, debugDescription: "expected type event.error")
+    }
+    self.code = try container.decode(ErrorCode.self, forKey: .code)
+    self.message = try container.decode(String.self, forKey: .message)
+    self.replyTo = try container.decodeIfPresent(String.self, forKey: .replyTo)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(Self.messageType, forKey: .type)
+    try container.encode(code, forKey: .code)
+    try container.encode(message, forKey: .message)
+    try container.encodeIfPresent(replyTo, forKey: .replyTo)
+  }
+}
+
+/// The kind of an error event.
+public enum ErrorCode: String, CaseIterable, Codable, Equatable, Sendable {
+  case badMessage
+  case badSettings
+  case `internal`
+}
+
+/// Everything the host can configure. The host stores these and sends them
+/// complete with settings.set.
+public struct Settings: Codable, Equatable, Sendable {
+  /// Capture is paused: copies made while paused are not stored.
+  public var paused: Bool
+
+  /// How long clips are kept. Pinned and favourite clips are kept forever.
+  public var retention: Retention
+
+  /// The largest copy that is stored, in MB, from 1 to 250. Absent: no limit.
+  public var maxItemSizeMB: Int?
+
+  /// Bundle ids of apps whose copies are never stored.
+  public var ignoredApps: [String]
+
+  /// Pasteboard types (UTIs) that are never stored, on top of the built-in
+  /// list.
+  public var skippedTypes: [String]
+
+  /// What a click on a card does.
+  public var clickAction: ClickAction
+
+  /// Per-screen choice of notch, pill or off. A screen that is not listed shows
+  /// the notch if it has one, else the pill.
+  public var screens: [ScreenSetting]
+
+  /// Creates a `Settings` from its fields.
+  public init(
+    paused: Bool, retention: Retention, maxItemSizeMB: Int? = nil, ignoredApps: [String],
+    skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting]
+  ) {
+    self.paused = paused
+    self.retention = retention
+    self.maxItemSizeMB = maxItemSizeMB
+    self.ignoredApps = ignoredApps
+    self.skippedTypes = skippedTypes
+    self.clickAction = clickAction
+    self.screens = screens
+  }
+}
+
+/// How Tote shows on one screen.
+public struct ScreenSetting: Codable, Equatable, Sendable {
+  /// The screen's display UUID (CGDisplayCreateUUIDFromDisplayID), which stays
+  /// the same across restarts and reconnects.
+  public var screenId: String
+
+  /// How Tote shows on this screen.
+  public var mode: NotchMode
+
+  /// Creates a `ScreenSetting` from its fields.
+  public init(screenId: String, mode: NotchMode) {
+    self.screenId = screenId
+    self.mode = mode
+  }
+}
+
+/// How Tote shows on a screen: grown out of the notch, as a floating pill at
+/// the top middle, or not at all.
+public enum NotchMode: String, CaseIterable, Codable, Equatable, Sendable {
+  case notch
+  case pill
+  case off
+}
+
+/// How long clips are kept: 7, 15, 30 or 90 days, or forever.
+public enum Retention: String, CaseIterable, Codable, Equatable, Sendable {
+  case days7
+  case days15
+  case days30
+  case days90
+  case forever
+}
+
+/// What a click on a card does: paste it into the app in front, or copy it to
+/// the clipboard.
+public enum ClickAction: String, CaseIterable, Codable, Equatable, Sendable {
+  case paste
+  case copy
+}
+
+/// What the host shows about the helper: permissions and counts.
+public struct Status: Codable, Equatable, Sendable {
+  /// Number of clips in the history.
+  public var clipCount: Int
+
+  /// The macOS permissions Tote can use.
+  public var permissions: Permissions
+
+  /// Creates a `Status` from its fields.
+  public init(clipCount: Int, permissions: Permissions) {
+    self.clipCount = clipCount
+    self.permissions = permissions
+  }
+}
+
+/// The state of each macOS permission Tote can use.
+public struct Permissions: Codable, Equatable, Sendable {
+  /// Needed to paste into another app. Without it, Enter copies instead.
+  public var accessibility: PermissionState
+
+  /// Needed for text capture.
+  public var screenRecording: PermissionState
+
+  /// Creates a `Permissions` from its fields.
+  public init(accessibility: PermissionState, screenRecording: PermissionState) {
+    self.accessibility = accessibility
+    self.screenRecording = screenRecording
+  }
+}
+
+/// Whether a macOS permission is granted.
+public enum PermissionState: String, CaseIterable, Codable, Equatable, Sendable {
+  case granted
+  case notGranted
+}
+
+/// A clip as the host sees it. Images and files go by path; text may be cut
+/// short.
+public struct Clip: Codable, Equatable, Sendable {
+  /// The clip's id in the helper's store.
+  public var id: String
+
+  /// What the clip holds.
+  public var kind: ClipKind
+
+  /// The clip's plain text, if it has any. Long text is cut short; the helper
+  /// sets the limit.
+  public var text: String?
+
+  /// Absolute paths of the clip's image or files. Empty for text-only clips.
+  public var paths: [String]
+
+  /// Bundle id of the app the clip was copied from, if known.
+  public var sourceApp: String?
+
+  /// Creates a `Clip` from its fields.
+  public init(
+    id: String, kind: ClipKind, text: String? = nil, paths: [String], sourceApp: String? = nil
+  ) {
+    self.id = id
+    self.kind = kind
+    self.text = text
+    self.paths = paths
+    self.sourceApp = sourceApp
+  }
+}
+
+/// What a clip holds.
+public enum ClipKind: String, CaseIterable, Codable, Equatable, Sendable {
+  case text
+  case link
+  case image
+  case file
+  case color
+  case code
+  case json
+}
