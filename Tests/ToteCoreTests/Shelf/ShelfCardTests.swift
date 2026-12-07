@@ -76,6 +76,13 @@ import Testing
     #expect(card.kind == kind)
   }
 
+  /// Text and code cards show their text in the body, so the footer does
+  /// not repeat its first line. Every other card names itself there.
+  @Test func onlyCardsWithoutTextInTheBodyShowATitle() {
+    let shown = ClipKind.allCases.filter { Self.card(Self.clip($0, text: "x")).showsTitle }
+    #expect(shown == [.link, .image, .file, .color, .json])
+  }
+
   @Test func anImageCardShowsItsImage() {
     let image = ShelfImage.file(URL(fileURLWithPath: "/blobs/abc"))
     let card = Self.card(ShelfItem(clip: Self.clip(.image, text: nil), image: image))

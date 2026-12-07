@@ -104,6 +104,16 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   public let isFavourite: Bool
   public let isPinned: Bool
 
+  /// Whether the footer shows `title`. Text and code cards already show
+  /// their text in the body, so their first line is not repeated below it.
+  public var showsTitle: Bool {
+    switch content {
+    case .text: false
+    case .code: kind == .json
+    default: true
+    }
+  }
+
   /// The card never reads more of the clip text than this many unicode
   /// scalars. Without a size limit a clip can hold hundreds of megabytes;
   /// scanning or drawing all of it would freeze the shelf on every redraw.
