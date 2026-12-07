@@ -15,7 +15,8 @@ struct ColorDetectionTests {
     Row(text: "#ff0000", color: DetectedColor(red: 1, green: 0, blue: 0)),
     Row(text: "#F00", color: DetectedColor(red: 1, green: 0, blue: 0)),
     Row(text: "#336699", color: DetectedColor(red: 0.2, green: 0.4, blue: 0.6)),
-    Row(text: "  #ABCDEF\n", color: DetectedColor(red: 171 / 255, green: 205 / 255, blue: 239 / 255)),
+    Row(
+      text: "  #ABCDEF\n", color: DetectedColor(red: 171 / 255, green: 205 / 255, blue: 239 / 255)),
     Row(
       text: "#33669980", color: DetectedColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 128 / 255)),
     Row(text: "#0f08", color: DetectedColor(red: 0, green: 1, blue: 0, alpha: 136 / 255)),

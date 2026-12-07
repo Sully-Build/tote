@@ -329,9 +329,27 @@ struct AutoTagTests {
 
   /// Windows line endings from a copied terminal or log keep their tags.
   @Test func crlfLineEndings() {
-    let text = "Traceback (most recent call last):\r\n  File \"a.py\", line 1, in <module>\r\nKeyError: 'x'\r\n"
+    let text =
+      "Traceback (most recent call last):\r\n  File \"a.py\", line 1, in <module>\r\nKeyError: 'x'\r\n"
     let detection = ContentDetector.detect(
       DetectionInput(types: ["public.utf8-plain-text"], text: text))
     #expect(detection.tags == [.error, .stackTrace])
+  }
+}
+
+extension AutoTagTests {
+  /// Only the start of a copy is scanned, so a trace buried after a long
+  /// copy is not found, and the same trace at the start is.
+  @Test func onlyTheStartOfALongCopyIsScanned() {
+    let trace =
+      "Traceback (most recent call last):\n  File \"a.py\", line 1, in <module>\nKeyError: 'x'\n"
+    let filler = String(
+      repeating: "plain words only\n", count: ContentDetector.tagScanCharacterLimit / 17 + 1)
+    let late = ContentDetector.detect(
+      DetectionInput(types: ["public.utf8-plain-text"], text: filler + trace))
+    let early = ContentDetector.detect(
+      DetectionInput(types: ["public.utf8-plain-text"], text: trace + filler))
+    #expect(late.tags.isEmpty)
+    #expect(early.tags == [.error, .stackTrace])
   }
 }

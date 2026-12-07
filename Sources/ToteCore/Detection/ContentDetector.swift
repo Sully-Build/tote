@@ -25,11 +25,14 @@ public enum ContentDetector {
   static func detectText(_ text: String) -> Detection {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if isLink(trimmed) { return Detection(kind: .link, tags: [.url]) }
-    if let color = parseColor(trimmed) { return Detection(kind: .color, tags: [.color], color: color) }
+    if let color = parseColor(trimmed) {
+      return Detection(kind: .color, tags: [.color], color: color)
+    }
     if isJSON(trimmed) { return Detection(kind: .json, tags: [.json]) }
     // A trace, an error message or a shell session is text with tags, not
     // code: its own tags say more than a `code` tag would.
     let tags = contentTags(text)
+    if tags.isEmpty, isCode(text) { return Detection(kind: .code, tags: [.code]) }
     return Detection(kind: .text, tags: tags)
   }
 
