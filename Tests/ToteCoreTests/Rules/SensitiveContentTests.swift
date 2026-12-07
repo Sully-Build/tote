@@ -198,6 +198,11 @@ import Testing
     ("key path absolute", "KEY_PATH=/etc/ssl/server.key", nil),
     ("relative path", "TOKEN_FILE=./secrets/token.txt", nil),
     ("parent path", "SECRET_DIR=../shared/secrets", nil),
+    // S4 review round 2: 1 in 64 base64 values starts with "/"; it is a
+    // secret unless it looks like a path (a second "/", no "+" or "=").
+    ("base64 secret starting with a slash", "CLIENT_SECRET=/k9Fz+abQ7xWm2Lp", .envSecret),
+    ("base64 secret with one slash", "CLIENT_SECRET=/k9FzabQ7xWm2Lp", .envSecret),
+    ("base64 secret with padding", "CLIENT_SECRET=/k9F/zabQ7xWm2L==", .envSecret),
     ("PWD part with a real value", "DB_PWD=hunter22", .envSecret),
     // Comments after an empty or short value.
     ("empty value then a comment", "API_TOKEN= # fill in later", nil),

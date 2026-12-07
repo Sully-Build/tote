@@ -95,7 +95,17 @@ public enum SensitiveContent {
   /// `hunter2` and drops `abc`, `none`, `true`.
   static let minimumSecretLength = 6
 
-  static let pathPrefixes = ["/", "~/", "./", "../"]
+  static let pathPrefixes = ["~/", "./", "../"]
+
+  /// A path names where a secret is, not the secret (`KEY_PATH=/etc/…`,
+  /// `PWD=/Users/…` in shell output). An absolute path needs a second `/`
+  /// and no `+` or `=`: one base64 value in 64 starts with `/`, and those
+  /// two signs only base64 has (S4 review round 2).
+  static func looksLikePath(_ value: String) -> Bool {
+    if pathPrefixes.contains(where: value.hasPrefix) { return true }
+    guard value.hasPrefix("/") else { return false }
+    return value.dropFirst().contains("/") && !value.contains("+") && !value.contains("=")
+  }
 
   static let placeholderWords = [
     "changeme", "change_me", "change-me", "placeholder", "example", "redacted",
@@ -156,9 +166,7 @@ public enum SensitiveContent {
   static func looksReal(_ value: String) -> Bool {
     guard value.count >= minimumSecretLength else { return false }
     if value.hasPrefix("$") || value.hasPrefix("{{") { return false }
-    // A path names where a secret is, not the secret (`KEY_PATH=/etc/…`,
-    // `PWD=/Users/…` in shell output).
-    if pathPrefixes.contains(where: value.hasPrefix) { return false }
+    if looksLikePath(value) { return false }
     if value.hasPrefix("<") && value.hasSuffix(">") { return false }
     if Set(value).count == 1 { return false }
     let lower = value.lowercased()
