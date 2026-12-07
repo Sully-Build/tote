@@ -12,7 +12,8 @@ import os
 @MainActor @Suite(.timeLimit(.minutes(1))) struct FilePictureTaskTests {
   @Test func aCardThatLeavesCancelsItsPictureRequest() async throws {
     let maker = HoldingFilePictures()
-    let pictures = FilePictures(maker: maker)
+    // No time limit in play: only the card leaving may cancel the request.
+    let pictures = FilePictures(maker: maker) { _ in try await Task.sleep(for: .seconds(86_400)) }
     var resources = ShelfFixtures.resources
     resources.filePictures = pictures
     let card = ShelfCard(
