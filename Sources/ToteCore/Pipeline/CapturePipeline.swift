@@ -76,8 +76,10 @@ public enum PipelineFailure: Equatable, Sendable {
   var screenshotSession: ScreenshotSession?
   /// When the folder is read for access and when the watcher runs (R11).
   var screenshotGate = ScreenshotAccessGate()
-  /// Screenshot folder lookups running on the access worker.
-  var screenshotLookups = 0
+  /// A screenshot folder lookup runs on the access worker.
+  var screenshotLookupRunning = false
+  /// Settings came while a lookup ran: one more lookup follows it.
+  var screenshotSettingsLookupWanted = false
   /// `nil` until the host's first settings.
   private(set) var rules: CaptureRules?
   private var retention: Retention?
