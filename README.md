@@ -177,13 +177,15 @@ shortcut with no modifier key). Then it keeps the settings it had.
   - `screenshotAccess`: whether macOS lets Tote read the screenshot folder:
     `{ state, folder }`. `state` is `notNeeded` (screenshot history is off),
     `notAsked` (no answer yet; the macOS prompt may be open), `granted` or
-    `denied`. `folder` is the folder's path. When it is `denied`, show for
-    example "Screenshot history needs access to Desktop" and send the user
-    to System Settings > Privacy & Security > Files and Folders. Tote does
-    not ask again on its own. It reads the folder again when you send
-    settings again (for example when your settings page opens), when
-    screenshot history is turned off and on, or at its next start; a grant
-    then clears `denied`.
+    `denied`. `folder` is the folder's path; it holds the user's account
+    name (`/Users/<name>/Desktop`), so show it but never send it in
+    telemetry or crash reports. When it is `denied`, show for example
+    "Screenshot history needs access to Desktop" and send the user to
+    System Settings > Privacy & Security > Files and Folders. Tote does not
+    ask again on its own. It reads the folder again when screenshot history
+    is turned off and on, at its next start, or when you send settings
+    again (for example when your settings page opens; while denied, at most
+    once every 10 minutes); a grant then clears `denied`.
 
 Events:
 
