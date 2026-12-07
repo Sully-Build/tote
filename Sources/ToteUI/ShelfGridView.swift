@@ -119,7 +119,10 @@ struct ShelfCardCell: View {
   let card: ShelfCard
   let resources: ShelfResources
 
-  var body: some View {
+  /// The card with each button sent to its model intent. Its own property
+  /// so a test can press each button and check the intent it reaches (R1
+  /// review 1: a host button sent to the preview went unnoticed).
+  var cardView: ShelfCardView {
     ShelfCardView(
       card: card, isSelected: model.isSelected(card.id),
       showsButtons: model.showsButtons(on: card.id), resources: resources,
@@ -130,14 +133,18 @@ struct ShelfCardCell: View {
       onPick: { model.pick($0, on: card.id) },
       onHostButton: { model.pressCardButton($0, on: card.id) }
     )
-    .onTapGesture { model.click(card.id) }
-    // Drag-out (S13), from the shelf row and the expanded grid alike.
-    .shelfCardDrag(card, resources: resources)
-    .onHover { inside in model.hover(card.id, inside: inside) }
-    .onAppear { model.cardAppeared(card.id) }
-    .contextMenu { CardMenuContent(model: model, id: card.id) }
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
+  }
+
+  var body: some View {
+    cardView
+      .onTapGesture { model.click(card.id) }
+      // Drag-out (S13), from the shelf row and the expanded grid alike.
+      .shelfCardDrag(card, resources: resources)
+      .onHover { inside in model.hover(card.id, inside: inside) }
+      .onAppear { model.cardAppeared(card.id) }
+      .contextMenu { CardMenuContent(model: model, id: card.id) }
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
   }
 }
 

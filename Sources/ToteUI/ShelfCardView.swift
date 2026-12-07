@@ -21,6 +21,11 @@ struct ShelfCardView: View {
   var onPick: (ShelfHostAction.ID) -> Void = { _ in }
   var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
 
+  /// The card colour behind text, code, links and symbols.
+  static let surface = Color(white: 0.12)
+  /// The hover row's soft left edge on those cards.
+  static let rowFade: CGFloat = 12
+
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
     RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
@@ -107,7 +112,7 @@ struct ShelfCardView: View {
 
   private func plain(@ViewBuilder _ body: () -> some View) -> some View {
     ZStack(alignment: .topLeading) {
-      Color(white: 0.12)
+      Self.surface
       body()
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
@@ -118,7 +123,7 @@ struct ShelfCardView: View {
 
   private func symbol(_ name: String, caption: String? = nil) -> some View {
     ZStack {
-      Color(white: 0.12)
+      Self.surface
       VStack(spacing: 6) {
         Image(systemName: name)
           .font(.system(size: 34, weight: .light))
@@ -213,7 +218,7 @@ struct ShelfCardView: View {
           help: card.isFavourite ? "Remove from favorites" : "Add to favorites",
           action: onFavourite)
       }
-      .padding(8)
+      .modifier(RowBacking(isOn: !isFullBleed))
     }
   }
 
@@ -222,6 +227,45 @@ struct ShelfCardView: View {
       .font(.system(size: 10, weight: .semibold))
       .foregroundStyle(.white.opacity(0.7))
       .accessibilityLabel(label)
+  }
+}
+
+/// Keeps the hover row readable over text (R1 UI review 1). On a card with
+/// the plain surface, the row gets a backing in that same colour, so the
+/// first line no longer shows through the translucent circles and their
+/// gaps, and a 12 pt fade on its left ends the covered word softly. The
+/// backing is the card's own colour, so where nothing is under the row the
+/// card does not change by a pixel. Images and colours keep the bare row:
+/// their circles already read on the picture. Both put the buttons 8 pt
+/// from the top and trailing edges.
+private struct RowBacking: ViewModifier {
+  let isOn: Bool
+
+  func body(content: Content) -> some View {
+    if isOn {
+      content
+        .padding(3)
+        .background(alignment: .leading) {
+          // Runs from 12 pt left of the row to the end of the capsule's
+          // round left end, so the round corners have no gap above or below.
+          GeometryReader { geometry in
+            let radius = geometry.size.height / 2
+            let width = ShelfCardView.rowFade + radius
+            LinearGradient(
+              stops: [
+                .init(color: ShelfCardView.surface.opacity(0), location: 0),
+                .init(color: ShelfCardView.surface, location: ShelfCardView.rowFade / width),
+              ], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: width)
+            .offset(x: -ShelfCardView.rowFade)
+          }
+        }
+        .background(ShelfCardView.surface, in: Capsule())
+        .padding(5)
+    } else {
+      content.padding(8)
+    }
   }
 }
 
