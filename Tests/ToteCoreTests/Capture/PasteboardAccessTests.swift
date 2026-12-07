@@ -156,7 +156,8 @@ import Testing
     // The read only makes macOS list the app. It is not a capture.
     #expect(sink.captured.isEmpty)
     #expect(sink.skipped.count == 1)
-    #expect(watcher.accessStatus() == PasteboardAccessStatus(access: .needsAccess, copiesNotSaved: 1))
+    #expect(
+      watcher.accessStatus() == PasteboardAccessStatus(access: .needsAccess, copiesNotSaved: 1))
   }
 
   @Test(arguments: [PasteboardAccessBehavior.ask, .alwaysAllow, .alwaysDeny])
