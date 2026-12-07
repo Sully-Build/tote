@@ -44,7 +44,8 @@ import Testing
 
   @Test func eachChipOpensItsOwnMenuUnderIt() async throws {
     await open()
-    let category = try #require(model.chips.first { if case .category = $0 { true } else { false } })
+    let category = try #require(
+      model.chips.first { if case .category = $0 { true } else { false } })
     guard case .category(let id, _) = category else { return }
     for chip in model.chips {
       let menu = ChipRow.menu(of: chip, in: model)

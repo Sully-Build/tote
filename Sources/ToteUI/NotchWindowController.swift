@@ -407,7 +407,8 @@ import ToteCore
       probe = MenuAnchorView.find(clip, in: panels[screen]?.contentView)?.screenFrame
     case .control(let owner, .control):
       // The chips are in the shelf panel; the preview's buttons in its own.
-      probe = [panels[screen], previewPanels[screen]].lazy
+      probe =
+        [panels[screen], previewPanels[screen]].lazy
         .compactMap { ControlMenuAnchorView.find(owner, in: $0?.contentView)?.screenFrame }
         .first
     }
@@ -467,7 +468,7 @@ struct PreviewHostView: View {
     ZStack {
       if let preview {
         Self.previewView(preview, shelf: shelf, theme: theme)
-        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
+          .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)

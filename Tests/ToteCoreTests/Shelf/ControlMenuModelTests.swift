@@ -234,8 +234,10 @@ import Testing
   @Test func thePreviewMenusOpenForThePreviewedClip() async throws {
     await preview()
     model.openControlMenu(.previewActions(1), at: .control)
-    #expect(model.controlMenu?.state.menu == ControlMenu.previewActions(
-      Array(Self.actions.suffix(2)), on: 1))
+    #expect(
+      model.controlMenu?.state.menu
+        == ControlMenu.previewActions(
+          Array(Self.actions.suffix(2)), on: 1))
     let state = try #require(model.preview.state)
     model.openControlMenu(.previewCategories(1), at: .control)
     #expect(model.controlMenu?.state.menu == ControlMenu.previewCategories(state))
