@@ -234,6 +234,41 @@ import os
 
   // MARK: pages
 
+  /// The favourites chip (S10): only clips marked favourite, with every
+  /// other part of the query still applied.
+  @Test func theFavouritesChipKeepsOnlyFavourites() throws {
+    let plain = try add("invoice one")
+    let starred = try add("invoice two")
+    let starredOther = try add("receipt")
+    try store.setFavourite(true, clipID: starred)
+    try store.setFavourite(true, clipID: starredOther)
+
+    var query = SearchQuery.parse("invoice")
+    query.favouritesOnly = true
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [starred])
+    query.terms = []
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [starredOther, starred])
+    query.favouritesOnly = false
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [starredOther, starred, plain])
+  }
+
+  /// The screenshots chip (S10): image clips that macOS's screenshot tool
+  /// put on the clipboard. An image from another app is not a screenshot,
+  /// and a text clip from the screenshot tool is not one either.
+  @Test func theScreenshotsChipKeepsOnlyScreenshotImages() throws {
+    let shot = try add(
+      nil, kind: .image, app: "com.apple.screencaptureui", appName: "screencaptureui")
+    try add(nil, kind: .image, app: "com.apple.Preview", appName: "Preview")
+    try add(
+      "not an image", kind: .text, app: "com.apple.screencaptureui", appName: "screencaptureui")
+    let launcherShot = try add(
+      nil, kind: .image, app: "com.apple.screenshot.launcher", appName: "Screenshot")
+
+    var query = SearchQuery()
+    query.screenshotsOnly = true
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [launcherShot, shot])
+  }
+
   @Test func pagesFollowOnWithNoGapAndNoRepeat() throws {
     let ids = try (0..<5).map { try add("clip \($0)") }
 
