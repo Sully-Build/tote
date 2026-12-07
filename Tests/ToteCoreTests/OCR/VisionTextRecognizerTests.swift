@@ -97,10 +97,12 @@ import os
     let url = try Self.fixture("ocr-two-lines")
     let started = Signal()
     let release = DispatchSemaphore(value: 0)
-    let recognizer = VisionTextRecognizer(gate: VisionGate(), beforePerform: {
-      started.fire()
-      release.wait()
-    })
+    let recognizer = VisionTextRecognizer(
+      gate: VisionGate(),
+      beforePerform: {
+        started.fire()
+        release.wait()
+      })
     let task = Task { try await recognizer.recognizeText(in: .file(url)) }
 
     await started.wait()
