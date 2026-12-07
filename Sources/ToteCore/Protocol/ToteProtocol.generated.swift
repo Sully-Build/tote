@@ -601,11 +601,17 @@ extension ToteProtocol {
     /// Ctrl+Cmd+1 to 0 paste the last 10 clips).
     public var shortcuts: Shortcuts?
 
+    /// Save each screenshot macOS writes to its screenshot folder as a clip.
+    /// Absent or false: off, and the helper never reads that folder (it is often
+    /// the Desktop, which macOS guards with a permission prompt). Screenshots
+    /// copied to the clipboard are captured either way.
+    public var screenshotHistory: Bool?
+
     /// Creates a `Settings` from its fields.
     public init(
       paused: Bool, retention: Retention, maxItemSizeMB: Int? = nil, ignoredApps: [String],
       skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting],
-      shortcuts: Shortcuts? = nil
+      shortcuts: Shortcuts? = nil, screenshotHistory: Bool? = nil
     ) {
       self.paused = paused
       self.retention = retention
@@ -615,6 +621,7 @@ extension ToteProtocol {
       self.clickAction = clickAction
       self.screens = screens
       self.shortcuts = shortcuts
+      self.screenshotHistory = screenshotHistory
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -626,6 +633,7 @@ extension ToteProtocol {
       case clickAction
       case screens
       case shortcuts
+      case screenshotHistory
     }
 
     public init(from decoder: any Decoder) throws {
@@ -638,6 +646,7 @@ extension ToteProtocol {
       self.clickAction = try container.decode(ClickAction.self, forKey: .clickAction)
       self.screens = try container.decode([ScreenSetting].self, forKey: .screens)
       self.shortcuts = try container.decodeIfPresent(Shortcuts.self, forKey: .shortcuts)
+      self.screenshotHistory = try container.decodeIfPresent(Bool.self, forKey: .screenshotHistory)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -650,6 +659,7 @@ extension ToteProtocol {
       try container.encode(clickAction, forKey: .clickAction)
       try container.encode(screens, forKey: .screens)
       try container.encodeIfPresent(shortcuts, forKey: .shortcuts)
+      try container.encodeIfPresent(screenshotHistory, forKey: .screenshotHistory)
     }
   }
 

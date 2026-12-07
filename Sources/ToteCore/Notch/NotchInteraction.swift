@@ -18,6 +18,8 @@ public enum NotchEvent: Equatable, Sendable {
   /// The shelf's top-right button (S12): switch the open notch to this
   /// size. Ignored unless open.
   case resizeRequested(NotchSize)
+  /// The preview panel (S11) showed or hid under the open shelf.
+  case previewChanged(shown: Bool)
 }
 
 /// The two delays in DESIGN.md section 3.
@@ -59,8 +61,13 @@ public struct NotchInteraction: Equatable, Sendable {
   /// notch always opens as the shelf (DESIGN.md decision 19: the shelf is
   /// the notch; expanded is one click away).
   public private(set) var size: NotchSize = .shelf
-  /// Whether the last known pointer position is on the shape.
+  /// Whether the last known pointer position is inside: on the shape, or
+  /// on the shown preview while the shelf is open.
   public private(set) var pointerInside = false
+  /// The preview panel is showing. While the shelf is open, its frame
+  /// counts as inside, so moving down into it or clicking it does not
+  /// close the shelf.
+  public private(set) var previewShown = false
   private var lastPointer: CGPoint?
   private var runningTimers: Set<NotchTimer> = []
 
@@ -75,27 +82,35 @@ public struct NotchInteraction: Equatable, Sendable {
   /// and the app below. On the closed notch it must, so the opening click
   /// lands. When the pointer position is not known yet (opened by the
   /// shortcut before any move), the open shape takes it.
+  ///
+  /// On the shape itself, not on the preview: the preview is its own panel
+  /// (S11), and the clear lower part of this window lies under it, so this
+  /// panel must not take the clicks meant for the preview.
   public var acceptsMouse: Bool {
-    pointerInside || (phase != .closed && lastPointer == nil)
+    if let lastPointer { return geometry.contains(lastPointer, in: phase, size: size) }
+    return phase != .closed
+  }
+
+  /// Whether the preview panel may show (S11 + S12): only under the open
+  /// shelf. The expanded view is taller and covers the preview's place.
+  public var canShowPreview: Bool {
+    phase == .open && size == .shelf && geometry.previewFrame != nil
   }
 
   public mutating func handle(_ event: NotchEvent) -> [NotchEffect] {
     switch event {
     case .pointerMoved(let point):
       lastPointer = point
-      let inside = geometry.contains(point, in: phase, size: size)
-      guard inside != pointerInside else { return [] }
-      pointerInside = inside
-      switch (phase, inside) {
-      case (.closed, true): return start(.hover, after: NotchTiming.hoverDelay)
-      case (.closed, false): return cancel(.hover)
-      case (_, false): return start(.leave, after: NotchTiming.leaveDelay)
-      case (_, true): return cancel(.leave)
-      }
+      return pointerMayHaveCrossed(inside: contains(point))
+
+    case .previewChanged(let shown):
+      previewShown = shown
+      guard let lastPointer else { return [] }
+      return pointerMayHaveCrossed(inside: contains(lastPointer))
 
     case .pointerDown(let point):
       lastPointer = point
-      if geometry.contains(point, in: phase, size: size) {
+      if contains(point) {
         return phase == .open ? [] : move(to: .open)
       }
       return phase == .closed ? [] : move(to: .closed)
@@ -119,7 +134,7 @@ public struct NotchInteraction: Equatable, Sendable {
     case .resizeRequested(let newSize):
       guard phase == .open, newSize != size else { return [] }
       size = newSize
-      pointerInside = lastPointer.map { geometry.contains($0, in: phase, size: size) } ?? false
+      pointerInside = lastPointer.map(contains) ?? false
       return []
     }
   }
@@ -127,10 +142,29 @@ public struct NotchInteraction: Equatable, Sendable {
   private mutating func move(to newPhase: NotchPhase) -> [NotchEffect] {
     phase = newPhase
     if newPhase != .open { size = .shelf }
-    pointerInside = lastPointer.map { geometry.contains($0, in: newPhase, size: size) } ?? false
+    pointerInside = lastPointer.map(contains) ?? false
     let effects = [NotchTimer.hover, .leave].filter(runningTimers.contains).map(NotchEffect.cancel)
     runningTimers.removeAll()
     return effects
+  }
+
+  /// On the shape in the current phase and size, or on the shown preview
+  /// while the shelf (not the expanded view) is open.
+  private func contains(_ point: CGPoint) -> Bool {
+    if geometry.contains(point, in: phase, size: size) { return true }
+    guard canShowPreview, previewShown, let preview = geometry.previewFrame else { return false }
+    return preview.contains(point)
+  }
+
+  private mutating func pointerMayHaveCrossed(inside: Bool) -> [NotchEffect] {
+    guard inside != pointerInside else { return [] }
+    pointerInside = inside
+    switch (phase, inside) {
+    case (.closed, true): return start(.hover, after: NotchTiming.hoverDelay)
+    case (.closed, false): return cancel(.hover)
+    case (_, false): return start(.leave, after: NotchTiming.leaveDelay)
+    case (_, true): return cancel(.leave)
+    }
   }
 
   private mutating func start(_ timer: NotchTimer, after delay: Duration) -> [NotchEffect] {

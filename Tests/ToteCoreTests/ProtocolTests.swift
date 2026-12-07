@@ -148,7 +148,8 @@ let expectedMessages: [String: AnyMessage] = [
               screenId: "37D8832A-2D66-02CA-B9F7-8F30A301B230", mode: .off),
             ToteProtocol.ScreenSetting(
               screenId: "0E6F2B9C-41A1-4C2B-9E55-1D7C3A0F8B11", mode: .pill),
-          ]
+          ],
+          screenshotHistory: true
         )
       )
     )

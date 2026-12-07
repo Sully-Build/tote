@@ -56,6 +56,25 @@ import Observation
     interactions[screen]?.acceptsMouse ?? false
   }
 
+  /// Whether the preview panel under `screen`'s shelf is showing.
+  public func isPreviewShown(on screen: ScreenID) -> Bool {
+    interactions[screen]?.previewShown ?? false
+  }
+
+  /// Whether the preview panel may show on `screen`: the shelf is open
+  /// there and not expanded (S12 covers the preview's place), and the
+  /// screen has room for one.
+  public func canShowPreview(on screen: ScreenID) -> Bool {
+    interactions[screen]?.canShowPreview ?? false
+  }
+
+  /// The preview panel showed or hid on `screen` (S11). While it shows, it
+  /// is part of the open notch for leaving and clicking outside.
+  public func setPreviewShown(_ shown: Bool, on screen: ScreenID) {
+    guard interactions[screen]?.previewShown != shown else { return }
+    send(.previewChanged(shown: shown), to: screen)
+  }
+
   /// The screen whose shelf is open, if any. At most one is.
   public var openScreen: ScreenID? {
     placements.first { interactions[$0.screen.id]?.phase == .open }?.screen.id
@@ -81,6 +100,14 @@ import Observation
       send(.closeRequested, to: placement.screen.id)
     }
     send(.openRequested, to: target.screen.id)
+  }
+
+  /// Esc from either panel (shelf or preview), in one order: the shelf's
+  /// category editor first (S12); when nothing there takes it, the notch
+  /// closes, and the preview with it (S11).
+  public func escape(after shelf: ShelfModel?) {
+    if shelf?.escape() == true { return }
+    escape()
   }
 
   public func escape() {

@@ -93,7 +93,11 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored public var gridColumns = 1
   public private(set) var hovered: Clip.ID?
   /// The card shown in the preview panel (S11 draws it).
-  public private(set) var previewed: Clip.ID?
+  public private(set) var previewed: Clip.ID? {
+    didSet { if previewed != oldValue { syncPreview() } }
+  }
+  /// The preview panel's state: the previewed card and its details (S11).
+  public let preview: ShelfPreviewModel
   public var settings = ShelfSettings()
   /// The category editor (S12), when open. It takes the keyboard.
   public internal(set) var editor: CategoryEditor?
@@ -132,13 +136,17 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
 
+  /// `preview` reads the preview panel's details; without one, a source
+  /// that is also a `ClipPreviewSource` (the store's) serves both.
   public init(
-    source: any ShelfSource, now: @escaping @Sendable () -> Date = Date.init,
-    calendar: Calendar = .current
+    source: any ShelfSource, preview previewSource: (any ClipPreviewSource)? = nil,
+    now: @escaping @Sendable () -> Date = Date.init, calendar: Calendar = .current
   ) {
     self.source = source
     self.now = now
     self.calendar = calendar
+    self.preview = ShelfPreviewModel(source: previewSource ?? source as? any ClipPreviewSource)
+    preview.onCategoriesChanged = { [weak self] in self?.refresh() }
   }
 
   // MARK: - Opening and loading
@@ -167,9 +175,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   /// Waits until every load and write started so far has finished.
   public func settle() async {
-    while let task = tasks.values.first {
-      await task.value
-    }
+    repeat {
+      while let task = tasks.values.first {
+        await task.value
+      }
+      // A category change in the preview reloads the shelf, so wait again.
+      await preview.settle()
+    } while !tasks.isEmpty
   }
 
   private func reload(keepSelection: Bool) {
@@ -261,6 +273,14 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     // An open preview follows the selection; with no cards left, it closes.
     if previewed != nil { previewed = selection }
     if let hovered, !ids.contains(hovered) { self.hovered = nil }
+    syncPreview()
+  }
+
+  /// Hands the previewed card (its newest version) and the categories to
+  /// the preview panel.
+  private func syncPreview() {
+    let card = previewed.flatMap { id in entries.first { $0.id == id }?.card }
+    preview.show(card, categories: categories)
   }
 
   /// The cards of `items` in order, with a day header on the first card of

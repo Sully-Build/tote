@@ -17,6 +17,10 @@ import ToteCore
   private let resources: ShelfResources?
   public private(set) var settings: NotchScreenSettings
   private var panels: [ScreenID: NotchPanel] = [:]
+  /// The preview panel under each screen's shelf (S11). A separate window,
+  /// as DESIGN.md section 3 asks; always ordered in and transparent, so the
+  /// preview can animate in and out without ordering a window.
+  private var previewPanels: [ScreenID: NotchPanel] = [:]
   /// Screens whose shelf was open at the last check, to tell the shelf
   /// when it opens.
   private var openScreens: Set<ScreenID> = []
@@ -85,22 +89,39 @@ import ToteCore
       // The window frame comes from the geometry; the view must not resize it.
       host.sizingOptions = []
       panel.contentView = host
-      // Esc steps out of the category editor first (S12); otherwise it
-      // closes the notch.
-      panel.onEscape = { [weak self] in
-        guard let self else { return }
-        if self.shelf?.escape() != true { self.model.escape() }
-      }
+      panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
       panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
+      if let shelf, let resources, let frame = placement.geometry.previewFrame {
+        previewPanels[placement.screen.id] = makePreviewPanel(
+          frame: frame, screen: placement.screen.id, shelf: shelf, theme: resources.theme)
+      }
     }
     apply()
+  }
+
+  private func makePreviewPanel(
+    frame: CGRect, screen: ScreenID, shelf: ShelfModel, theme: ShelfTheme
+  ) -> NotchPanel {
+    let panel = NotchPanel(frame: frame)
+    let host = NSHostingView(
+      rootView: PreviewHostView(model: model, screen: screen, shelf: shelf, theme: theme))
+    host.sizingOptions = []
+    panel.contentView = host
+    // Keys typed while the preview is key (after a click in it) still
+    // drive the shelf, and Esc goes the same way as from the shelf panel.
+    panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
+    panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
+    panel.orderFrontRegardless()
+    return panel
   }
 
   private func removePanels() {
     for panel in panels.values { panel.close() }
     panels.removeAll()
+    for panel in previewPanels.values { panel.close() }
+    previewPanels.removeAll()
   }
 
   // MARK: - Input
@@ -175,13 +196,23 @@ import ToteCore
     for (screen, panel) in panels {
       panel.ignoresMouseEvents = !model.acceptsMouse(on: screen)
       let open = model.phase(on: screen) == .open
-      if open, !panel.isKeyWindow {
+      let preview = previewPanels[screen]
+      // The preview shows under the open shelf (not the expanded view)
+      // when it has a card to show.
+      let previewShown =
+        model.canShowPreview(on: screen) && preview != nil && shelf?.preview.state != nil
+      model.setPreviewShown(previewShown, on: screen)
+      preview?.ignoresMouseEvents = !previewShown
+      // A click in the preview made it key (its menu and text selection
+      // need that); the shelf panel does not take key back from it.
+      if open, !panel.isKeyWindow, preview?.isKeyWindow != true {
         panel.makeKey()
-      } else if !open, panel.isKeyWindow {
+      }
+      for window in [panel, preview].compactMap({ $0 }) where !open && window.isKeyWindow {
         // There is no public "resign key". Ordering out and back hands key
         // focus back to the active app's window without activating Tote.
-        panel.orderOut(nil)
-        panel.orderFrontRegardless()
+        window.orderOut(nil)
+        window.orderFrontRegardless()
       }
     }
   }
@@ -212,5 +243,33 @@ struct NotchHostView: View {
       // centred in it. The notch hangs from the top.
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
+  }
+}
+
+/// The preview panel for one screen: shows while that screen's shelf is
+/// open and has a card previewed, and fades and slides in under it.
+struct PreviewHostView: View {
+  let model: NotchModel
+  let screen: ScreenID
+  let shelf: ShelfModel
+  let theme: ShelfTheme
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    let preview = model.canShowPreview(on: screen) ? shelf.preview.state : nil
+    ZStack {
+      if let preview {
+        ShelfPreviewView(
+          preview: preview, theme: theme,
+          onToggleCategory: { shelf.preview.toggleCategory($0) }
+        )
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .animation(
+      reduceMotion ? NotchSpring.reducedMotion : NotchSpring.toward(.open).animation,
+      value: preview != nil)
   }
 }
