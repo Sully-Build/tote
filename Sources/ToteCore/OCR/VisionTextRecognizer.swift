@@ -12,15 +12,22 @@ public struct VisionTextRecognizer: TextRecognizer {
   /// Test hook: runs just before Vision starts, so a test can cancel the
   /// task while the read is under way.
   let beforePerform: (@Sendable () -> Void)?
+  /// Test hook: sees the picture handed to Vision (R14b: its pixel count).
+  let onPicture: (@Sendable (CGImage) -> Void)?
 
   public init(gate: VisionGate = .shared) {
     self.gate = gate
     beforePerform = nil
+    onPicture = nil
   }
 
-  init(gate: VisionGate, beforePerform: @escaping @Sendable () -> Void) {
+  init(
+    gate: VisionGate, beforePerform: (@Sendable () -> Void)? = nil,
+    onPicture: (@Sendable (CGImage) -> Void)? = nil
+  ) {
     self.gate = gate
     self.beforePerform = beforePerform
+    self.onPicture = onPicture
   }
 
   /// Runs off the caller's actor: a full-screen screenshot can take a second
@@ -42,11 +49,11 @@ public struct VisionTextRecognizer: TextRecognizer {
     // from search.
     request.automaticallyDetectsLanguage = true
 
-    let handler =
-      switch image {
-      case .data(let data): VNImageRequestHandler(data: data)
-      case .file(let url): VNImageRequestHandler(url: url)
-      }
+    // At most `OCRPicture.maxPixelSize` on the long side (R14b), decoded
+    // here so Vision never works on the full image.
+    let picture = try OCRPicture.make(image)
+    onPicture?(picture)
+    let handler = VNImageRequestHandler(cgImage: picture)
 
     let cancel = CancelBox(request)
     try await withTaskCancellationHandler {
