@@ -1,0 +1,556 @@
+// Generated from protocol/tote.schema.json by protocol/codegen. Do not edit:
+// change the schema and run `npm run protocol:generate`.
+//
+// Tote stdio protocol. Every message between the host (the npm client) and the
+// Tote helper. Each message is one line of UTF-8 JSON: the host writes
+// HostMessage lines to the helper's stdin, the helper writes HelperMessage
+// lines to its stdout. Large data (images, files) never crosses stdio;
+// messages carry ids, short text and file paths. Swift and TypeScript types
+// are generated from this file by protocol/codegen; it uses only the JSON
+// Schema subset that generator accepts. Both sides refuse a message type, an
+// enum value or a required field they do not know, so adding any of them bumps
+// x-protocol-version. An optional field that an older peer can ignore does
+// not.
+
+/**
+ * The protocol version (`x-protocol-version` in the schema). The helper
+ * sends it in `hello`; the host stops a helper whose version differs.
+ * Adding a message type, an enum value or a required field is a breaking
+ * change and bumps it, because both decoders refuse what they do not know.
+ */
+export const PROTOCOL_VERSION = 1;
+
+/** A message the host sends to the helper. */
+export type HostMessage = SettingsGetMessage | SettingsSetMessage;
+
+/**
+ * Checks that `value` is a valid HostMessage and returns a copy with only
+ * its known fields.
+ */
+export function decodeHostMessage(value: unknown, path = "$"): HostMessage {
+  const object = readObject(value, path);
+  switch (object["type"]) {
+    case "settings.get":
+      return decodeSettingsGetMessage(object, path);
+    case "settings.set":
+      return decodeSettingsSetMessage(object, path);
+    default:
+      return fail(`${path}.type`, "a HostMessage type", object["type"]);
+  }
+}
+
+/** A message the helper sends to the host. */
+export type HelperMessage =
+  | HelloMessage
+  | StatusMessage
+  | SettingsMessage
+  | ActionEventMessage
+  | ErrorEventMessage;
+
+/**
+ * Checks that `value` is a valid HelperMessage and returns a copy with only
+ * its known fields.
+ */
+export function decodeHelperMessage(value: unknown, path = "$"): HelperMessage {
+  const object = readObject(value, path);
+  switch (object["type"]) {
+    case "hello":
+      return decodeHelloMessage(object, path);
+    case "status":
+      return decodeStatusMessage(object, path);
+    case "settings":
+      return decodeSettingsMessage(object, path);
+    case "event.action":
+      return decodeActionEventMessage(object, path);
+    case "event.error":
+      return decodeErrorEventMessage(object, path);
+    default:
+      return fail(`${path}.type`, "a HelperMessage type", object["type"]);
+  }
+}
+
+/**
+ * The first line the helper writes after it starts. The host compares
+ * protocolVersion with its own and stops a helper it cannot talk to.
+ */
+export interface HelloMessage {
+  /** Message type. */
+  type: "hello";
+  /**
+   * The protocol version the helper speaks (x-protocol-version of this
+   * schema).
+   */
+  protocolVersion: number;
+  /** The helper's release version, for logs. */
+  toteVersion: string;
+}
+
+/**
+ * Checks that `value` is a valid HelloMessage and returns a copy with only
+ * its known fields.
+ */
+export function decodeHelloMessage(value: unknown, path = "$"): HelloMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "hello"),
+    protocolVersion: readInteger(object["protocolVersion"], `${path}.protocolVersion`),
+    toteVersion: readString(object["toteVersion"], `${path}.toteVersion`),
+  };
+}
+
+/**
+ * The helper's current status. Sent after hello and again each time the
+ * status changes, so the host always holds the latest one.
+ */
+export interface StatusMessage {
+  /** Message type. */
+  type: "status";
+  /** The current status. */
+  status: Status;
+}
+
+/**
+ * Checks that `value` is a valid StatusMessage and returns a copy with only
+ * its known fields.
+ */
+export function decodeStatusMessage(value: unknown, path = "$"): StatusMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "status"),
+    status: decodeStatus(object["status"], `${path}.status`),
+  };
+}
+
+/**
+ * Asks the helper for its current settings. The helper answers with a
+ * settings message whose replyTo is this id, or an event.error with that
+ * replyTo.
+ */
+export interface SettingsGetMessage {
+  /** Message type. */
+  type: "settings.get";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+}
+
+/**
+ * Checks that `value` is a valid SettingsGetMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeSettingsGetMessage(value: unknown, path = "$"): SettingsGetMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "settings.get"),
+    id: readString(object["id"], `${path}.id`),
+  };
+}
+
+/**
+ * Replaces all of the helper's settings. The helper answers with a settings
+ * message (the settings now in force) whose replyTo is this id, or an
+ * event.error with code badSettings and that replyTo.
+ */
+export interface SettingsSetMessage {
+  /** Message type. */
+  type: "settings.set";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+  /** The new settings, complete. */
+  settings: Settings;
+}
+
+/**
+ * Checks that `value` is a valid SettingsSetMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeSettingsSetMessage(value: unknown, path = "$"): SettingsSetMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "settings.set"),
+    id: readString(object["id"], `${path}.id`),
+    settings: decodeSettings(object["settings"], `${path}.settings`),
+  };
+}
+
+/** The settings now in force, in answer to settings.get or settings.set. */
+export interface SettingsMessage {
+  /** Message type. */
+  type: "settings";
+  /** The id of the request this answers. */
+  replyTo: string;
+  /** The settings now in force. */
+  settings: Settings;
+}
+
+/**
+ * Checks that `value` is a valid SettingsMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeSettingsMessage(value: unknown, path = "$"): SettingsMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "settings"),
+    replyTo: readString(object["replyTo"], `${path}.replyTo`),
+    settings: decodeSettings(object["settings"], `${path}.settings`),
+  };
+}
+
+/**
+ * The user picked a host action (for example Send to chat) on a clip in the
+ * notch.
+ */
+export interface ActionEventMessage {
+  /** Message type. */
+  type: "event.action";
+  /** The id of the host action the user picked. */
+  actionId: string;
+  /** The clip the action applies to. */
+  clip: Clip;
+}
+
+/**
+ * Checks that `value` is a valid ActionEventMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeActionEventMessage(value: unknown, path = "$"): ActionEventMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "event.action"),
+    actionId: readString(object["actionId"], `${path}.actionId`),
+    clip: decodeClip(object["clip"], `${path}.clip`),
+  };
+}
+
+/**
+ * Something went wrong in the helper, or a host request failed. The message
+ * never holds clipboard content.
+ */
+export interface ErrorEventMessage {
+  /** Message type. */
+  type: "event.error";
+  /** What kind of error this is. */
+  code: ErrorCode;
+  /** A short description for logs. Never holds clipboard content. */
+  message: string;
+  /**
+   * The id of the failed request. Absent when the error is not the answer
+   * to a request.
+   */
+  replyTo?: string;
+}
+
+/**
+ * Checks that `value` is a valid ErrorEventMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeErrorEventMessage(value: unknown, path = "$"): ErrorEventMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "event.error"),
+    code: decodeErrorCode(object["code"], `${path}.code`),
+    message: readString(object["message"], `${path}.message`),
+    ...(object["replyTo"] == null
+      ? {}
+      : { replyTo: readString(object["replyTo"], `${path}.replyTo`) }),
+  };
+}
+
+/** The kind of an error event. */
+export type ErrorCode = "badMessage" | "badSettings" | "internal";
+
+/** Every ErrorCode, in schema order. */
+export const errorCodeValues: readonly ErrorCode[] = ["badMessage", "badSettings", "internal"];
+
+/** Checks that `value` is a valid ErrorCode. */
+export function decodeErrorCode(value: unknown, path = "$"): ErrorCode {
+  return readEnum(value, path, errorCodeValues);
+}
+
+/**
+ * Everything the host can configure. The host stores these and sends them
+ * complete with settings.set.
+ */
+export interface Settings {
+  /** Capture is paused: copies made while paused are not stored. */
+  paused: boolean;
+  /** How long clips are kept. Pinned and favourite clips are kept forever. */
+  retention: Retention;
+  /**
+   * The largest copy that is stored, in MB, from 1 to 250. Absent: no
+   * limit.
+   */
+  maxItemSizeMB?: number;
+  /** Bundle ids of apps whose copies are never stored. */
+  ignoredApps: string[];
+  /**
+   * Pasteboard types (UTIs) that are never stored, on top of the built-in
+   * list.
+   */
+  skippedTypes: string[];
+  /** What a click on a card does. */
+  clickAction: ClickAction;
+  /**
+   * Per-screen choice of notch, pill or off. A screen that is not listed
+   * shows the notch if it has one, else the pill.
+   */
+  screens: ScreenSetting[];
+}
+
+/**
+ * Checks that `value` is a valid Settings and returns a copy with only its
+ * known fields.
+ */
+export function decodeSettings(value: unknown, path = "$"): Settings {
+  const object = readObject(value, path);
+  return {
+    paused: readBoolean(object["paused"], `${path}.paused`),
+    retention: decodeRetention(object["retention"], `${path}.retention`),
+    ...(object["maxItemSizeMB"] == null
+      ? {}
+      : { maxItemSizeMB: readInteger(object["maxItemSizeMB"], `${path}.maxItemSizeMB`) }),
+    ignoredApps: readArray(object["ignoredApps"], `${path}.ignoredApps`, readString),
+    skippedTypes: readArray(object["skippedTypes"], `${path}.skippedTypes`, readString),
+    clickAction: decodeClickAction(object["clickAction"], `${path}.clickAction`),
+    screens: readArray(object["screens"], `${path}.screens`, decodeScreenSetting),
+  };
+}
+
+/** How Tote shows on one screen. */
+export interface ScreenSetting {
+  /**
+   * The screen's display UUID (CGDisplayCreateUUIDFromDisplayID), which
+   * stays the same across restarts and reconnects.
+   */
+  screenId: string;
+  /** How Tote shows on this screen. */
+  mode: NotchMode;
+}
+
+/**
+ * Checks that `value` is a valid ScreenSetting and returns a copy with only
+ * its known fields.
+ */
+export function decodeScreenSetting(value: unknown, path = "$"): ScreenSetting {
+  const object = readObject(value, path);
+  return {
+    screenId: readString(object["screenId"], `${path}.screenId`),
+    mode: decodeNotchMode(object["mode"], `${path}.mode`),
+  };
+}
+
+/**
+ * How Tote shows on a screen: grown out of the notch, as a floating pill at
+ * the top middle, or not at all.
+ */
+export type NotchMode = "notch" | "pill" | "off";
+
+/** Every NotchMode, in schema order. */
+export const notchModeValues: readonly NotchMode[] = ["notch", "pill", "off"];
+
+/** Checks that `value` is a valid NotchMode. */
+export function decodeNotchMode(value: unknown, path = "$"): NotchMode {
+  return readEnum(value, path, notchModeValues);
+}
+
+/** How long clips are kept: 7, 15, 30 or 90 days, or forever. */
+export type Retention = "days7" | "days15" | "days30" | "days90" | "forever";
+
+/** Every Retention, in schema order. */
+export const retentionValues: readonly Retention[] = ["days7", "days15", "days30", "days90", "forever"];
+
+/** Checks that `value` is a valid Retention. */
+export function decodeRetention(value: unknown, path = "$"): Retention {
+  return readEnum(value, path, retentionValues);
+}
+
+/**
+ * What a click on a card does: paste it into the app in front, or copy it
+ * to the clipboard.
+ */
+export type ClickAction = "paste" | "copy";
+
+/** Every ClickAction, in schema order. */
+export const clickActionValues: readonly ClickAction[] = ["paste", "copy"];
+
+/** Checks that `value` is a valid ClickAction. */
+export function decodeClickAction(value: unknown, path = "$"): ClickAction {
+  return readEnum(value, path, clickActionValues);
+}
+
+/** What the host shows about the helper: permissions and counts. */
+export interface Status {
+  /** Number of clips in the history. */
+  clipCount: number;
+  /** The macOS permissions Tote can use. */
+  permissions: Permissions;
+}
+
+/**
+ * Checks that `value` is a valid Status and returns a copy with only its
+ * known fields.
+ */
+export function decodeStatus(value: unknown, path = "$"): Status {
+  const object = readObject(value, path);
+  return {
+    clipCount: readInteger(object["clipCount"], `${path}.clipCount`),
+    permissions: decodePermissions(object["permissions"], `${path}.permissions`),
+  };
+}
+
+/** The state of each macOS permission Tote can use. */
+export interface Permissions {
+  /** Needed to paste into another app. Without it, Enter copies instead. */
+  accessibility: PermissionState;
+  /** Needed for text capture. */
+  screenRecording: PermissionState;
+}
+
+/**
+ * Checks that `value` is a valid Permissions and returns a copy with only
+ * its known fields.
+ */
+export function decodePermissions(value: unknown, path = "$"): Permissions {
+  const object = readObject(value, path);
+  return {
+    accessibility: decodePermissionState(object["accessibility"], `${path}.accessibility`),
+    screenRecording: decodePermissionState(object["screenRecording"], `${path}.screenRecording`),
+  };
+}
+
+/** Whether a macOS permission is granted. */
+export type PermissionState = "granted" | "notGranted";
+
+/** Every PermissionState, in schema order. */
+export const permissionStateValues: readonly PermissionState[] = ["granted", "notGranted"];
+
+/** Checks that `value` is a valid PermissionState. */
+export function decodePermissionState(value: unknown, path = "$"): PermissionState {
+  return readEnum(value, path, permissionStateValues);
+}
+
+/**
+ * A clip as the host sees it. Images and files go by path; text may be cut
+ * short.
+ */
+export interface Clip {
+  /** The clip's id in the helper's store. */
+  id: string;
+  /** What the clip holds. */
+  kind: ClipKind;
+  /**
+   * The clip's plain text, if it has any, at most 16384 UTF-16 code units
+   * (AGENTS.md rule 4). The helper cuts longer text before it sends the
+   * clip.
+   */
+  text?: string;
+  /** Absolute paths of the clip's image or files. Empty for text-only clips. */
+  paths: string[];
+  /** Bundle id of the app the clip was copied from, if known. */
+  sourceApp?: string;
+}
+
+/**
+ * Checks that `value` is a valid Clip and returns a copy with only its
+ * known fields.
+ */
+export function decodeClip(value: unknown, path = "$"): Clip {
+  const object = readObject(value, path);
+  return {
+    id: readString(object["id"], `${path}.id`),
+    kind: decodeClipKind(object["kind"], `${path}.kind`),
+    ...(object["text"] == null
+      ? {}
+      : { text: readString(object["text"], `${path}.text`, 16384) }),
+    paths: readArray(object["paths"], `${path}.paths`, readString),
+    ...(object["sourceApp"] == null
+      ? {}
+      : { sourceApp: readString(object["sourceApp"], `${path}.sourceApp`) }),
+  };
+}
+
+/** What a clip holds. */
+export type ClipKind =
+  | "text"
+  | "link"
+  | "image"
+  | "file"
+  | "color"
+  | "code"
+  | "json";
+
+/** Every ClipKind, in schema order. */
+export const clipKindValues: readonly ClipKind[] = ["text", "link", "image", "file", "color", "code", "json"];
+
+/** Checks that `value` is a valid ClipKind. */
+export function decodeClipKind(value: unknown, path = "$"): ClipKind {
+  return readEnum(value, path, clipKindValues);
+}
+
+/**
+ * Thrown by the decode functions when a value does not match the schema.
+ * The message names the path of the bad field and the kind of value found,
+ * never the value itself: values can be clipboard content, and errors end
+ * up in logs (AGENTS.md, rule 7).
+ */
+export class ProtocolDecodeError extends Error {
+  override name = "ProtocolDecodeError";
+  /** Where the bad field is, for example "$.status.clipCount". */
+  readonly path: string;
+
+  /** `found` describes the kind of value found, never the value itself. */
+  constructor(path: string, expected: string, found: string) {
+    super(`${path}: expected ${expected}, found ${found}`);
+    this.path = path;
+  }
+}
+
+function kindOf(value: unknown): string {
+  if (value === undefined) return "nothing";
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "number" && !Number.isSafeInteger(value)) return "a non-integer number";
+  return `a ${typeof value}`;
+}
+
+function fail(path: string, expected: string, found: unknown): never {
+  throw new ProtocolDecodeError(path, expected, kindOf(found));
+}
+
+function readObject(value: unknown, path: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return fail(path, "an object", value);
+  }
+  return value as Record<string, unknown>;
+}
+
+/** maxLength counts UTF-16 code units (`length`), the same unit Swift's `utf16.count` checks. */
+function readString(value: unknown, path: string, maxLength?: number): string {
+  if (typeof value !== "string") return fail(path, "a string", value);
+  if (maxLength !== undefined && value.length > maxLength) {
+    throw new ProtocolDecodeError(path, `at most ${maxLength} UTF-16 code units`, "a longer string");
+  }
+  return value;
+}
+
+/** Integers beyond 2^53 cannot cross JSON into JavaScript exactly, so they are refused. */
+function readInteger(value: unknown, path: string): number {
+  return typeof value === "number" && Number.isSafeInteger(value) ? value : fail(path, "an integer", value);
+}
+
+function readBoolean(value: unknown, path: string): boolean {
+  return typeof value === "boolean" ? value : fail(path, "a boolean", value);
+}
+
+function readArray<T>(value: unknown, path: string, item: (value: unknown, path: string) => T): T[] {
+  if (!Array.isArray(value)) return fail(path, "an array", value);
+  return value.map((element: unknown, index) => item(element, `${path}[${index}]`));
+}
+
+function readLiteral<T extends string>(value: unknown, path: string, literal: T): T {
+  return value === literal ? literal : fail(path, JSON.stringify(literal), value);
+}
+
+function readEnum<T extends string>(value: unknown, path: string, values: readonly T[]): T {
+  const found = values.find((candidate) => candidate === value);
+  return found ?? fail(path, `one of ${values.join(", ")}`, value);
+}

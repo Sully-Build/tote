@@ -2,6 +2,8 @@
   // Type check only (src and tests). Tests run as .ts files under Node's
   // type stripping, so only erasable syntax is allowed and relative imports
   // carry the .ts extension. tsconfig.build.json emits dist/ for publishing.
+  // ../protocol/codegen (the protocol generator, run with the same type
+  // stripping) is checked here too, so the repo has one TypeScript setup.
   "compilerOptions": {
     "target": "es2023",
     "lib": ["es2023"],
@@ -20,5 +22,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "../protocol/codegen"]
 }
