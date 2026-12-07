@@ -468,6 +468,7 @@ test("a request made while the helper restarts is sent once it is back", async (
     skippedTypes: [],
     clickAction: "paste",
     screens: [],
+    screenshotHistory: true,
   });
 });
 
