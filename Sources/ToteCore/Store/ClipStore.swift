@@ -14,7 +14,7 @@ public final class ClipStore: Sendable {
 
   let database: any DatabaseWriter
   let blobs: any BlobStore
-  private let now: @Sendable () -> Date
+  let now: @Sendable () -> Date
 
   /// Opens (and creates or migrates) the store in `dataDir`: the database
   /// is `dataDir/tote.sqlite`, blobs are under `dataDir/blobs/`.
