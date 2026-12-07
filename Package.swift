@@ -44,7 +44,18 @@ let package = Package(
     // only builds it, so it cannot rot.
     .executableTarget(
       name: "ToteMemoryBenchmark",
-      dependencies: ["ToteCore", "ToteUI"],
+      dependencies: ["ToteCore", "ToteUI", "ToteBenchmarkSupport"],
+      swiftSettings: strictSettings
+    ),
+    // The benchmark folder's safety rules (which folder the tool may write
+    // into or delete), in a library so a test can check them.
+    .target(
+      name: "ToteBenchmarkSupport",
+      swiftSettings: strictSettings
+    ),
+    .testTarget(
+      name: "ToteBenchmarkSupportTests",
+      dependencies: ["ToteBenchmarkSupport"],
       swiftSettings: strictSettings
     ),
     .testTarget(

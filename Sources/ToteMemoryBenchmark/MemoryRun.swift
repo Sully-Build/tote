@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ToteBenchmarkSupport
 import ToteCore
 import ToteUI
 
@@ -320,13 +321,11 @@ import ToteUI
 
 enum BenchError: Error, CustomStringConvertible {
   case copyNotStored(Int)
-  case notABenchFolder
   case usage
 
   var description: String {
     switch self {
     case .copyNotStored(let count): "copy \(count) was not stored within 30 s"
-    case .notABenchFolder: "not a benchmark folder (no marker file); nothing removed"
     case .usage:
       "usage: ToteMemoryBenchmark seed|clean <folder> | measure <folder> [--inspect <dir>]"
         + " [--no-view]"

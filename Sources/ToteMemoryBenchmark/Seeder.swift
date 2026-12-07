@@ -1,28 +1,10 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import ToteBenchmarkSupport
 import ToteCore
 import UniformTypeIdentifiers
 import os
-
-/// The benchmark's folder: `data/` is the helper's data folder (the
-/// store), `files/` holds real files that file clips point to, so Quick
-/// Look can make their pictures (item R8).
-struct BenchFolder {
-  let root: URL
-  var data: URL { root.appendingPathComponent("data", isDirectory: true) }
-  var files: URL { root.appendingPathComponent("files", isDirectory: true) }
-  /// Written by `seed`. `clean` removes only a folder that holds it, so a
-  /// wrong path in the script can never delete anything else.
-  var marker: URL { root.appendingPathComponent(".tote-memory-benchmark") }
-
-  func remove() throws {
-    guard FileManager.default.fileExists(atPath: marker.path) else {
-      throw BenchError.notABenchFolder
-    }
-    try FileManager.default.removeItem(at: root)
-  }
-}
 
 /// Fills a new store with a heavy, realistic history of 10,000 clips, in a
 /// process of its own, so the measured process opens it as a helper opens
@@ -46,9 +28,7 @@ enum Seeder {
   }
 
   static func run(_ folder: BenchFolder) throws {
-    let fileManager = FileManager.default
-    try fileManager.createDirectory(at: folder.files, withIntermediateDirectories: true)
-    try Data().write(to: folder.marker)
+    try folder.prepareForSeed()
     let clock = Clock()
     let start = Date().addingTimeInterval(-days * 86_400)
     clock.now.withLock { $0 = start }

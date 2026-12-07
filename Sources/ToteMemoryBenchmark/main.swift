@@ -11,6 +11,7 @@
 // clipboard, sends no keys, registers no hotkeys and shows no window.
 import AppKit
 import Foundation
+import ToteBenchmarkSupport
 
 var arguments = Array(CommandLine.arguments.dropFirst())
 
@@ -51,6 +52,12 @@ case "measure":
     default:
       fail(BenchError.usage)
     }
+  }
+  // Only a folder `seed` made: measure writes 1,000 copies into it.
+  do {
+    try folder.requireMarker()
+  } catch {
+    fail(error)
   }
   // As the helper: an accessory app (no Dock icon) on the main run loop.
   let app = NSApplication.shared
