@@ -485,10 +485,15 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     next: SearchCursor?, keepSelection: Bool
   ) {
     var items = deletedIDs.isEmpty ? items : items.filter { !deletedIDs.contains($0.clip.id) }
-    var known: [Clip.ID: (item: ShelfItem, card: ShelfCard)] = [:]
+    // Where each loaded clip is, not a copy of it: with 10,000 cards
+    // loaded a dictionary of items and cards was about 5 MB more on every
+    // refresh (R14d).
+    let oldItems = self.items
+    let oldEntries = self.entries
+    var known: [Clip.ID: Int] = [:]
     if keepSelection {
-      known.reserveCapacity(self.items.count)
-      for (item, entry) in zip(self.items, entries) { known[item.clip.id] = (item, entry.card) }
+      known.reserveCapacity(oldItems.count)
+      for (index, item) in oldItems.enumerated() { known[item.clip.id] = index }
     }
     let categoryIDs = Set(categories.map(\.id))
     var kept: Set<Clip.ID> = []
@@ -499,7 +504,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       for id in tail where !deletedIDs.contains(id) && shown.insert(id).inserted {
         if let item = fresh[id] {
           items.append(item)
-        } else if var item = known[id]?.item {
+        } else if let index = known[id] {
+          var item = oldItems[index]
           item.categoryIDs.removeAll { !categoryIDs.contains($0) }
           items.append(item)
           kept.insert(id)
@@ -513,18 +519,19 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     let entries = Self.entries(
       for: items, slots: slots, now: now(), calendar: calendar,
       reusing: { item, now, slot in
-        if kept.contains(item.clip.id), let old = known[item.clip.id] {
-          return old.card.restamped(
+        let index = known[item.clip.id]
+        if kept.contains(item.clip.id), let index {
+          return oldEntries[index].card.restamped(
             copiedAt: item.clip.copiedAt, now: now, slot: slot, categories: categoryIDs)
         }
-        guard let old = known[item.clip.id], old.item == item.keptOnShelf,
-          old.card.shortcut == slot?.label,
-          old.card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
+        guard let index, oldItems[index] == item.keptOnShelf,
+          oldEntries[index].card.shortcut == slot?.label,
+          oldEntries[index].card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
         else {
           built += 1
           return nil
         }
-        return old.card
+        return oldEntries[index].card
       })
     cardsBuilt += built
     self.entries = entries
