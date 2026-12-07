@@ -22,10 +22,19 @@ import Testing
     let patch: CGRect
     let theme: ShelfTheme
     let radius: CGFloat
+    /// A grey stand-in for the control the menu opens from (R4b), so the
+    /// image shows where the menu sits against it.
+    var control: CGRect? = nil
 
     var body: some View {
       ZStack(alignment: .topLeading) {
         Color(white: 0.2)
+        if let control {
+          Capsule()
+            .fill(Color(white: 0.4))
+            .frame(width: control.width, height: control.height)
+            .offset(x: control.minX - patch.minX, y: patch.maxY - control.maxY)
+        }
         ForEach(Array(frames.enumerated()), id: \.offset) { index, frame in
           ToteMenuLevelView(
             level: levels[index], theme: theme, cornerRadius: radius, width: frame.width
@@ -40,16 +49,18 @@ import Testing
 
   private func image(
     _ state: ToteMenuState<some Sendable & Equatable>, anchor: CGRect, patch: CGRect,
-    host: HostTheme = .tote
+    host: HostTheme = .tote, alignment: ToteMenuAlignment = .leading, drawsControl: Bool = false
   ) -> NSImage {
     let theme = ShelfTheme(host: host)
     let radius = ToteMenuMetrics.cornerRadius(host: host.cornerRadius)
     let levels = state.levels
     let widths = levels.map { ToteMenuWindows.measure($0, theme: theme, cornerRadius: radius) }
     let frames = ToteMenuLayout.frames(
-      of: levels, widths: widths, anchor: anchor, screen: Self.screen)
+      of: levels, widths: widths, anchor: anchor, screen: Self.screen, alignment: alignment)
     return SnapshotRenderer.image(
-      of: Scene(levels: levels, frames: frames, patch: patch, theme: theme, radius: radius),
+      of: Scene(
+        levels: levels, frames: frames, patch: patch, theme: theme, radius: radius,
+        control: drawsControl ? anchor : nil),
       size: patch.size)
   }
 
@@ -163,5 +174,71 @@ import Testing
     let anchor = CGRect(x: 1500, y: 900, width: 0, height: 0)
     let patch = CGRect(x: 1052, y: 560, width: 460, height: 360)
     assert(image(state, anchor: anchor, patch: patch), named: "flipped-right-edge")
+  }
+
+  // MARK: - The other menus (R4b)
+
+  /// A control 60 x 28 pt (a chip or a preview button): the menu opens
+  /// 4 pt under it, left edges lined up.
+  static let control = CGRect(x: 420, y: 880, width: 60, height: 28)
+
+  /// The types chip's menu under the chip (drawn grey): All types, a
+  /// separator, every kind; Links ticked (it filters the cards, user
+  /// decision FINAL), Images lit.
+  @Test func theTypesChipMenu() {
+    let state = ToteMenuState(menu: ControlMenu.types(checking: .link), highlights: [4])
+    #expect(state.levels[0].rows[4].title == "Images")
+    #expect(state.levels[0].rows.filter(\.isChecked).map(\.title) == ["Links"])
+    assert(
+      image(
+        state, anchor: Self.control, patch: CGRect(x: 400, y: 640, width: 240, height: 270),
+        drawsControl: true),
+      named: "types-chip")
+  }
+
+  /// A category chip's right-click menu at the pointer: Edit…, Delete…;
+  /// Edit… lit.
+  @Test func aCategoryChipMenu() {
+    let state = ToteMenuState(menu: ControlMenu.category(1), highlights: [0])
+    assert(
+      image(state, anchor: Self.anchor, patch: CGRect(x: 400, y: 800, width: 240, height: 120)),
+      named: "category-chip")
+  }
+
+  /// The preview's "Send to the app" menu under its 28 pt "…" button
+  /// (drawn grey), right edges lined up so it stays over the preview (UI
+  /// review 1), in a host's theme (coral, Avenir Next): the actions past
+  /// the two buttons; the second lit.
+  @Test func thePreviewSendToTheAppMenu() {
+    let actions = [
+      HostButtonSnapshotTests.chat, HostButtonSnapshotTests.quickNote,
+      ShelfHostAction(id: "send-to-notes", label: "Send to notes", kinds: nil),
+      ShelfHostAction(id: "send-to-task", label: "Make a task", kinds: nil),
+    ]
+    let menu = ControlMenu.previewActions(PreviewHostActions.more(actions), on: 1)
+    let state = ToteMenuState(menu: menu, highlights: [1])
+    #expect(state.levels[0].rows.map(\.title) == ["Send to notes", "Make a task"])
+    let button = CGRect(x: 600, y: 880, width: 28, height: 28)
+    assert(
+      image(
+        state, anchor: button, patch: CGRect(x: 400, y: 780, width: 240, height: 140),
+        host: HostLookSnapshotTests.coral, alignment: .trailing, drawsControl: true),
+      named: "preview-send-to-app")
+  }
+
+  /// The preview's "Move to category" menu under the folder button: the
+  /// clip's own category ticked; nothing lit.
+  @Test func thePreviewCategoryMenu() {
+    let preview = ShelfPreview(
+      card: ShelfCard(
+        ShelfItem(clip: ShelfFixtures.clip(1, .text, "a note", age: 60)), now: ShelfFixtures.now,
+        slot: nil),
+      detail: ClipPreviewDetail(text: "a note", textLength: 6, categoryIDs: [2]), failed: false,
+      categories: ShelfViewSnapshotTests.categories)
+    let state = ToteMenuState(menu: ControlMenu.previewCategories(preview), highlights: [nil])
+    #expect(state.levels[0].rows.map(\.isChecked) == [false, true, false])
+    assert(
+      image(state, anchor: Self.control, patch: CGRect(x: 400, y: 740, width: 240, height: 160)),
+      named: "preview-categories")
   }
 }

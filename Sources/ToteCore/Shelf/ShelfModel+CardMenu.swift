@@ -77,6 +77,7 @@ extension ShelfModel {
     pressedAt press: CGPoint? = nil
   ) {
     closeCardMenu()
+    closeControlMenu()
     guard editor == nil, notice == nil, let definition = menu(for: id) else { return }
     let menu = CardMenu(
       clipID: id, anchor: anchor,
@@ -88,12 +89,13 @@ extension ShelfModel {
   /// A right click (or Control-click) in the shelf at `point`: opens the
   /// menu of the card under the pointer (the hovered one), on the press
   /// (R7: hold, drag, release). Returns whether it did; a right click
-  /// anywhere else goes on to what is there (a chip's own menu).
+  /// off every card opens the hovered category chip's menu (R4b);
+  /// anywhere else it goes on to what is there.
   @discardableResult
   public func rightClick(at point: CGPoint) -> Bool {
     guard let hovered else {
       closeCardMenu()
-      return false
+      return rightClickChip(at: point)
     }
     openCardMenu(for: hovered, at: .point(point), pressedAt: point)
     return cardMenu != nil
@@ -104,7 +106,12 @@ extension ShelfModel {
   /// dragged onto a row. A quick click still just opens it. Only while
   /// the dots show (R3, `showsMoreButton`); returns whether it opened.
   @discardableResult
+  ///
+  /// A second press on the dots whose menu that same press closed is taken
+  /// and opens nothing, so the dots close their menu as a macOS pull-down
+  /// button does (R4b review 1).
   public func pressMoreButton(on id: Clip.ID, at point: CGPoint) -> Bool {
+    if takesClosingPress(on: .moreButton(id)) { return true }
     guard showsMoreButton(on: id) else { return false }
     openCardMenu(for: id, at: .moreButton, pressedAt: point)
     return cardMenu != nil
@@ -125,6 +132,7 @@ extension ShelfModel {
   /// every other key goes on.
   @discardableResult
   public func handleBeforeText(_ press: ShelfKeyPress) -> Bool {
+    if controlMenu != nil { return handleControlMenuKey(press) }
     if let cardMenu {
       guard let key = ToteMenuKey(press) else { return true }
       var state = cardMenu.state
@@ -140,19 +148,25 @@ extension ShelfModel {
   // MARK: - Pointer (screen coordinates)
 
   public func menuPointerMoved(to point: CGPoint) {
+    if stepControlMenu({ $0.pointerMoved(to: point) }) { return }
     step { $0.pointerMoved(to: point) }
   }
 
   public func menuPointerDown(at point: CGPoint) {
+    let button = openMenuButton
+    defer { notePress(closing: button) }
+    if stepControlMenu({ $0.pointerDown(at: point) }) { return }
     step { $0.pointerDown(at: point) }
   }
 
   public func menuPointerUp(at point: CGPoint) {
+    if stepControlMenu({ $0.pointerUp(at: point) }) { return }
     step { $0.pointerUp(at: point) }
   }
 
   /// VoiceOver pressed a row.
   public func activateMenuRow(level: Int, row: Int) {
+    if stepControlMenu({ $0.activate(level: level, row: row) }) { return }
     step { $0.activate(level: level, row: row) }
   }
 

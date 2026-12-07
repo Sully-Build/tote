@@ -28,6 +28,12 @@ final class NotchPanel: NSPanel {
   /// the release, so the button can be held and dragged onto a row (item
   /// R7). Returns whether it opened; if not, the press goes on.
   var onMoreButtonPress: ((Clip.ID, CGPoint) -> Bool)?
+  /// A plain press on a control with a menu (`ControlMenuAnchorView`: the
+  /// types chip, a preview button), with its owner and the screen point:
+  /// its menu opens on the press, as the three dots' (item R4b, R7's
+  /// rule). Returns whether it took the press; if not, the press goes on
+  /// (a category chip's press filters).
+  var onControlPress: ((ControlMenu.Owner, CGPoint) -> Bool)?
   /// The button of a press that opened Tote's menu, while it is down. Its
   /// drag and release go to the menu (the controller's monitors) and not
   /// to the views: the card under it must not take them as a tap (which
@@ -112,6 +118,14 @@ final class NotchPanel: NSPanel {
     if event.type == .leftMouseDown,
       let dots = MenuAnchorView.at(event.locationInWindow, in: contentView),
       onMoreButtonPress?(dots.clipID, convertPoint(toScreen: event.locationInWindow)) == true
+    {
+      menuPress = .left
+      return
+    }
+    if event.type == .leftMouseDown,
+      let control = ControlMenuAnchorView.at(event.locationInWindow, in: contentView),
+      let owner = control.owner,
+      onControlPress?(owner, convertPoint(toScreen: event.locationInWindow)) == true
     {
       menuPress = .left
       return

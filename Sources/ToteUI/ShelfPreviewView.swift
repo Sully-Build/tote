@@ -6,30 +6,34 @@ import ToteCore
 /// black panel under the shelf with the "move to category" menu and the
 /// type chip on top, the large preview in the middle and the details for
 /// the kind below. Draws a `ShelfPreview`; every value and every choice
-/// comes from ToteCore. A category pick goes to `onToggleCategory`.
+/// comes from ToteCore. Its two menus ("Move to category" and "Send to the
+/// app") are Tote's own (item R4b): the buttons only open them
+/// (`PreviewMenuOpeners`), and `ControlMenu` holds what they list.
 public struct ShelfPreviewView: View {
   let preview: ShelfPreview
   let theme: ShelfTheme
   /// The host actions this clip offers (S16), right of the type chip.
   var actions: [ShelfHostAction] = []
-  var onToggleCategory: (ClipCategory.ID) -> Void = { _ in }
   var onPick: (ShelfHostAction.ID) -> Void = { _ in }
-
-  /// The host actions shown as labelled buttons; any more go in a menu
-  /// behind the send button, so a long list never pushes the row wider
-  /// than the panel.
-  static let actionButtonLimit = 2
+  /// `nil`: the menu buttons open nothing (a preview drawn alone).
+  var menus: PreviewMenuOpeners?
 
   public init(
     preview: ShelfPreview, theme: ShelfTheme, actions: [ShelfHostAction] = [],
-    onToggleCategory: @escaping (ClipCategory.ID) -> Void = { _ in },
     onPick: @escaping (ShelfHostAction.ID) -> Void = { _ in }
+  ) {
+    self.init(preview: preview, theme: theme, actions: actions, onPick: onPick, menus: nil)
+  }
+
+  init(
+    preview: ShelfPreview, theme: ShelfTheme, actions: [ShelfHostAction],
+    onPick: @escaping (ShelfHostAction.ID) -> Void, menus: PreviewMenuOpeners?
   ) {
     self.preview = preview
     self.theme = theme
     self.actions = actions
-    self.onToggleCategory = onToggleCategory
     self.onPick = onPick
+    self.menus = menus
   }
 
   enum Layout {
@@ -78,9 +82,11 @@ public struct ShelfPreviewView: View {
     }
   }
 
-  /// S16: the host's actions for this clip (DESIGN.md section 5).
+  /// S16: the host's actions for this clip (DESIGN.md section 5): the
+  /// first as labelled buttons, any more in the "Send to the app" menu
+  /// (`PreviewHostActions`).
   @ViewBuilder private var hostActions: some View {
-    ForEach(actions.prefix(Self.actionButtonLimit)) { action in
+    ForEach(PreviewHostActions.buttons(actions)) { action in
       Button {
         onPick(action.id)
       } label: {
@@ -95,54 +101,52 @@ public struct ShelfPreviewView: View {
       }
       .buttonStyle(.plain)
     }
-    let more = Array(actions.dropFirst(Self.actionButtonLimit))
-    if !more.isEmpty {
+    if !PreviewHostActions.more(actions).isEmpty {
       Button {
-        ActionsMenu.show(more, onPick: onPick)
+        menus?.actions.open()
       } label: {
         Image(systemName: "ellipsis")
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(.white.opacity(0.9))
           .frame(width: 28, height: 28)
-          .background(Color.white.opacity(0.12), in: Circle())
+          .background(Self.buttonFill(isLit: menus?.actions.isOpen == true), in: Circle())
           .contentShape(Circle())
       }
       .buttonStyle(.plain)
+      .background(ControlMenuAnchorProbe(owner: .previewActions(preview.id)))
       .help("More actions")
       .accessibilityLabel("More actions")
+      .accessibilityAction(.showMenu) { menus?.actions.open(fromKeyboard: true) }
     }
   }
 
+  /// "Move to category": Tote's own menu under the button (R4b,
+  /// `ControlMenu.previewCategories`). Off until the clip's categories are
+  /// known, and with no categories.
   private var categoryMenu: some View {
-    Menu {
-      if preview.categories.isEmpty {
-        Text("No categories yet")
-      }
-      ForEach(preview.categories) { category in
-        Button {
-          onToggleCategory(category.id)
-        } label: {
-          if category.isMember {
-            Label(category.name, systemImage: "checkmark")
-          } else {
-            Text(category.name)
-          }
-        }
-      }
+    Button {
+      menus?.categories.open()
     } label: {
       Image(systemName: "folder")
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.white.opacity(preview.canMoveToCategory ? 0.85 : 0.35))
         .frame(width: 28, height: 28)
-        .background(Color.white.opacity(0.12), in: Circle())
+        .background(Self.buttonFill(isLit: menus?.categories.isOpen == true), in: Circle())
+        .contentShape(Circle())
     }
-    .menuStyle(.button)
     .buttonStyle(.plain)
-    .menuIndicator(.hidden)
+    .background(ControlMenuAnchorProbe(owner: .previewCategories(preview.id)))
     .fixedSize()
     .disabled(!preview.canMoveToCategory)
     .help("Move to category")
     .accessibilityLabel("Move to category")
+    .accessibilityAction(.showMenu) { menus?.categories.open(fromKeyboard: true) }
+  }
+
+  /// A menu button's fill: lighter while its menu is open (R4b review 1),
+  /// as a macOS pull-down button stays lit.
+  static func buttonFill(isLit: Bool) -> Color {
+    .white.opacity(isLit ? 0.3 : 0.12)
   }
 
   // MARK: details

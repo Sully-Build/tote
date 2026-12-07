@@ -32,12 +32,19 @@ import ToteCore
   private var resignKeyObserver: NSObjectProtocol?
   /// Pastes waiting for Tote to give key focus back (B1, `KeyFocusHolder`).
   private let keyFocusWaiters = KeyFocusWaiters()
-  /// The card menu's panels (item R4a).
+  /// The panels of the open menu: a card's (item R4a), a chip's or the
+  /// preview's (R4b). One menu is open at a time.
   let menuWindows: ToteMenuWindows
-  /// Where the open card menu's three dots were when it opened. Kept for
-  /// the menu's life: the dots may hide under it (hover moves), and the
-  /// menu must not jump.
-  private var menuAnchor: (clip: Clip.ID, anchor: CardMenuAnchor, rect: CGRect)?
+  /// Where the open menu's control (the three dots, a chip, a preview
+  /// button) was when it opened. Kept for the menu's life: the dots may
+  /// hide under it (hover moves), and the menu must not jump.
+  private var menuAnchor: (menu: MenuKey, rect: CGRect)?
+
+  /// Which menu an anchor belongs to.
+  private enum MenuKey: Equatable {
+    case card(Clip.ID, CardMenuAnchor)
+    case control(ControlMenu.Owner, ControlMenu.Anchor)
+  }
   private var running = false
 
   public convenience init(
@@ -174,10 +181,7 @@ import ToteCore
       } else {
         panel.contentView = host
       }
-      panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
-      panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
-      panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
-      Self.connectCardMenu(of: panel, to: shelf)
+      Self.connect(panel, notch: model, shelf: shelf, isPreview: false)
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
       if let shelf, let resources, let frame = placement.geometry.previewFrame {
@@ -186,6 +190,24 @@ import ToteCore
       }
     }
     apply()
+  }
+
+  /// Every input hook of a shelf or preview panel, in one place so a test
+  /// can check them on a panel never shown (R7 review finding 1, R4a's X2):
+  /// Esc and keys go to the shelf (also after a click in the preview made
+  /// it key), a press on the types chip or a preview button opens its menu
+  /// on the press (R4b), and the shelf panel's right click and three dots
+  /// open the card menu (R4a, R7).
+  static func connect(
+    _ panel: NotchPanel, notch: NotchModel, shelf: ShelfModel?, isPreview: Bool
+  ) {
+    panel.onEscape = { [weak notch, weak shelf] in notch?.escape(after: shelf) }
+    panel.onKey = { [weak shelf] press in shelf?.handle(press) ?? false }
+    panel.onKeyFirst = { [weak shelf] press in shelf?.handleBeforeText(press) ?? false }
+    panel.onControlPress = { [weak shelf] owner, point in
+      shelf?.pressControl(owner, at: point) ?? false
+    }
+    if !isPreview { connectCardMenu(of: panel, to: shelf) }
   }
 
   /// The panel's right click and three-dot press open the card under the
@@ -208,9 +230,7 @@ import ToteCore
     panel.contentView = host
     // Keys typed while the preview is key (after a click in it) still
     // drive the shelf, and Esc goes the same way as from the shelf panel.
-    panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
-    panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
-    panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
+    Self.connect(panel, notch: model, shelf: shelf, isPreview: true)
     panel.orderFrontRegardless()
     return panel
   }
@@ -331,7 +351,7 @@ import ToteCore
     // Before the loop orders any panel out (review round 1): the menu's
     // panels are hidden and may no longer take key, so AppKit cannot hand
     // key focus to them when the shelf panel resigns it.
-    showCardMenu()
+    showMenu()
     for (screen, panel) in panels {
       panel.ignoresMouseEvents = !model.acceptsMouse(on: screen)
       let preview = previewPanels[screen]
@@ -366,26 +386,27 @@ import ToteCore
     checkKeyFocusReleased()
   }
 
-  // MARK: - Card menu (R4a)
+  // MARK: - Menus (R4a, R4b)
 
-  /// Shows the shelf's open card menu on the open screen, or hides it.
-  private func showCardMenu() {
-    Self.presentCardMenu(of: shelf, notch: model, in: menuWindows) { [self] menu, placement in
+  /// Shows the shelf's open menu on the open screen, or hides it.
+  private func showMenu() {
+    Self.presentMenu(of: shelf, notch: model, in: menuWindows) { [self] menu, placement in
       anchorRect(for: menu, on: placement)
     }
-    if shelf?.cardMenu == nil { menuAnchor = nil }
+    if shelf?.openMenu == nil { menuAnchor = nil }
   }
 
-  /// The card menu's panels follow the shelf's menu and the notch. They
-  /// may become key exactly when the shelf may (`NotchModel.allowsKey`,
-  /// B1; false for a shelf a drag opened, R2b). Their frames go back to the
-  /// shelf (hover and clicks) and to the notch (the menu counts as inside
-  /// the open shelf). Static so a test can run it on panels never shown.
-  static func presentCardMenu(
+  /// The menu's panels follow the shelf's open menu (card, chip or
+  /// preview) and the notch. They may become key exactly when the shelf
+  /// may (`NotchModel.allowsKey`, B1; false for a shelf a drag opened,
+  /// R2b). Their frames go back to the shelf (hover and clicks) and to the
+  /// notch (the menu counts as inside the open shelf). Static so a test can
+  /// run it on panels never shown.
+  static func presentMenu(
     of shelf: ShelfModel?, notch model: NotchModel, in windows: ToteMenuWindows,
-    anchor: (CardMenu, NotchPlacement) -> CGRect
+    anchor: (OpenMenu, NotchPlacement) -> CGRect
   ) {
-    guard let shelf, let menu = shelf.cardMenu, let screen = model.openScreen,
+    guard let shelf, let menu = shelf.openMenu, let screen = model.openScreen,
       let placement = model.placements.first(where: { $0.screen.id == screen })
     else {
       windows.hide()
@@ -393,31 +414,48 @@ import ToteCore
       return
     }
     let frames = windows.show(
-      menu.state.levels, anchor: anchor(menu, placement), screen: placement.screen.frame,
+      menu.levels, anchor: anchor(menu, placement), screen: placement.screen.frame,
+      alignment: menu.alignment,
       theme: ShelfTheme(host: shelf.theme),
       cornerRadius: ToteMenuMetrics.cornerRadius(host: shelf.theme.cornerRadius),
       allowsKey: model.allowsKey(on: screen),
       onPress: { [weak shelf] level, row in shelf?.activateMenuRow(level: level, row: row) })
-    shelf.setCardMenuFrames(frames)
+    shelf.setOpenMenuFrames(frames)
     model.setMenuFrames(frames)
   }
 
-  private func anchorRect(for menu: CardMenu, on placement: NotchPlacement) -> CGRect {
-    if let menuAnchor, menuAnchor.clip == menu.clipID, menuAnchor.anchor == menu.anchor {
-      return menuAnchor.rect
+  private func anchorRect(for menu: OpenMenu, on placement: NotchPlacement) -> CGRect {
+    let key: MenuKey
+    switch menu {
+    case .card(let menu): key = .card(menu.clipID, menu.anchor)
+    case .control(let menu): key = .control(menu.owner, menu.anchor)
     }
-    let rect: CGRect
-    switch menu.anchor {
-    case .point(let point):
-      rect = CGRect(origin: point, size: .zero)
-    case .moreButton:
-      let probe = MenuAnchorView.find(menu.clipID, in: panels[placement.screen.id]?.contentView)
-      rect =
-        probe?.screenFrame
-        ?? Self.fallbackAnchor(in: placement, size: model.size(on: placement.screen.id))
+    if let menuAnchor, menuAnchor.menu == key { return menuAnchor.rect }
+    let screen = placement.screen.id
+    let probe: CGRect?
+    switch key {
+    case .card(_, .point(let point)), .control(_, .point(let point)):
+      probe = CGRect(origin: point, size: .zero)
+    case .card(let clip, .moreButton):
+      probe = MenuAnchorView.find(clip, in: panels[screen]?.contentView)?.screenFrame
+    case .control(let owner, .control):
+      probe = Self.controlAnchor(
+        owner, shelf: panels[screen]?.contentView, preview: previewPanels[screen]?.contentView)
     }
-    menuAnchor = (menu.clipID, menu.anchor, rect)
+    let rect = probe ?? Self.fallbackAnchor(in: placement, size: model.size(on: screen))
+    menuAnchor = (key, rect)
     return rect
+  }
+
+  /// Where a control with a menu is on the screen: the chips are in the
+  /// shelf panel, the preview's buttons in the preview panel. `nil` when
+  /// it does not show. Static so a test can check it on views never shown.
+  static func controlAnchor(_ owner: ControlMenu.Owner, shelf: NSView?, preview: NSView?)
+    -> CGRect?
+  {
+    [shelf, preview].lazy
+      .compactMap { ControlMenuAnchorView.find(owner, in: $0)?.screenFrame }
+      .first
   }
 
   /// The selected card's dots are not on screen (scrolled away): under
@@ -470,19 +508,25 @@ struct PreviewHostView: View {
     let preview = model.canShowPreview(on: screen) ? shelf.preview.state : nil
     ZStack {
       if let preview {
-        // The host's look and actions (S16), as on the shelf.
-        ShelfPreviewView(
-          preview: preview, theme: ShelfTheme(host: shelf.theme, cardSize: theme.cardSize),
-          actions: shelf.actions(for: preview.id),
-          onToggleCategory: { shelf.preview.toggleCategory($0) },
-          onPick: { shelf.pick($0, on: preview.id) }
-        )
-        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
+        Self.previewView(preview, shelf: shelf, theme: theme)
+          .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(
       reduceMotion ? NotchSpring.reducedMotion : NotchSpring.toward(.open).animation,
       value: preview != nil)
+  }
+
+  /// The host's look and actions (S16), as on the shelf; its menus open
+  /// Tote's own menu for this clip (R4b).
+  static func previewView(_ preview: ShelfPreview, shelf: ShelfModel, theme: ShelfTheme)
+    -> ShelfPreviewView
+  {
+    ShelfPreviewView(
+      preview: preview, theme: ShelfTheme(host: shelf.theme, cardSize: theme.cardSize),
+      actions: shelf.actions(for: preview.id),
+      onPick: { shelf.pick($0, on: preview.id) },
+      menus: PreviewMenuOpeners(model: shelf, clip: preview.id))
   }
 }

@@ -340,7 +340,7 @@ struct MoreButton: View {
     Button {
       menu.open()
     } label: {
-      CardButtonFace(symbol: Self.symbol, isVertical: true)
+      CardButtonFace(symbol: Self.symbol, isVertical: true, isLit: menu.isOpen)
     }
     .buttonStyle(.plain)
     // Where the menu opens: found by this card's id when it opens.
@@ -351,41 +351,15 @@ struct MoreButton: View {
   }
 }
 
-/// The host actions as an AppKit menu under the pointer, opened by the
-/// click that is being handled. The items call back into the shelf model,
-/// which decides what is sent (`ShelfModel.pick`).
-@MainActor enum ActionsMenu {
-  static func show(_ actions: [ShelfHostAction], onPick: @escaping (ShelfHostAction.ID) -> Void) {
-    guard let event = NSApp.currentEvent, let view = event.window?.contentView else { return }
-    let menu = NSMenu()
-    for action in actions {
-      menu.addItem(ClosureMenuItem(title: action.label) { onPick(action.id) })
-    }
-    NSMenu.popUpContextMenu(menu, with: event, for: view)
-  }
-}
-
-/// A menu item that runs a closure.
-private final class ClosureMenuItem: NSMenuItem {
-  private let run: () -> Void
-
-  init(title: String, run: @escaping () -> Void) {
-    self.run = run
-    super.init(title: title, action: #selector(fire), keyEquivalent: "")
-    target = self
-  }
-
-  required init(coder: NSCoder) { fatalError("not used") }
-
-  @objc private func fire() { run() }
-}
-
 /// The round look of every hover button.
 struct CardButtonFace: View {
   let symbol: String
   /// Turns the symbol a quarter turn: `ellipsis` has no vertical form on
   /// macOS 14, so the three dots are the same symbol turned upright.
   var isVertical = false
+  /// The button's menu is open (the three dots, R4b review 1): a lighter
+  /// circle, as a macOS pull-down button stays lit while its menu shows.
+  var isLit = false
 
   var body: some View {
     Image(systemName: symbol)
@@ -393,7 +367,9 @@ struct CardButtonFace: View {
       .rotationEffect(isVertical ? .degrees(90) : .zero)
       .foregroundStyle(.white)
       .frame(width: 28, height: 28)
-      .background(.black.opacity(0.5), in: Circle())
+      // Lit: a solid mid grey, which reads as "pressed" on a light picture
+      // and on a dark card alike; the white symbol stays readable on it.
+      .background(isLit ? Color(white: 0.42).opacity(0.9) : .black.opacity(0.5), in: Circle())
   }
 }
 

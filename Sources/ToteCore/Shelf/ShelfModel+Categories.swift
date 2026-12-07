@@ -211,13 +211,15 @@ extension ShelfModel {
     }
   }
 
-  /// Esc: closes the card menu (R4a), else steps back out of the editor
-  /// (the delete question first). Returns `false` when there is nothing to
-  /// close, and the notch closes instead.
+  /// Esc: closes the open menu (the card menu, R4a, or a chip's or the
+  /// preview's, R4b), else steps back out of the editor (the delete
+  /// question first). Returns `false` when there is nothing to close, and
+  /// the notch closes instead.
   @discardableResult
   public func escape() -> Bool {
-    if cardMenu != nil {
+    if cardMenu != nil || controlMenu != nil {
       closeCardMenu()
+      closeControlMenu()
       return true
     }
     guard let editor else { return false }
