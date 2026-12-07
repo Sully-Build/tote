@@ -8,7 +8,7 @@ import Testing
 /// exports, hotkeys and tools. Every system part is a fake: the
 /// pasteboard, keys, Accessibility, the export folder, the notch and the
 /// host's pipe. `main.swift` only builds the real ones.
-@MainActor @Suite struct HelperAssemblyTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct HelperAssemblyTests {
   typealias P = ToteProtocol
 
   final class FakeNotch: HelperNotch {
@@ -35,7 +35,22 @@ import Testing
 
   final class FakeSink: HelperMessageSink {
     var sent: [P.HelperMessage] = []
-    func send(_ messages: [P.HelperMessage]) { sent += messages }
+    /// Counts sends, so a test waits for one with no clock (ENV-8).
+    let sends = CountSignal()
+    func send(_ messages: [P.HelperMessage]) {
+      sent += messages
+      sends.add()
+    }
+
+    /// Waits until `condition` holds, woken by each send. No clock and no
+    /// yield count: the suite's time limit is the hang limit.
+    @MainActor func untilSent(_ condition: () -> Bool) async {
+      while !Task.isCancelled {
+        let seen = sends.count
+        if condition() { return }
+        await sends.wait(until: seen + 1)
+      }
+    }
 
     var statuses: [P.Status] {
       sent.compactMap { if case .status(let message) = $0 { message.status } else { nil } }
@@ -72,6 +87,9 @@ import Testing
   let logs = Logs()
   let later = Later()
   let toolBox = ToolBox()
+  /// The shelf's clock (ENV-8): the undo window and the tool message move
+  /// only when a test advances it.
+  let shelfClock = FakeScheduler()
 
   final class Logs { var lines: [String] = [] }
   final class ToolBox { var runner: FakeToolRunner? }
@@ -89,7 +107,7 @@ import Testing
     rig = try PipelineRig.inMemory()
     assembly = Self.assemble(
       store: rig.store, pipeline: rig.pipeline, paste: paste, folder: folder,
-      registrar: registrar, logs: logs, later: later, toolBox: toolBox)
+      registrar: registrar, logs: logs, later: later, toolBox: toolBox, shelfClock: shelfClock)
     assembly.notch = notch
     assembly.output = sink
   }
@@ -97,7 +115,8 @@ import Testing
   static func assemble(
     store: ClipStore?, pipeline: CapturePipeline?, paste: PasteRig,
     folder: (any ExportFolder)?, registrar: FakeHotkeyRegistrar, logs: Logs, later: Later,
-    toolBox: ToolBox, storeError: P.ErrorEventMessage? = nil, dataDir: URL? = nil
+    toolBox: ToolBox, storeError: P.ErrorEventMessage? = nil, dataDir: URL? = nil,
+    shelfClock: FakeScheduler = FakeScheduler()
   ) -> HelperAssembly {
     HelperAssembly(
       HelperAssembly.Parts(
@@ -113,7 +132,7 @@ import Testing
           return runner
         },
         log: { logs.lines.append($0) },
-        afterReply: { later.work.append($0) }))
+        afterReply: { later.work.append($0) }, shelfScheduler: shelfClock))
   }
 
   // MARK: helpers
@@ -458,7 +477,8 @@ import Testing
     let shelf = await openShelf()
 
     shelf.use(.colorPicker)
-    for _ in 0..<100 where sink.errors.isEmpty { await Task.yield() }
+    // Woken by the send itself, not by a count of yields (ENV-8 review 1).
+    await sink.untilSent { !sink.errors.isEmpty }
 
     #expect(runner.used == [.colorPicker])
     #expect(sink.errors.map(\.message) == ["tool: could not capture the screen area"])
@@ -479,25 +499,37 @@ import Testing
     let shelf = await openShelf()
 
     shelf.use(.textCapture)
-    for _ in 0..<100 where shelf.toolMessage == nil { await Task.yield() }
+    // Woken by the change itself, not by a count of yields (ENV-8).
+    await untilObserved { shelf.toolMessage != nil }
 
     #expect(shelf.toolMessage == ShelfToolMessage(outcome))
     #expect(shelf.toolMessage != nil)
     #expect(sink.errors.map(\.message) == [outcome.errorEvent?.message].compactMap { $0 })
     #expect(logs.lines.isEmpty)
+
+    // It hides by itself after the production 4 s, on the shelf's clock.
+    shelfClock.advance(by: ShelfModel.toolMessageDuration - .milliseconds(1))
+    #expect(shelf.toolMessage != nil)
+    shelfClock.advance(by: .milliseconds(1))
+    #expect(shelf.toolMessage == nil)
   }
 
   @Test func aStoredToolClipClearsAnOldMessage() async throws {
     let runner = try #require(toolBox.runner)
     let shelf = await openShelf()
     shelf.showMessage(for: .noText)
+    #expect(shelfClock.pendingCount == 1)
     runner.outcome = .stored(1)
 
     shelf.use(.colorPicker)
-    for _ in 0..<100 where shelf.toolMessage != nil { await Task.yield() }
+    await untilObserved { shelf.toolMessage == nil }
 
     #expect(runner.used == [.colorPicker])
     #expect(shelf.toolMessage == nil)
+    // The stored clip cleared it and stopped its timer; the clock never
+    // moved, so the timer did not do it.
+    #expect(shelfClock.pendingCount == 0)
+    #expect(shelfClock.now == .zero)
   }
 
   // MARK: clear history (audit finding 1)

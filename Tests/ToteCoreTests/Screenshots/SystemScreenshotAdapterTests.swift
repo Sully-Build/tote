@@ -6,7 +6,7 @@ import Testing
 /// The real adapters, on a fresh temp folder only: never the Desktop or the
 /// user's screenshot folder, and no screenshot is taken. The screen capture
 /// mark is written by the test, the same way macOS writes it.
-@MainActor @Suite(.serialized) final class SystemScreenshotAdapterTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) final class SystemScreenshotAdapterTests {
   let folder: URL
 
   init() throws {
@@ -81,8 +81,8 @@ import Testing
     let temp = try makeFile(".Screenshot temp.png", marked: true)
     try FileManager.default.moveItem(at: temp, to: target)
 
-    let seen = await firstEvents(in: stream, matching: .changed(target), within: .seconds(10))
-    #expect(seen, "no event for the final path within 10 s")
+    let seen = await firstEvent(in: stream, matching: .changed(target))
+    #expect(seen, "no event for the final path before the hang limit")
   }
 
   @Test func fseventsCannotWatchAMissingFolder() throws {
@@ -90,24 +90,15 @@ import Testing
     #expect(FSEventsFolderEventSource().watch(missing) { _ in } == nil)
   }
 
-  /// True when `wanted` arrives before the time limit. The limit only
-  /// guards a broken FSEvents; a pass takes well under a second.
-  private func firstEvents(
-    in stream: AsyncStream<[FolderEvent]>, matching wanted: FolderEvent, within limit: Duration
+  /// True when `wanted` arrives. No timer of its own (ENV-8): FSEvents
+  /// can be seconds late on a loaded Mac, and a 10 s limit could fail a
+  /// working watcher. The suite's time limit is the hang limit: it cancels
+  /// the test, the stream ends, and this answers false.
+  private func firstEvent(
+    in stream: AsyncStream<[FolderEvent]>, matching wanted: FolderEvent
   ) async -> Bool {
-    await withTaskGroup(of: Bool.self) { group in
-      group.addTask {
-        for await events in stream where events.contains(wanted) { return true }
-        return false
-      }
-      group.addTask {
-        try? await Task.sleep(for: limit)
-        return false
-      }
-      let first = await group.next() ?? false
-      group.cancelAll()
-      return first
-    }
+    for await events in stream where events.contains(wanted) { return true }
+    return false
   }
 
   // MARK: SystemScreenshotFileReader (W2)
