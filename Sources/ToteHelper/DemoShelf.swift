@@ -21,7 +21,7 @@ enum DemoShelf {
       let clip = try store.insert(sample.clip)
       if sample.favourite { try store.setFavourite(true, clipID: clip.clip.id) }
     }
-    _ = try store.createCategory(name: "Brand")
+    _ = try store.createCategory(name: "Brand", color: .teal)
     _ = try store.createCategory(name: "Snippets")
     return store
   }
