@@ -27,9 +27,6 @@ import Foundation
   private var watch: (any CaptureCancellable)?
   private var startedAt = Date.distantFuture
   private var reported: Set<FileIdentity> = []
-  /// Bumped on every start and stop, so a late event from an old watch is
-  /// dropped instead of read against the new folder.
-  private var generation = 0
 
   public init(
     settings: any ScreenshotSettingsSource, fileSystem: any ScreenshotFileSystem,
@@ -48,14 +45,13 @@ import Foundation
   public func start() {
     guard folder == nil else { return }
     let target = currentLocation()
-    generation += 1
-    let generation = generation
+    // A late event from an old watch is harmless: after `stop()` there is no
+    // folder, and after a move its paths are not in the new folder.
     guard
       let watch = events.watch(
         target,
         onEvents: { [weak self] events in
-          guard let self, self.generation == generation else { return }
-          self.handle(events)
+          self?.handle(events)
         })
     else { return }
     self.watch = watch
@@ -64,7 +60,6 @@ import Foundation
   }
 
   public func stop() {
-    generation += 1
     watch?.cancel()
     watch = nil
     folder = nil
