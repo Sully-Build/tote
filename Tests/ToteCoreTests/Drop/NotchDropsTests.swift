@@ -257,6 +257,22 @@ import Testing
     #expect(try rig.clips().isEmpty)
   }
 
+  /// Two dragged items, the second one concealed: the whole drag is
+  /// refused before the drop, as private, and AppKit gets no drop.
+  @Test func aDragWithAConcealedSecondItemWillBeRefusedAsPrivate() throws {
+    let rig = try NotchDropRig()
+    rig.drops.mouseDown(inTote: false)
+    rig.dragBoard.copy([Self.text, [(.concealed, Data()), (.plainText, Data(utf8: "pw"))]])
+
+    rig.move(to: Self.onLaptopNotch)
+
+    #expect(rig.drops.look(on: rig.laptop) == .willRefuse(.privateContent))
+    #expect(
+      !rig.drops.dragOver(
+        types: [[.plainText], [.concealed, .plainText]], fromTote: false, on: rig.laptop))
+    #expect(rig.dragBoard.dataReads.isEmpty)
+  }
+
   /// A check that needs content shows "Drop to save", then "Not saved"
   /// after the drop.
   @Test func aContentCheckStillRefusesAfterTheDrop() throws {
