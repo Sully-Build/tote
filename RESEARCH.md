@@ -181,6 +181,22 @@ attributed to the parent (Sully); one launched through LaunchServices
 warns in its panel and opens the Settings pane; Raycast and Paste: nothing
 found; Clipsody and kopi gate reads on `accessBehavior`.
 
+**Checklist once the probe says enforced** (Tote's handling, BUILD_PLAN S17,
+goes live; run each item on that Mac with Tote inside the host app):
+- [ ] Record the macOS version and build in this section.
+- [ ] Copy text while Tote is not listed in Paste from Other Apps: no
+  alert, no clip; status `pasteboardAccess.state` is `needsAccess` and
+  `copiesNotSaved` goes up by one per copy.
+- [ ] Click the host's access button (`requestPasteboardAccess()`): one
+  macOS alert; the answer is `asked`; the app is now listed in Paste from
+  Other Apps. Note which app is listed (Tote or the host, decision 26).
+- [ ] Pick Always Allow: status turns `allowed` within 2 s; the next copy
+  is a clip; the copies made before are not.
+- [ ] Pick Always Deny: status `denied`; copies are counted, none read, no
+  alert.
+- [ ] With a password (a concealed type) on the clipboard, click the
+  button: the answer is `nothingToRead`, no alert, nothing read.
+
 ## 7. Checks run 2026-12-06
 
 - **Search storage** (macOS 27.2, built-in SQLite 3.54.0): FTS5 with

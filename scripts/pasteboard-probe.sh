@@ -126,10 +126,8 @@ case "$result" in
     cat <<'TEXT'
 ENFORCED: a fresh app is no longer allowed to read the clipboard.
 Next steps:
-  1. Update RESEARCH.md section 6 with this macOS version and build.
-  2. Run the S17 manual checklist (run/slices/S17.md) on this Mac.
-  3. Check which app the grant goes to when Tote runs inside the host
-     (decision 26: probably the host).
+  Work through "Checklist once the probe says enforced" in RESEARCH.md
+  section 6 on this Mac (it starts with recording this macOS version).
 TEXT
     exit 2
     ;;
