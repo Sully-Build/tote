@@ -240,7 +240,8 @@ final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate, Sendable 
 
   /// Copy only, never move: a file URL dropped in Finder with "move" would
   /// move the user's original file out of its folder. No drop on Tote
-  /// itself (drag-in is not built; questions.md Q4).
+  /// itself: a card dragged back onto the notch does nothing (R2b's drop
+  /// target refuses a drag from this app too).
   nonisolated static func operations(for context: NSDraggingContext) -> NSDragOperation {
     context == .outsideApplication ? .copy : []
   }

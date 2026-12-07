@@ -8,6 +8,11 @@ import Observation
 @MainActor @Observable public final class NotchModel {
   public private(set) var placements: [NotchPlacement] = []
   private var interactions: [ScreenID: NotchInteraction] = [:]
+  /// Screens opened by a drag (R2b) that may not take key focus: the drag
+  /// and the drop are aimed at Tote, but the user is still working in the
+  /// app in front (AGENTS.md rule 5). A click on the shelf or the shortcut
+  /// gives the usual key focus back; a close forgets it.
+  private var openedByDrag: Set<ScreenID> = []
 
   @ObservationIgnored private let scheduler: any NotchScheduler
   @ObservationIgnored private var timers: [TimerKey: any NotchCancellable] = [:]
@@ -28,6 +33,7 @@ import Observation
     for timer in timers.values { timer.cancel() }
     timers.removeAll()
     placements = NotchPlacement.all(for: screens, settings: settings)
+    openedByDrag.removeAll()
     interactions = Dictionary(
       uniqueKeysWithValues: placements.map {
         ($0.screen.id, NotchInteraction(geometry: $0.geometry))
@@ -55,8 +61,36 @@ import Observation
   /// while that screen's shelf is open (B1). A closed panel that could take
   /// key would get it back from AppKit when another Tote panel orders out,
   /// and a paste's Cmd+V would then beep in Tote, not paste.
+  ///
+  /// Not a shelf opened by a drag (R2b), until the user clicks on it or
+  /// presses the shortcut.
   public func allowsKey(on screen: ScreenID) -> Bool {
-    phase(on: screen) == .open
+    phase(on: screen) == .open && !openedByDrag.contains(screen)
+  }
+
+  /// The screen a drag at `point` aims at (R2b): an open shelf the pointer
+  /// is on, or a notch or pill the pointer is near (`DragIn.isNear`).
+  public func dragTarget(at point: CGPoint) -> ScreenID? {
+    placements.first { placement in
+      let screen = placement.screen.id
+      if phase(on: screen) == .open {
+        return placement.geometry.contains(point, in: .open, size: size(on: screen))
+      }
+      return DragIn.isNear(point, to: placement.geometry)
+    }?.screen.id
+  }
+
+  /// Opens `screen` as a drop target (R2b) and closes every other one. A
+  /// shelf opened this way may not take key focus (`allowsKey(on:)`); one
+  /// that was already open keeps what it had.
+  public func openForDrag(on screen: ScreenID) {
+    guard interactions[screen] != nil else { return }
+    for placement in placements where placement.screen.id != screen {
+      send(.closeRequested, to: placement.screen.id)
+    }
+    guard phase(on: screen) != .open else { return }
+    openedByDrag.insert(screen)
+    send(.openRequested, to: screen)
   }
 
   /// Whether the panel on `screen` should take mouse events.
@@ -96,6 +130,10 @@ import Observation
   /// outside every other notch, so the other shelves close.
   public func pointerDown(at point: CGPoint) {
     sendToAll(.pointerDown(point))
+    // A click on a shelf a drag opened: the user turned to Tote.
+    for screen in openedByDrag where acceptsMouse(on: screen) {
+      openedByDrag.remove(screen)
+    }
   }
 
   /// The open shortcut. Opens on the screen under the pointer, since that
@@ -108,6 +146,7 @@ import Observation
       send(.closeRequested, to: placement.screen.id)
     }
     send(.openRequested, to: target.screen.id)
+    if openedByDrag.contains(target.screen.id) { openedByDrag.remove(target.screen.id) }
   }
 
   /// Esc from either panel (shelf or preview), in one order: the shelf's
@@ -139,6 +178,9 @@ import Observation
     // Only write back on change, so observers do not redraw on every move.
     if interaction != interactions[screen] {
       interactions[screen] = interaction
+    }
+    if interaction.phase != .open, openedByDrag.contains(screen) {
+      openedByDrag.remove(screen)
     }
     for effect in effects {
       run(effect, on: screen)
