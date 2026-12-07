@@ -215,6 +215,30 @@
     }
   },
   {
+    "name": "unknown screenshot access state",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "granted", "screenRecording": "granted" },
+        "screenshotAccess": { "state": "prompting", "folder": "/Users/me/Desktop" }
+      }
+    }
+  },
+  {
+    "name": "screenshot access without a state",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "granted", "screenRecording": "granted" },
+        "screenshotAccess": { "folder": "/Users/me/Desktop" }
+      }
+    }
+  },
+  {
     "name": "pasteboard.access without the access state",
     "direction": "helper",
     "message": { "type": "pasteboard.access", "replyTo": "r6", "result": "alreadyListed" }

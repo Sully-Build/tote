@@ -43,8 +43,13 @@ import Foundation
 
   /// Starts watching the screenshot folder. Does nothing when running.
   public func start() {
+    start(in: currentLocation())
+  }
+
+  /// Starts watching `target`, the folder the caller already resolved (and,
+  /// in the pipeline, checked for access, R11). Does nothing when running.
+  public func start(in target: URL) {
     guard folder == nil else { return }
-    let target = currentLocation()
     // A late event from an old watch is harmless: after `stop()` there is no
     // folder, and after a move its paths are not in the new folder.
     guard

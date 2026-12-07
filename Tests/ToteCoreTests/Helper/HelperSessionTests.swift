@@ -31,13 +31,13 @@ import Testing
     // DESIGN.md decision 16 (30 days), section 0 item 24 (paste on click),
     // on by default (decision 15), no lists, every screen on its default,
     // the default shortcuts (decision 13; ShortcutSettingsTests), screenshot
-    // history off (questions.md Q10: the folder is often the Desktop, and
-    // reading it shows a macOS prompt, so it waits for the user).
+    // history on (questions.md Q10 as changed by R11: the folder is read at
+    // the first settings, so the macOS prompt shows at start).
     #expect(
       P.Settings.defaults
         == P.Settings(
           paused: false, retention: .days30, maxItemSizeMB: nil, ignoredApps: [], skippedTypes: [],
-          clickAction: .paste, screens: [], shortcuts: .defaults, screenshotHistory: false))
+          clickAction: .paste, screens: [], shortcuts: .defaults, screenshotHistory: true))
   }
 
   /// Settings that decode but break a rule the decoders cannot check

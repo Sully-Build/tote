@@ -22,36 +22,28 @@ import Testing
     try rig.store.recentClips(limit: 100).filter(\.isScreenshot)
   }
 
-  // MARK: off (questions.md Q10)
+  // MARK: off
 
-  /// Off by default: the screenshot folder is often the Desktop, and the
-  /// first read of it shows a macOS prompt. Off means not one call.
-  @Test(arguments: [false, nil] as [Bool?])
-  func offNeverTouchesTheScreenshotFolder(_ value: Bool?) throws {
+  /// Off means not one call: the screenshot folder is often the Desktop,
+  /// and a read of it can show a macOS prompt. (On is the default since
+  /// R11; absent is on, see `CapturePipelineScreenshotAccessTests`.)
+  @Test func offNeverTouchesTheScreenshotFolder() throws {
     let rig = try PipelineRig.inMemory(screenshots: true)
 
-    rig.pipeline.apply(rig.settings { $0.screenshotHistory = value })
+    rig.pipeline.apply(rig.settings { $0.screenshotHistory = false })
     rig.sweepTicker.fire()
     rig.pipeline.apply(
       rig.settings {
-        $0.screenshotHistory = value
+        $0.screenshotHistory = false
         $0.retention = .days7
       })
 
     #expect(rig.shotFolders.calls == 0)
     #expect(rig.shotEvents.watches.isEmpty)
     #expect(rig.shotSettings.reads == 0)
+    #expect(rig.shotProbe.reads.isEmpty)
     #expect(rig.shotFiles.anyRead == false)
     #expect(rig.sweepTicker.activeIntervals == [.seconds(3600)])
-  }
-
-  @Test func theHelpersDefaultSettingsKeepItOff() throws {
-    let rig = try PipelineRig.inMemory(screenshots: true)
-
-    rig.pipeline.apply(.defaults)
-
-    #expect(rig.shotFolders.calls == 0)
-    #expect(rig.shotEvents.watches.isEmpty)
   }
 
   // MARK: on

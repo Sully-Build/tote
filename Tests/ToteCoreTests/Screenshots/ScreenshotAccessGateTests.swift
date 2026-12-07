@@ -41,87 +41,113 @@ import Testing
   static let d = desktop
   static let rows: [Row] = [
     // Off.
-    Row(name: "starts not needed", before: [], last: .event(.turnedOff), actions: [],
-        access: .notNeeded, folder: nil),
+    Row(
+      name: "starts not needed", before: [], last: .event(.turnedOff), actions: [],
+      access: .notNeeded, folder: nil),
     // The first settings with history on: read the folder at once, so the
     // macOS prompt comes at start (Q10).
-    Row(name: "on asks at once", before: [], last: .event(.turnedOn(d)), actions: [.probe(d)],
-        access: .notAsked, folder: d),
-    Row(name: "readable: granted, watch", before: [.event(.turnedOn(d))], last: .answer(.readable),
-        actions: [.watch(d)], access: .granted, folder: d),
-    Row(name: "denied: no watch", before: [.event(.turnedOn(d))], last: .answer(.denied),
-        actions: [.stopWatch], access: .denied, folder: d),
-    Row(name: "other failure: not asked, no watch", before: [.event(.turnedOn(d))],
-        last: .answer(.failed), actions: [], access: .notAsked, folder: d),
+    Row(
+      name: "on asks at once", before: [], last: .event(.turnedOn(d)), actions: [.probe(d)],
+      access: .notAsked, folder: d),
+    Row(
+      name: "readable: granted, watch", before: [.event(.turnedOn(d))], last: .answer(.readable),
+      actions: [.watch(d)], access: .granted, folder: d),
+    Row(
+      name: "denied: no watch", before: [.event(.turnedOn(d))], last: .answer(.denied),
+      actions: [.stopWatch], access: .denied, folder: d),
+    Row(
+      name: "other failure: not asked, no watch", before: [.event(.turnedOn(d))],
+      last: .answer(.failed), actions: [], access: .notAsked, folder: d),
     // While a probe waits (the prompt is open), no second probe.
-    Row(name: "settings again while asking: nothing", before: [.event(.turnedOn(d))],
-        last: .event(.settingsAgain(d)), actions: [], access: .notAsked, folder: d),
-    Row(name: "folder check while asking: nothing", before: [.event(.turnedOn(d))],
-        last: .event(.folderCheck(d)), actions: [], access: .notAsked, folder: d),
+    Row(
+      name: "settings again while asking: nothing", before: [.event(.turnedOn(d))],
+      last: .event(.settingsAgain(d)), actions: [], access: .notAsked, folder: d),
+    Row(
+      name: "folder check while asking: nothing", before: [.event(.turnedOn(d))],
+      last: .event(.folderCheck(d)), actions: [], access: .notAsked, folder: d),
     // Denied: no read on a timer (no nagging).
-    Row(name: "denied: folder check waits", before: [.event(.turnedOn(d)), .answer(.denied)],
-        last: .event(.folderCheck(d)), actions: [], access: .denied, folder: d),
+    Row(
+      name: "denied: folder check waits", before: [.event(.turnedOn(d)), .answer(.denied)],
+      last: .event(.folderCheck(d)), actions: [], access: .denied, folder: d),
     // Denied: the host sending settings again asks again (silent after a
     // denial: macOS keeps the answer).
-    Row(name: "denied: settings again asks again",
-        before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.settingsAgain(d)),
-        actions: [.probe(d)], access: .denied, folder: d),
-    Row(name: "denied: off and on asks again",
-        before: [.event(.turnedOn(d)), .answer(.denied), .event(.turnedOff)],
-        last: .event(.turnedOn(d)), actions: [.probe(d)], access: .notAsked, folder: d),
+    Row(
+      name: "denied: settings again asks again",
+      before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.settingsAgain(d)),
+      actions: [.probe(d)], access: .denied, folder: d),
+    Row(
+      name: "denied: off and on asks again",
+      before: [.event(.turnedOn(d)), .answer(.denied), .event(.turnedOff)],
+      last: .event(.turnedOn(d)), actions: [.probe(d)], access: .notAsked, folder: d),
     // A later grant clears the denied state.
-    Row(name: "denied then readable: granted",
-        before: [.event(.turnedOn(d)), .answer(.denied), .event(.settingsAgain(d))],
-        last: .answer(.readable), actions: [.watch(d)], access: .granted, folder: d),
+    Row(
+      name: "denied then readable: granted",
+      before: [.event(.turnedOn(d)), .answer(.denied), .event(.settingsAgain(d))],
+      last: .answer(.readable), actions: [.watch(d)], access: .granted, folder: d),
     // Granted: nothing more to ask.
-    Row(name: "granted: settings again nothing",
-        before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.settingsAgain(d)),
-        actions: [], access: .granted, folder: d),
-    Row(name: "granted: folder check keeps the watch",
-        before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.folderCheck(d)),
-        actions: [.watch(d)], access: .granted, folder: d),
+    Row(
+      name: "granted: settings again nothing",
+      before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.settingsAgain(d)),
+      actions: [], access: .granted, folder: d),
+    Row(
+      name: "granted: folder check keeps the watch",
+      before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.folderCheck(d)),
+      actions: [.watch(d)], access: .granted, folder: d),
     // A failure that is not a denial is tried again at the next check.
-    Row(name: "failed: folder check asks again",
-        before: [.event(.turnedOn(d)), .answer(.failed)], last: .event(.folderCheck(d)),
-        actions: [.probe(d)], access: .notAsked, folder: d),
+    Row(
+      name: "failed: folder check asks again",
+      before: [.event(.turnedOn(d)), .answer(.failed)], last: .event(.folderCheck(d)),
+      actions: [.probe(d)], access: .notAsked, folder: d),
     // The folder moved: a new folder needs its own answer.
-    Row(name: "moved while granted: stop, ask for the new folder",
-        before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.folderCheck(shots)),
-        actions: [.stopWatch, .probe(shots)], access: .notAsked, folder: shots),
-    Row(name: "moved while denied: ask for the new folder",
-        before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.folderCheck(shots)),
-        actions: [.stopWatch, .probe(shots)], access: .notAsked, folder: shots),
-    Row(name: "moved by settings again: ask for the new folder",
-        before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.settingsAgain(shots)),
-        actions: [.stopWatch, .probe(shots)], access: .notAsked, folder: shots),
+    Row(
+      name: "moved while granted: stop, ask for the new folder",
+      before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.folderCheck(shots)),
+      actions: [.stopWatch, .probe(shots)], access: .notAsked, folder: shots),
+    Row(
+      name: "moved while denied: ask for the new folder",
+      before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.folderCheck(shots)),
+      actions: [.stopWatch, .probe(shots)], access: .notAsked, folder: shots),
+    Row(
+      name: "moved by settings again: ask for the new folder",
+      before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.settingsAgain(shots)),
+      actions: [.stopWatch, .probe(shots)], access: .notAsked, folder: shots),
     // A screenshot that cannot be read while granted: access may be gone.
-    Row(name: "read failed while granted: ask again",
-        before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.readFailed),
-        actions: [.probe(d)], access: .granted, folder: d),
-    Row(name: "revoked: denied, stop",
-        before: [.event(.turnedOn(d)), .answer(.readable), .event(.readFailed)],
-        last: .answer(.denied), actions: [.stopWatch], access: .denied, folder: d),
-    Row(name: "recheck failed for another reason: stays granted",
-        before: [.event(.turnedOn(d)), .answer(.readable), .event(.readFailed)],
-        last: .answer(.failed), actions: [], access: .granted, folder: d),
-    Row(name: "read failed while denied: nothing",
-        before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.readFailed),
-        actions: [], access: .denied, folder: d),
-    Row(name: "read failed while a recheck waits: nothing",
-        before: [.event(.turnedOn(d)), .answer(.readable), .event(.readFailed)],
-        last: .event(.readFailed), actions: [], access: .granted, folder: d),
+    Row(
+      name: "read failed while granted: ask again",
+      before: [.event(.turnedOn(d)), .answer(.readable)], last: .event(.readFailed),
+      actions: [.probe(d)], access: .granted, folder: d),
+    Row(
+      name: "revoked: denied, stop",
+      before: [.event(.turnedOn(d)), .answer(.readable), .event(.readFailed)],
+      last: .answer(.denied), actions: [.stopWatch], access: .denied, folder: d),
+    Row(
+      name: "recheck failed for another reason: stays granted",
+      before: [.event(.turnedOn(d)), .answer(.readable), .event(.readFailed)],
+      last: .answer(.failed), actions: [], access: .granted, folder: d),
+    Row(
+      name: "read failed while denied: nothing",
+      before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.readFailed),
+      actions: [], access: .denied, folder: d),
+    Row(
+      name: "read failed while a recheck waits: nothing",
+      before: [.event(.turnedOn(d)), .answer(.readable), .event(.readFailed)],
+      last: .event(.readFailed), actions: [], access: .granted, folder: d),
     // Off: stop, forget, and drop any answer still to come.
-    Row(name: "off while granted: stop", before: [.event(.turnedOn(d)), .answer(.readable)],
-        last: .event(.turnedOff), actions: [.stopWatch], access: .notNeeded, folder: nil),
-    Row(name: "answer after off: dropped",
-        before: [.event(.turnedOn(d)), .event(.turnedOff)], last: .staleAnswer(.readable),
-        actions: [], access: .notNeeded, folder: nil),
-    Row(name: "old folder's answer after a move: dropped",
-        before: [.event(.turnedOn(d)), .event(.folderCheck(shots))], last: .staleAnswer(.denied),
-        actions: [], access: .notAsked, folder: shots),
-    Row(name: "on again while on: same as settings again",
-        before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.turnedOn(d)),
-        actions: [.probe(d)], access: .denied, folder: d),
+    Row(
+      name: "off while granted: stop", before: [.event(.turnedOn(d)), .answer(.readable)],
+      last: .event(.turnedOff), actions: [.stopWatch], access: .notNeeded, folder: nil),
+    Row(
+      name: "answer after off: dropped",
+      before: [.event(.turnedOn(d)), .event(.turnedOff)], last: .staleAnswer(.readable),
+      actions: [], access: .notNeeded, folder: nil),
+    Row(
+      name: "old folder's answer after a move: dropped",
+      before: [.event(.turnedOn(d)), .event(.folderCheck(shots))], last: .staleAnswer(.denied),
+      actions: [], access: .notAsked, folder: shots),
+    Row(
+      name: "on again while on: same as settings again",
+      before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.turnedOn(d)),
+      actions: [.probe(d)], access: .denied, folder: d),
   ]
 
   @Test(arguments: rows)

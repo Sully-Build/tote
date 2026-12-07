@@ -91,11 +91,15 @@ case .run(let dataDir, let headless):
   // Building these reads nothing. Vision runs only when an image clip waits
   // for OCR, one read at a time across the helper (`VisionGate.shared`).
   // The screenshot folder (often the Desktop, which macOS guards with a
-  // prompt) is touched only after the host turns `screenshotHistory` on.
-  // Nothing is read from the clipboard until the host's first settings.set.
+  // prompt) is read once at the host's first settings.set when
+  // `screenshotHistory` is on (the default), so the prompt shows at start
+  // (R11). That read runs on its own queue: it can wait while the prompt is
+  // open. Nothing is read from the clipboard until the first settings.set.
   let screenshotSources = ScreenshotSources(
     settings: SystemScreenshotSettings(), fileSystem: SystemScreenshotFileSystem(),
     events: FSEventsFolderEventSource(), files: SystemScreenshotFileReader(),
+    access: SystemScreenshotFolderProbe(),
+    accessWorker: SerialQueueWorker(label: "tote.screenshot-access"),
     home: FileManager.default.homeDirectoryForCurrentUser)
   let pipeline = store.map { store in
     CapturePipeline(

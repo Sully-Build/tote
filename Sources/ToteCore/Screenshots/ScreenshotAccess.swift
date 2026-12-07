@@ -179,3 +179,17 @@ struct ScreenshotAccessGate: Equatable {
     return .probe(target, token: nextToken)
   }
 }
+
+extension ToteProtocol.ScreenshotAccess {
+  /// The wire form of the gate's state (status `screenshotAccess`).
+  init(_ gate: ScreenshotAccessGate) {
+    let state: ToteProtocol.ScreenshotAccessState =
+      switch gate.access {
+      case .notNeeded: .notNeeded
+      case .notAsked: .notAsked
+      case .granted: .granted
+      case .denied: .denied
+      }
+    self.init(state: state, folder: gate.folder?.path)
+  }
+}

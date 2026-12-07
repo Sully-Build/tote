@@ -147,3 +147,26 @@ final class FakeScreenshotFiles: ScreenshotFileReader {
   func didFindScreenshot(_ screenshot: Screenshot) { found.append(screenshot) }
   var paths: [String] { found.map(\.url.path) }
 }
+
+/// The folder access read (R11). Answers `readable` unless a test sets
+/// another answer for a folder, and records each folder read, so a test can
+/// count the reads that could show a macOS prompt. Never touches a real
+/// folder.
+final class FakeFolderProbe: ScreenshotFolderProbe {
+  private let state = OSAllocatedUnfairLock<
+    (answers: [String: FolderReadResult], reads: [String])
+  >(initialState: ([:], []))
+
+  func answer(_ path: String, _ result: FolderReadResult) {
+    state.withLock { $0.answers[path] = result }
+  }
+
+  var reads: [String] { state.withLock { $0.reads } }
+
+  func read(_ folder: URL) -> FolderReadResult {
+    state.withLock {
+      $0.reads.append(folder.path)
+      return $0.answers[folder.path] ?? .readable
+    }
+  }
+}

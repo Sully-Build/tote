@@ -271,6 +271,30 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "status with screenshot access denied": .helper(
+    .status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
+          clipCount: 0,
+          permissions: ToteProtocol.Permissions(
+            accessibility: .notGranted, screenRecording: .notGranted),
+          screenshotAccess: ToteProtocol.ScreenshotAccess(
+            state: .denied, folder: "/Users/me/Desktop")
+        )
+      )
+    )
+  ),
+  "status with screenshot history off": .helper(
+    .status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
+          clipCount: 2,
+          permissions: ToteProtocol.Permissions(accessibility: .granted, screenRecording: .granted),
+          screenshotAccess: ToteProtocol.ScreenshotAccess(state: .notNeeded)
+        )
+      )
+    )
+  ),
   "pasteboard.requestAccess": .host(
     .pasteboardRequestAccess(ToteProtocol.PasteboardRequestAccessMessage(id: "r6"))
   ),

@@ -780,9 +780,11 @@ export interface Settings {
   shortcuts?: Shortcuts;
   /**
    * Save each screenshot macOS writes to its screenshot folder as a clip.
-   * Absent or false: off, and the helper never reads that folder (it is
-   * often the Desktop, which macOS guards with a permission prompt).
-   * Screenshots copied to the clipboard are captured either way.
+   * Absent or true: on (the default). The helper then reads that folder
+   * once at its first settings, so the macOS prompt for it (often the
+   * Desktop) shows at start; status.screenshotAccess tells the host the
+   * answer. False: off, and the helper never reads that folder. Screenshots
+   * copied to the clipboard are captured either way.
    */
   screenshotHistory?: boolean;
   /**
@@ -1070,6 +1072,12 @@ export interface Status {
    * example --headless).
    */
   pasteboardAccess?: PasteboardAccess;
+  /**
+   * Screenshot history: whether macOS lets the helper read the screenshot
+   * folder. Absent when the helper has no screenshot history (for example
+   * --headless).
+   */
+  screenshotAccess?: ScreenshotAccess;
 }
 
 /**
@@ -1090,7 +1098,66 @@ export function decodeStatus(value: unknown, path = "$"): Status {
     ...(object["pasteboardAccess"] == null
       ? {}
       : { pasteboardAccess: decodePasteboardAccess(object["pasteboardAccess"], `${path}.pasteboardAccess`) }),
+    ...(object["screenshotAccess"] == null
+      ? {}
+      : { screenshotAccess: decodeScreenshotAccess(object["screenshotAccess"], `${path}.screenshotAccess`) }),
   };
+}
+
+/**
+ * Whether macOS lets Tote read the folder macOS saves screenshots to (often
+ * the Desktop, which macOS guards). When the state is denied, the host can
+ * show for example "Screenshot history needs access to Desktop" and send
+ * the user to System Settings > Privacy & Security > Files and Folders. A
+ * later grant clears the denied state the next time the helper reads the
+ * folder: when the host sends settings again, when screenshot history is
+ * turned off and on, or when the helper starts again.
+ */
+export interface ScreenshotAccess {
+  /** The access state now. */
+  state: ScreenshotAccessState;
+  /**
+   * The screenshot folder, as an absolute path (for example
+   * /Users/me/Desktop). Absent when the state is notNeeded.
+   */
+  folder?: string;
+}
+
+/**
+ * Checks that `value` is a valid ScreenshotAccess and returns a copy with
+ * only its known fields.
+ */
+export function decodeScreenshotAccess(value: unknown, path = "$"): ScreenshotAccess {
+  const object = readObject(value, path);
+  return {
+    state: decodeScreenshotAccessState(object["state"], `${path}.state`),
+    ...(object["folder"] == null
+      ? {}
+      : { folder: readString(object["folder"], `${path}.folder`) }),
+  };
+}
+
+/**
+ * notNeeded: screenshot history is off, or the host's first settings have
+ * not come yet; the helper does not read the folder. notAsked: history is
+ * on and the helper has no answer yet (the macOS prompt may be open, or the
+ * folder could not be read for a reason that is not a denial). granted: the
+ * helper can read the folder and stores new screenshots. denied: macOS
+ * refused; no screenshots are stored and the helper does not ask again on
+ * its own.
+ */
+export type ScreenshotAccessState =
+  | "notNeeded"
+  | "notAsked"
+  | "granted"
+  | "denied";
+
+/** Every ScreenshotAccessState, in schema order. */
+export const screenshotAccessStateValues: readonly ScreenshotAccessState[] = ["notNeeded", "notAsked", "granted", "denied"];
+
+/** Checks that `value` is a valid ScreenshotAccessState. */
+export function decodeScreenshotAccessState(value: unknown, path = "$"): ScreenshotAccessState {
+  return readEnum(value, path, screenshotAccessStateValues);
 }
 
 /** The state of each macOS permission Tote can use. */

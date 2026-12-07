@@ -102,24 +102,33 @@ public protocol ScreenshotFileReader: Sendable {
 
 /// Everything screenshot history needs from the system, handed to
 /// `CapturePipeline` by the helper. Building it touches nothing: no folder,
-/// no preference, no file is read until screenshot history is on.
+/// no preference, no file is read until the host's settings turn screenshot
+/// history on.
 public struct ScreenshotSources {
   public var settings: any ScreenshotSettingsSource
   public var fileSystem: any ScreenshotFileSystem
   public var events: any FolderEventSource
   public var files: any ScreenshotFileReader
+  /// Reads the folder for access (R11).
+  public var access: any ScreenshotFolderProbe
+  /// Runs `access` reads. Not the capture worker: a read can wait while the
+  /// macOS prompt is open, and copies must still be stored meanwhile.
+  public var accessWorker: any PipelineWorker
   public var home: URL
   public var now: @Sendable () -> Date
 
   public init(
     settings: any ScreenshotSettingsSource, fileSystem: any ScreenshotFileSystem,
-    events: any FolderEventSource, files: any ScreenshotFileReader, home: URL,
+    events: any FolderEventSource, files: any ScreenshotFileReader,
+    access: any ScreenshotFolderProbe, accessWorker: any PipelineWorker, home: URL,
     now: @escaping @Sendable () -> Date = Date.init
   ) {
     self.settings = settings
     self.fileSystem = fileSystem
     self.events = events
     self.files = files
+    self.access = access
+    self.accessWorker = accessWorker
     self.home = home
     self.now = now
   }
