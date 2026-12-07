@@ -82,4 +82,44 @@ import Testing
   func inTheSearchField(press: ShelfKeyPress, expected: ShelfCommand?) {
     #expect(ShelfKeyMap.command(for: press, focus: .search) == expected)
   }
+
+  // MARK: S12: the expanded view's grid
+
+  static let expandedCardCases: [(ShelfKeyPress, ShelfCommand?)] = [
+    // Up and Down move a row; Command jumps to the first or last card.
+    (press(.up), .move(.up)),
+    (press(.down), .move(.down)),
+    (press(.up, .shift), .move(.up)),
+    (press(.down, .option), .move(.down)),
+    (press(.up, .command), .move(.first)),
+    (press(.down, .command), .move(.last)),
+    (press(.up, .control), nil),
+    (press(.down, .control), nil),
+    // The rest is the shelf's keyboard.
+    (press(.left), .move(.previous)),
+    (press(.right, .command), .move(.last)),
+    (press(.space), .togglePreview),
+    (press(.enter), .activate),
+    (press(.tab), .focusSearch(typing: nil)),
+    (press(.character("c"), .command), .copy),
+    (press(.character("a")), .focusSearch(typing: "a")),
+    (press(.escape), nil),
+  ]
+
+  @Test(arguments: expandedCardCases)
+  func inTheExpandedGrid(press: ShelfKeyPress, expected: ShelfCommand?) {
+    #expect(ShelfKeyMap.command(for: press, focus: .cards, size: .expanded) == expected)
+  }
+
+  /// The search field edits text in both sizes.
+  @Test(arguments: searchCases)
+  func inTheSearchFieldOfTheExpandedView(press: ShelfKeyPress, expected: ShelfCommand?) {
+    #expect(ShelfKeyMap.command(for: press, focus: .search, size: .expanded) == expected)
+  }
+
+  /// The shelf's keyboard does not change with the size parameter.
+  @Test(arguments: cardCases)
+  func theShelfSizeIsTheS10Keyboard(press: ShelfKeyPress, expected: ShelfCommand?) {
+    #expect(ShelfKeyMap.command(for: press, focus: .cards, size: .shelf) == expected)
+  }
 }

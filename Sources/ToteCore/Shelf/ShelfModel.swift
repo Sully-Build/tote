@@ -28,7 +28,8 @@ public enum ShelfTool: Sendable, Hashable, CaseIterable {
   case textCapture
   /// S15.
   case colorPicker
-  /// Switch to the expanded view (S12).
+  /// Switch between the shelf and the expanded view (S12). The shelf
+  /// handles it itself (`ShelfModel.size`); it never reaches `onAction`.
   case expand
 }
 
@@ -39,8 +40,6 @@ public enum ShelfAction: Sendable, Hashable {
   case paste(Clip.ID)
   case copy(Clip.ID)
   case tool(ShelfTool)
-  /// The "+" chip. S12 owns creating categories.
-  case newCategory
 }
 
 /// What the card area shows.
@@ -77,13 +76,21 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   public private(set) var entries: [ShelfEntry] = []
   public private(set) var chips: [ShelfChip] = ShelfChip.row(categories: [])
-  public private(set) var filter: ShelfFilter = .all
+  /// The user's categories, in shelf order (chip colours, card menus).
+  public internal(set) var categories: [ClipCategory] = []
+  public internal(set) var filter: ShelfFilter = .all
   /// The search box. Setting it searches again and selects the best match.
   public var searchText = "" {
     didSet { if searchText != oldValue { reload(keepSelection: false) } }
   }
   public private(set) var selection: Clip.ID?
   public var focus: ShelfFocus = .cards
+  /// Shelf (one row) or expanded (a grid). The expand button switches it;
+  /// `NotchWindowController` makes the notch follow. Opening resets it.
+  public private(set) var size: NotchSize = .shelf
+  /// Columns of the expanded grid, as the view lays it out
+  /// (`ShelfGridMetrics`). Up and Down in the grid move by this many.
+  @ObservationIgnored public var gridColumns = 1
   public private(set) var hovered: Clip.ID?
   /// The card shown in the preview panel (S11 draws it).
   public private(set) var previewed: Clip.ID? {
@@ -92,7 +99,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The preview panel's state: the previewed card and its details (S11).
   public let preview: ShelfPreviewModel
   public var settings = ShelfSettings()
-  /// Receives paste, copy, tool and "+" requests.
+  /// The category editor (S12), when open. It takes the keyboard.
+  public internal(set) var editor: CategoryEditor?
+  /// Receives paste, copy and tool requests.
   @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
 
   public var cards: [ShelfCard] { entries.map(\.card) }
@@ -113,10 +122,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private var query: SearchQuery?
   private var slots: [Clip.ID: QuickPasteSlot] = [:]
   private var items: [ShelfItem] = []
-  /// The categories of the last load, for the preview's category menu.
-  @ObservationIgnored private var categoryList: [ClipCategory] = []
+  /// Where each day section starts in `entries`, for the grid's arrows.
+  @ObservationIgnored private var sectionStarts: [Int] = []
 
-  @ObservationIgnored private let source: any ShelfSource
+  @ObservationIgnored let source: any ShelfSource
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private let calendar: Calendar
   /// Bumped by every reload. A load that finishes after a newer one started
@@ -146,6 +155,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
     focus = .cards
+    size = .shelf
+    editor = nil
     hovered = nil
     previewed = nil
     loaded = false
@@ -206,7 +217,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
           return
         }
         self.chips = ShelfChip.row(categories: categoryList)
-        self.categoryList = categoryList
+        self.categories = categoryList.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
         self.slots = QuickPasteSlot.slots(newestFirst: newestIDs)
         self.failed = false
         self.loaded = true
@@ -239,7 +250,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
 
   /// Starts main-actor work and keeps it until it ends, for `settle()`.
-  private func run(_ work: @escaping @MainActor () async -> Void) {
+  func run(_ work: @escaping @MainActor () async -> Void) {
     let id = nextTaskID
     nextTaskID += 1
     tasks[id] = Task { @MainActor in
@@ -253,6 +264,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     self.next = next
     let entries = Self.entries(for: items, slots: slots, now: now(), calendar: calendar)
     self.entries = entries
+    sectionStarts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
 
     let ids = Set(entries.map(\.id))
     if !(keepSelection && selection.map(ids.contains) == true) {
@@ -268,7 +280,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// the preview panel.
   private func syncPreview() {
     let card = previewed.flatMap { id in entries.first { $0.id == id }?.card }
-    preview.show(card, categories: categoryList)
+    preview.show(card, categories: categories)
   }
 
   /// The cards of `items` in order, with a day header on the first card of
@@ -294,7 +306,11 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// not use, so they go on to the text field or to macOS.
   @discardableResult
   public func handle(_ press: ShelfKeyPress) -> Bool {
-    guard let command = ShelfKeyMap.command(for: press, focus: focus) else { return false }
+    // The editor's text field has the keyboard; Esc goes to `escape()`.
+    guard editor == nil else { return false }
+    guard let command = ShelfKeyMap.command(for: press, focus: focus, size: size) else {
+      return false
+    }
     perform(command)
     return true
   }
@@ -325,13 +341,20 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   private func move(_ move: ShelfMove) {
     guard !entries.isEmpty else { return }
-    let current = selection.flatMap { id in entries.firstIndex { $0.id == id } }
-    let index: Int
-    switch (move, current) {
-    case (.first, _), (_, nil): index = 0
-    case (.last, _): index = entries.count - 1
-    case (.previous, let current?): index = max(current - 1, 0)
-    case (.next, let current?): index = min(current + 1, entries.count - 1)
+    guard let current = selection.flatMap({ id in entries.firstIndex { $0.id == id } }) else {
+      select(entries[0].id)
+      return
+    }
+    let grid =
+      size == .expanded
+      ? ShelfGrid(
+        sectionStarts: sectionStarts, count: entries.count, columns: gridColumns)
+      // The shelf is one row: one section, as many columns as cards.
+      : ShelfGrid(sectionStarts: [0], count: entries.count, columns: entries.count)
+    guard let index = grid.index(moving: move, from: current) else {
+      // Up from the top row of the grid.
+      focus = .search
+      return
     }
     select(entries[index].id)
   }
@@ -397,7 +420,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       self.filter = filter
       reload(keepSelection: false)
     } else if chip == .newCategory {
-      onAction?(.newCategory)
+      newCategory()
     }
   }
 
@@ -410,6 +433,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
 
   public func use(_ tool: ShelfTool) {
-    onAction?(.tool(tool))
+    if tool == .expand {
+      size = size == .shelf ? .expanded : .shelf
+    } else {
+      onAction?(.tool(tool))
+    }
   }
 }

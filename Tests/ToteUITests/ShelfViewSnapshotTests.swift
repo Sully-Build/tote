@@ -42,7 +42,7 @@ import Testing
     }
     .background(Color(white: 0.82))
     assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: geometry.windowFrame.size),
+      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: .shelf).size),
       as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "shelf")
   }
 
