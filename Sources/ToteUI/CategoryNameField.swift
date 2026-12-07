@@ -68,18 +68,11 @@ struct CategoryNameField: NSViewRepresentable {
     func control(
       _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
     ) -> Bool {
-      switch selector {
-      case #selector(NSResponder.insertNewline(_:)):
-        model.saveEditor()
-        return true
-      case #selector(NSResponder.cancelOperation(_:)):
-        // A field editor would offer word completions on Esc; the panel
-        // handles Esc instead (`NotchPanel.cancelOperation`).
-        control.window?.cancelOperation(nil)
-        return true
-      default:
-        return false
-      }
+      // Esc is not caught here: the field editor passes it up to the panel
+      // (`NotchPanel.cancelOperation`), as it did for the SwiftUI field.
+      guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+      model.saveEditor()
+      return true
     }
   }
 }
