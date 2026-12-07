@@ -23,7 +23,8 @@ public enum PipelineFailure: Equatable, Sendable {
 }
 
 /// The helper's clipboard history, end to end: capture (S3) → rules (S4) →
-/// type detection (S5) → store (S2), driven by the host's settings.
+/// type detection (S5) → store (S2), driven by the host's settings. A new
+/// image clip then gets OCR in the background (S14, W2).
 ///
 /// The helper's `main.swift` only builds the real adapters and hands them
 /// in; every decision about when to read, what to keep and when to sweep is
@@ -53,6 +54,7 @@ public enum PipelineFailure: Equatable, Sendable {
   private let store: ClipStore
   private let worker: any PipelineWorker
   private let sweepTicker: any CaptureTicker
+  private let ocr: (any OCRQueue)?
   private let watcher: ClipboardWatcher
   /// `nil` until the host's first settings.
   private var rules: CaptureRules?
@@ -66,7 +68,8 @@ public enum PipelineFailure: Equatable, Sendable {
     ticker: any CaptureTicker,
     store: ClipStore,
     worker: any PipelineWorker,
-    sweepTicker: any CaptureTicker
+    sweepTicker: any CaptureTicker,
+    ocr: (any OCRQueue)? = nil
   ) {
     let relay = SinkRelay()
     self.watcher = ClipboardWatcher(
@@ -74,10 +77,15 @@ public enum PipelineFailure: Equatable, Sendable {
     self.store = store
     self.worker = worker
     self.sweepTicker = sweepTicker
+    self.ocr = ocr
     relay.pipeline = self
     // Counting reads the database, so it runs on the worker too.
     worker.run(
       { try? store.clipCount() }, then: { [weak self] count in self?.update(count: count) })
+    // Images that wait for OCR from before this launch (a restart, a crash,
+    // or images stored before OCR existed). OCR is not capture, so it does
+    // not wait for the host's settings.
+    ocr?.scheduleDrain()
   }
 
   /// Applies the host's settings. Call it on every accepted `settings.set`
@@ -129,7 +137,7 @@ public enum PipelineFailure: Equatable, Sendable {
     let store = self.store
     worker.run(
       { Self.process(copy, rules: rules, store: store) },
-      then: { [weak self] outcome in self?.finish(outcome.event, count: outcome.count) })
+      then: { [weak self] outcome in self?.finish(outcome) })
   }
 
   fileprivate func report(_ event: PipelineEvent) {
@@ -148,12 +156,13 @@ public enum PipelineFailure: Equatable, Sendable {
           return Outcome(event: .failed(.sweep), count: nil)
         }
       },
-      then: { [weak self] outcome in self?.finish(outcome.event, count: outcome.count) })
+      then: { [weak self] outcome in self?.finish(outcome) })
   }
 
-  private func finish(_ event: PipelineEvent, count: Int?) {
-    update(count: count)
-    onEvent?(event)
+  func finish(_ outcome: Outcome) {
+    update(count: outcome.count)
+    if outcome.imageAwaitsOCR { ocr?.scheduleDrain() }
+    onEvent?(outcome.event)
   }
 
   private func update(count: Int?) {
@@ -165,6 +174,8 @@ public enum PipelineFailure: Equatable, Sendable {
   struct Outcome: Sendable {
     var event: PipelineEvent
     var count: Int?
+    /// A clip was stored that waits for OCR (a new image).
+    var imageAwaitsOCR = false
   }
 
   /// Rules, then detection, then the store, for one copy. Runs on the
@@ -198,7 +209,8 @@ public enum PipelineFailure: Equatable, Sendable {
     do {
       let result = try store.insert(clip)
       return Outcome(
-        event: .stored(result.clip.id, isNew: result.isNew), count: try? store.clipCount())
+        event: .stored(result.clip.id, isNew: result.isNew), count: try? store.clipCount(),
+        imageAwaitsOCR: result.clip.ocrState == .pending)
     } catch {
       return Outcome(event: .failed(.store), count: nil)
     }

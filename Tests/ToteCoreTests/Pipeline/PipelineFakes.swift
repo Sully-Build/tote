@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @testable import ToteCore
 
@@ -53,21 +54,31 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
   private(set) var events: [PipelineEvent] = []
   private(set) var changes = 0
 
-  init(store: ClipStore, clock: ManualClock, worker: any PipelineWorker = ImmediateWorker()) {
+  init(
+    store: ClipStore, clock: ManualClock, worker: any PipelineWorker = ImmediateWorker(),
+    ocr: (any OCRQueue)? = nil
+  ) {
     self.store = store
     self.storeClock = clock
     self.worker = worker
     pipeline = CapturePipeline(
       pasteboard: pasteboard, frontmost: frontmost, clock: captureClock, ticker: pollTicker,
-      store: store, worker: worker, sweepTicker: sweepTicker)
+      store: store, worker: worker, sweepTicker: sweepTicker, ocr: ocr)
     pipeline.onEvent = { [unowned self] in events.append($0) }
     pipeline.onChange = { [unowned self] in changes += 1 }
   }
 
-  static func inMemory(worker: any PipelineWorker = ImmediateWorker()) throws -> PipelineRig {
+  static func inMemory(
+    worker: any PipelineWorker = ImmediateWorker(), ocr: (any OCRQueue)? = nil
+  ) throws -> PipelineRig {
     let clock = ManualClock()
     return PipelineRig(
-      store: try StoreFixtures.inMemoryStore(clock: clock), clock: clock, worker: worker)
+      store: try StoreFixtures.inMemoryStore(clock: clock), clock: clock, worker: worker, ocr: ocr)
+  }
+
+  /// Another app copies a PNG.
+  func copyImage(_ bytes: Data = Data([0x89, 0x50, 0x4E, 0x47])) {
+    pasteboard.copy([(.png, bytes)])
   }
 
   /// Another app copies plain text.
@@ -89,4 +100,13 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
   func storedTexts() throws -> [String?] {
     try store.recentClips(limit: 100).map(\.text)
   }
+}
+
+/// Counts the drains the pipeline asks for; runs none.
+final class CountingOCRQueue: OCRQueue {
+  private let count = OSAllocatedUnfairLock(initialState: 0)
+
+  var drains: Int { count.withLock { $0 } }
+
+  func scheduleDrain() { count.withLock { $0 += 1 } }
 }
