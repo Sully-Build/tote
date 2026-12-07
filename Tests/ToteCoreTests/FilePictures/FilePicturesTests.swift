@@ -128,6 +128,24 @@ import Testing
     #expect(pictures.current(F.report, size: .card) == nil)
   }
 
+  /// S18: a file picture counts its decoded bytes against the 48 MB
+  /// budget. At cost 0 the budget would not see it, and 200 card pictures
+  /// (about 1.1 MB each) would hold about 220 MB.
+  @Test func aCardPictureCostsItsDecodedBytesInTheCache() async {
+    let big = FilePicture(image: F.image(width: 260, height: 180), kind: .content)
+    maker.set(F.report, F.stamp(), picture: big)
+    let cache = PictureCache()
+    let stored = CostLog()
+    cache.onStore = { cost in stored.append(cost) }
+    let pictures = FilePictures(maker: maker, cache: cache, sleep: Self.never)
+    _ = await pictures.load(F.report, size: .card, clipID: 1)
+    #expect(stored.all == [big.image.bytesPerRow * big.image.height])
+    #expect(stored.all.first.map { $0 > 0 } == true)
+    // A preview picture is not stored at all.
+    _ = await pictures.load(F.report, size: .preview, clipID: 1)
+    #expect(stored.all.count == 1)
+  }
+
   @Test func cardPicturesShareTheCardPictureBudget() {
     let cache = PictureCache()
     let pictures = FilePictures(maker: maker, cache: cache)
@@ -234,6 +252,18 @@ import Testing
       pictures.current(
         URL(fileURLWithPath: "/gone/\(FilePictures.answerLimit)"), size: .card) == .missing)
   }
+}
+
+/// The costs the cache was given, in order.
+final class CostLog: @unchecked Sendable {
+  private let lock = NSLock()
+  private var costs: [Int] = []
+
+  func append(_ cost: Int) {
+    lock.withLock { costs.append(cost) }
+  }
+
+  var all: [Int] { lock.withLock { costs } }
 }
 
 /// The limits the loader asked its timer for.

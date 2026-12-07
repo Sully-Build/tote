@@ -45,4 +45,31 @@ import UniformTypeIdentifiers
     #expect(ImageIOThumbnails.cacheByteLimit == 48 * 1_024 * 1_024)
     #expect(ImageIOThumbnails().cacheByteLimitInForce == ImageIOThumbnails.cacheByteLimit)
   }
+
+  /// Item R8: image cards and file cards share ONE 48 MB cache. Two caches
+  /// would allow 96 MB.
+  @Test func theLiveShelfUsesOneCacheForImageAndFileCards() throws {
+    let resources = ShelfResources.live()
+    let images = try #require(resources.thumbnails as? ImageIOThumbnails)
+    let files = try #require(resources.filePictures)
+    #expect(images.cache === files.cache)
+  }
+
+  /// An image card's thumbnail counts its bytes in the shared cache.
+  @Test func aThumbnailIsStoredWithItsBitmapBytes() throws {
+    let cache = PictureCache()
+    let costs = LockedCosts()
+    cache.onStore = { costs.append($0) }
+    let picture = try #require(
+      ImageIOThumbnails(cache: cache).thumbnail(for: .data(try Self.png(width: 800, height: 400))))
+    let cgImage = try #require(picture.cgImage(forProposedRect: nil, context: nil, hints: nil))
+    #expect(costs.all == [ImageIOThumbnails.cost(of: cgImage)])
+  }
+}
+
+final class LockedCosts: @unchecked Sendable {
+  private let lock = NSLock()
+  private var costs: [Int] = []
+  func append(_ cost: Int) { lock.withLock { costs.append(cost) } }
+  var all: [Int] { lock.withLock { costs } }
 }

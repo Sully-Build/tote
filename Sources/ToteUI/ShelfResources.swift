@@ -165,7 +165,9 @@ public struct ShelfResources {
   /// Keyed by `NSURL` or by `NSData`, whose equality compares every byte,
   /// so two small inline images never share a picture. File pictures use
   /// string keys, so the two never meet.
-  private let cache: PictureCache
+  /// Readable so a test can check the live shelf shares it with the file
+  /// cards (item R8).
+  let cache: PictureCache
 
   public init(cache: PictureCache = PictureCache()) {
     self.cache = cache

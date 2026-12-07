@@ -6,7 +6,7 @@ import Testing
 /// The real maker's metadata read on temp files (never the user's), and
 /// the rule that no file picture is written to disk. Quick Look itself
 /// does not run in tests: its pictures are on the manual checklist.
-@Suite struct QuickLookFilePicturesTests {
+@Suite(.timeLimit(.minutes(1))) struct QuickLookFilePicturesTests {
   let folder: URL
 
   init() throws {
@@ -79,6 +79,46 @@ import Testing
     #expect(QuickLookFilePictures.lookupWidth == 4)
   }
 
+  /// A dead network disk: every read blocks. Only `lookupWidth` reads hold
+  /// a thread, each on the lookup queue (never on the caller's thread),
+  /// and a read whose caller gave up before it started never runs.
+  /// Checked by counts (AGENTS.md ENV-4), with a wall-clock hang limit.
+  @Test func readsOnADeadDiskHoldAtMostFourThreadsAndCancelledOnesNeverRun() async {
+    defer { cleanUp() }
+    let disk = BlockingDisk()
+    let queue = QuickLookFilePictures.makeLookupQueue()
+    let maker = QuickLookFilePictures(stamp: disk.stamp, queue: queue)
+
+    let tasks = (0..<6).map { index in
+      Task { await maker.lookup(URL(fileURLWithPath: "/Volumes/Gone/\(index)")) }
+    }
+    let ready = await waitFor { disk.running == 4 && queue.operationCount == 6 }
+    #expect(ready)
+    if !ready { disk.release() }
+    // Give a 5th read every chance to start; none does.
+    for _ in 0..<50 { await Task.yield() }
+    #expect(disk.running == 4)
+    #expect(disk.calls == 4)
+    #expect(disk.offQueueCalls == 0)
+
+    // The two callers still waiting give up: their reads must never run.
+    for task in tasks { task.cancel() }
+    for task in tasks { _ = await task.value }
+    disk.release()
+    #expect(await waitFor { queue.operationCount == 0 })
+    #expect(disk.calls == 4)
+  }
+
+  private func waitFor(_ condition: () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(10)
+    while !condition() {
+      if clock.now > deadline { return false }
+      try? await Task.sleep(for: .milliseconds(2))
+    }
+    return true
+  }
+
   /// Pictures stay in memory (lead decision). Quick Look can save a
   /// picture to a file (`saveBestRepresentation`); no file picture code
   /// may call that or any other file write.
@@ -102,5 +142,43 @@ import Testing
         #expect(!text.contains(word), "\(file.lastPathComponent) uses \(word)")
       }
     }
+  }
+}
+
+/// A disk whose metadata reads block until released, and that counts them
+/// and checks each runs on the lookup queue.
+final class BlockingDisk: @unchecked Sendable {
+  private let lock = NSLock()
+  private let gate = DispatchSemaphore(value: 0)
+  private var callCount = 0
+  private var runningCount = 0
+  private var offQueue = 0
+  private var released = false
+
+  var calls: Int { lock.withLock { callCount } }
+  var running: Int { lock.withLock { runningCount } }
+  var offQueueCalls: Int { lock.withLock { offQueue } }
+
+  var stamp: @Sendable (String) -> FileLookup {
+    { [self] _ in
+      let isOnQueue = OperationQueue.current?.name == QuickLookFilePictures.lookupQueueName
+      let wait = lock.withLock { () -> Bool in
+        callCount += 1
+        runningCount += 1
+        if !isOnQueue { offQueue += 1 }
+        return !released
+      }
+      if wait { gate.wait() }
+      lock.withLock { runningCount -= 1 }
+      return .missing
+    }
+  }
+
+  func release() {
+    let waiting = lock.withLock { () -> Int in
+      released = true
+      return runningCount
+    }
+    for _ in 0..<waiting { gate.signal() }
   }
 }

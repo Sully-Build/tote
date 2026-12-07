@@ -38,6 +38,8 @@ struct ShelfCardView: View {
   /// not in view state.
   @State private var filePictureAnswers = 0
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
     RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
@@ -48,13 +50,26 @@ struct ShelfCardView: View {
       content
         .frame(width: theme.cardSize.width, height: theme.cardSize.height)
         .clipped()
-      if isFullBleed {
+      if hasFilePicture {
+        // A document page is mostly white: a stronger fade keeps the name
+        // and age readable on it (R8 UI review 1). File pictures only, so
+        // image and colour cards keep their look.
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0.4),
+            .init(color: .black.opacity(0.6), location: 0.72),
+            .init(color: .black.opacity(0.85), location: 1),
+          ], startPoint: .top, endPoint: .bottom)
+      } else if isFullBleed {
         // Keeps white text readable on a pale colour or a bright photo.
         LinearGradient(
           colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
       }
       footer
     }
+    // The file picture fades in when it arrives, instead of replacing the
+    // plain icon in one frame. No fade with Reduce Motion.
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: filePictureAnswers)
     .frame(width: theme.cardSize.width, height: theme.cardSize.height)
     .clipShape(shape)
     .overlay(alignment: .topTrailing) { corner }
@@ -80,6 +95,12 @@ struct ShelfCardView: View {
     case .files(let count): fileLook(count: count).isFullBleed
     default: false
     }
+  }
+
+  /// A file card that shows its file's content full-bleed.
+  private var hasFilePicture: Bool {
+    guard case .files(let count) = card.content else { return false }
+    return fileLook(count: count).isFullBleed
   }
 
   /// What a file card draws (`FileCardLook`, ToteCore): the last answer

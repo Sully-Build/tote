@@ -4,31 +4,50 @@ import QuickLookThumbnailing
 /// The real `FilePictureMaker` (item R8): file metadata from the file
 /// system, pictures from Quick Look's thumbnail service, the one Finder
 /// uses. Tote's own code never opens a file: Quick Look reads it in its
-/// own process, and the picture comes back in memory. Nothing is written
-/// to disk and nothing is logged (AGENTS.md rule 7: a path is clip content).
+/// own process, and the picture comes back in memory. Tote writes nothing
+/// to disk; macOS's Quick Look service may keep the thumbnail in its own
+/// protected system cache, as it does for Finder. Nothing is logged
+/// (AGENTS.md rule 7: a path is clip content).
 public struct QuickLookFilePictures: FilePictureMaker {
   /// Metadata reads at once. A read on a dead network disk can block its
   /// thread for minutes; this caps the threads such reads can hold, and the
   /// reads behind them wait in the queue, not on a thread.
   static let lookupWidth = 4
+  static let lookupQueueName = "Tote file picture lookups"
 
-  private static let lookups: OperationQueue = {
+  static func makeLookupQueue() -> OperationQueue {
     let queue = OperationQueue()
-    queue.name = "Tote file picture lookups"
+    queue.name = lookupQueueName
     queue.maxConcurrentOperationCount = lookupWidth
     queue.qualityOfService = .utility
     return queue
-  }()
+  }
 
-  public init() {}
+  /// One queue for the whole helper, so the cap holds across every card.
+  private static let sharedLookups = makeLookupQueue()
+
+  private let stamp: @Sendable (String) -> FileLookup
+  private let lookups: OperationQueue
+
+  public init() {
+    self.init(stamp: Self.stamp(atPath:), queue: Self.sharedLookups)
+  }
+
+  /// Tests pass a read that blocks (a dead disk) and their own queue.
+  init(stamp: @escaping @Sendable (String) -> FileLookup, queue: OperationQueue) {
+    self.stamp = stamp
+    self.lookups = queue
+  }
 
   public func lookup(_ url: URL) async -> FileLookup {
     let once = OnceAnswer<FileLookup>()
-    let operation = BlockOperation { once.finish(Self.stamp(atPath: url.path)) }
+    let stamp = stamp
+    let operation = BlockOperation { once.finish(stamp(url.path)) }
+    let lookups = lookups
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         once.install(continuation) { operation.cancel() }
-        Self.lookups.addOperation(operation)
+        lookups.addOperation(operation)
       }
     } onCancel: {
       // The caller has stopped waiting; a read not started yet never runs.

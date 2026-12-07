@@ -3,7 +3,7 @@ import os
 
 /// The memory cache of card pictures (S18): image cards' and file cards'
 /// (item R8) share it, so the two together stay inside one byte budget.
-/// Memory only: no picture is ever written to disk. `NSCache` is safe to
+/// Memory only: Tote writes no picture to disk. `NSCache` is safe to
 /// use from any thread, and lets go of pictures when memory is short.
 public final class PictureCache: @unchecked Sendable {
   /// Bitmap bytes kept (S18). By count alone, 200 screenshot thumbnails
@@ -14,6 +14,10 @@ public final class PictureCache: @unchecked Sendable {
   public static let countLimit = 200
 
   private let cache = NSCache<NSObject, AnyObject>()
+  /// Sees the cost of every store, so tests can check each picture counts
+  /// its decoded bytes against the budget (a cost of 0 would escape it).
+  /// Set before the cache is used.
+  nonisolated(unsafe) var onStore: (@Sendable (_ cost: Int) -> Void)?
 
   public init() {
     cache.countLimit = Self.countLimit
@@ -28,6 +32,7 @@ public final class PictureCache: @unchecked Sendable {
 
   /// `cost` is the picture's decoded bytes.
   public func setObject(_ object: AnyObject, forKey key: NSObject, cost: Int) {
+    onStore?(cost)
     cache.setObject(object, forKey: key, cost: cost)
   }
 
