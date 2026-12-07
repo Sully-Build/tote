@@ -57,7 +57,9 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
   try await Task.sleep(for: .seconds(3600))
 }
 
-@Suite struct OCRWorkerTests {
+/// A worker bug can leave a test waiting on a signal that never fires; the
+/// time limit turns that into a failure instead of a stuck gate.
+@Suite(.timeLimit(.minutes(1))) struct OCRWorkerTests {
   let clock = ManualClock()
   let blobs = FakeBlobStore()
 
@@ -201,7 +203,11 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
     let id = try store.insert(image("public.png", Data([1]))).clip.id
     let started = Signal()
     let release = Signal()
+    let calls = OSAllocatedUnfairLock(initialState: 0)
     let recognizer = FakeRecognizer { _ in
+      // Only the first read waits, so a second read (the bug) ends at once
+      // and fails the test instead of hanging it.
+      guard calls.withLock({ $0 += 1; return $0 }) == 1 else { return "twice" }
       started.fire()
       await release.wait()
       return "once"
