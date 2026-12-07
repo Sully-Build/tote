@@ -5,9 +5,9 @@ import AppKit
 @MainActor public final class SystemPasteboard: PasteboardSource {
   private let pasteboard: NSPasteboard
 
-  /// `.general` in production. Tests pass a private named pasteboard, so
-  /// they never touch the user's clipboard.
-  public init(_ pasteboard: NSPasteboard = .general) {
+  /// The helper passes `.general`; tests pass a private named pasteboard.
+  /// No default, so a test cannot reach the user's clipboard by mistake.
+  public init(_ pasteboard: NSPasteboard) {
     self.pasteboard = pasteboard
   }
 
@@ -42,7 +42,15 @@ import AppKit
   /// Puts items on the pasteboard as Tote's own write, so the watcher skips
   /// them instead of recording a paste from history as a new copy. Every
   /// item carries the marker, so it survives an app that keeps only one item.
+  ///
+  /// Refuses (returns false, pasteboard untouched) when there is nothing to
+  /// write, because `clearContents()` would otherwise leave the user's
+  /// clipboard empty. If `writeObjects` itself fails after the clear, the
+  /// pasteboard is left empty and the caller (S8) must report it.
   @discardableResult public func writeOwn(_ items: [CapturedCopy.Item]) -> Bool {
+    guard !items.isEmpty, items.allSatisfy({ !$0.representations.isEmpty }) else {
+      return false
+    }
     let pasteboardItems = items.map { item in
       let pasteboardItem = NSPasteboardItem()
       for representation in item.representations {

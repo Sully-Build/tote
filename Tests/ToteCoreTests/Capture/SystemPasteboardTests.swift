@@ -99,4 +99,19 @@ import Testing
       copy.items[0].data(for: PasteboardType(NSPasteboard.PasteboardType.string.rawValue))
         == Data(utf8: "user copy"))
   }
+
+  @Test(arguments: [
+    [] as [CapturedCopy.Item],
+    [.init(representations: [])] as [CapturedCopy.Item],
+  ])
+  func writeOwnRefusesNothingToWriteAndLeavesThePasteboardAlone(items: [CapturedCopy.Item]) {
+    raw.clearContents()
+    raw.setString("keep me", forType: .string)
+    defer { raw.releaseGlobally() }
+    let before = pasteboard.changeCount
+
+    #expect(pasteboard.writeOwn(items) == false)
+    #expect(pasteboard.changeCount == before)
+    #expect(raw.string(forType: .string) == "keep me")
+  }
 }
