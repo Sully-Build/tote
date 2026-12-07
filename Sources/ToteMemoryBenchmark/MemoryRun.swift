@@ -313,6 +313,7 @@ import ToteUI
     }
     let fields = [
       "RESULT", id, label, "footprint=\(reading.footprint)", "malloc=\(reading.mallocInUse)",
+      "purgeable=\(reading.purgeableInUse)",
       "cards=\(cards.count)", "cardText=\(cardText)", "thumbnails=\(thumbnails.count)",
       "thumbnailBytes=\(thumbnails.bytes)", "filePictures=\(filePictures.count)",
       "filePictureBytes=\(filePictures.bytes)", "filePictureWidest=\(filePictures.largest)",
