@@ -39,10 +39,10 @@ import Foundation
 
   public func handle(_ action: ShelfAction) {
     switch action {
-    case .paste(let id):
-      paste(.paste, id)
+    case .paste(let id, let variant):
+      paste(.paste, id, as: variant)
     case .copy(let id):
-      paste(.copy, id)
+      paste(.copy, id, as: .original)
     case .host(let actionID, let clipID):
       guard let exporter else {
         send([
@@ -78,13 +78,13 @@ import Foundation
     }
   }
 
-  private func paste(_ request: PasteRequest, _ id: Clip.ID) {
+  private func paste(_ request: PasteRequest, _ id: Clip.ID, as variant: PasteVariant) {
     let content: ClipContent
     do {
       content = try store.content(of: id)
     } catch {
       return finishPaste(.readFailed)
     }
-    finishPaste(paster.perform(request, content: content, variant: .original))
+    finishPaste(paster.perform(request, content: content, variant: variant))
   }
 }

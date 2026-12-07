@@ -45,7 +45,9 @@ public enum ShelfTool: Sendable, Hashable, CaseIterable {
 /// writes the clipboard or sends keys itself: S8 pastes and copies, and
 /// closes the notch after a paste (`NotchModel.didPaste`).
 public enum ShelfAction: Sendable, Hashable {
-  case paste(Clip.ID)
+  /// `as` is the card menu's "Paste As" pick (audit finding 2); every
+  /// other paste is `.original`.
+  case paste(Clip.ID, as: PasteVariant = .original)
   case copy(Clip.ID)
   case tool(ShelfTool)
   /// The user picked a host action on a clip (S16): the helper sends
@@ -592,14 +594,25 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   /// An entry of a card's right-click menu (`ShelfCardMenu.items`). A host
   /// entry goes through `pick`, so its guard holds for menus too; the
-  /// dividers and the Categories submenu do nothing here.
+  /// dividers and the Paste As and Categories submenus do nothing here.
   public func choose(_ item: ShelfCardMenu.Item, on id: Clip.ID) {
     switch item {
     case .host(let action): pick(action.id, on: id)
     case .pin: togglePin(id)
     case .favourite: toggleFavourite(id)
-    case .divider, .categories: break
+    case .divider, .pasteAs, .categories: break
     }
+  }
+
+  /// A pick in the card's "Paste As" submenu. Pastes nothing for a variant
+  /// the card does not offer, or while the notice hides the cards: the same
+  /// guard as a host action (`pick`).
+  public func paste(_ id: Clip.ID, as variant: PasteVariant) {
+    guard notice == nil, let card = entries.first(where: { $0.id == id })?.card,
+      ShelfCardMenu.PasteOption.offered(for: card.kind).contains(where: { $0.variant == variant })
+    else { return }
+    select(id)
+    onAction?(.paste(id, as: variant))
   }
 
   // MARK: - Notice (S16)

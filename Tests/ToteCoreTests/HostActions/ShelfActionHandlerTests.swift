@@ -57,6 +57,27 @@ import Testing
     #expect(finished == [.copied])
   }
 
+  /// Audit finding 2: the variant picked in the menu reaches the paster;
+  /// only plain text is written, so no rich type pastes the old case back.
+  @Test(arguments: [
+    (PasteVariant.plainText, "hello World"), (.uppercase, "HELLO WORLD"),
+    (.lowercase, "hello world"), (.capitalised, "Hello World"),
+  ])
+  func aPasteVariantWritesThatTextAndPastes(variant: PasteVariant, written: String) throws {
+    let id = try store.insert(
+      NewClip(
+        items: [
+          [
+            .init(type: PasteboardType("public.rtf"), data: Data("{\\rtf1 x}".utf8)),
+            .init(type: PasteboardType("public.utf8-plain-text"), data: Data("hello World".utf8)),
+          ]
+        ], kind: .text, text: "hello World", sourceApp: nil)
+    ).clip.id
+    handler.handle(.paste(id, as: variant))
+    #expect(rig.log.writes == [PasteRecentTests.written(written)])
+    #expect(finished == [.pasted])
+  }
+
   @Test func aClipThatIsGoneIsAReadFailureAndNothingIsWritten() {
     handler.handle(.paste(404))
     #expect(rig.log.entries.isEmpty)

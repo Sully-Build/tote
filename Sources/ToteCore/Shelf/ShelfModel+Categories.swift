@@ -24,6 +24,37 @@ public struct ShelfCardMenu: Sendable, Equatable {
   public var categories: [Category]
   /// The host actions this card offers now, in the host's order (S16).
   public var hostActions: [ShelfHostAction] = []
+  /// The "Paste As" submenu (audit finding 2). Empty for a card with no
+  /// text to change (an image, files), where a variant would write nothing.
+  public var pasteOptions: [PasteOption] = []
+
+  /// One entry of "Paste As". Picking it calls `ShelfModel.paste(_:as:)`.
+  public struct PasteOption: Sendable, Equatable {
+    public var variant: PasteVariant
+    public var title: String
+
+    public init(variant: PasteVariant, title: String) {
+      self.variant = variant
+      self.title = title
+    }
+
+    /// Every variant but the original, which a click or Enter already
+    /// pastes. US spelling, like the menu's "Favorites".
+    public static let all: [PasteOption] = [
+      .init(variant: .plainText, title: "Plain Text"),
+      .init(variant: .uppercase, title: "Uppercase"),
+      .init(variant: .lowercase, title: "Lowercase"),
+      .init(variant: .capitalised, title: "Capitalized"),
+    ]
+
+    /// Kinds whose clips are text: a text variant of them writes something.
+    static func offered(for kind: ClipKind) -> [PasteOption] {
+      switch kind {
+      case .text, .link, .color, .code, .json: all
+      case .image, .file: []
+      }
+    }
+  }
 
   /// One entry of the menu, in the order the view draws it (S16 review
   /// round 3: the composition is decided here, not in the view).
@@ -33,17 +64,20 @@ public struct ShelfCardMenu: Sendable, Equatable {
     case pin(title: String)
     case favourite(title: String)
     case divider
+    /// The "Paste As" submenu: `pasteOptions`.
+    case pasteAs
     /// The "Categories" submenu: `categories` plus "New Category…".
     case categories
   }
 
-  /// The host's actions for the card first, a divider only when there are
-  /// any, then Pin, Favorite, a divider and Categories.
+  /// The host's actions for the card first, then Paste As, each followed
+  /// by a divider only when it shows; then Pin, Favorite, a divider and
+  /// Categories.
   public var items: [Item] {
     let host = hostActions.map(Item.host)
-    return host + (host.isEmpty ? [] : [.divider]) + [
-      .pin(title: pinTitle), .favourite(title: favouriteTitle), .divider, .categories,
-    ]
+    let pasteAs: [Item] = pasteOptions.isEmpty ? [] : [.pasteAs]
+    return host + (host.isEmpty ? [] : [.divider]) + pasteAs + (pasteAs.isEmpty ? [] : [.divider])
+      + [.pin(title: pinTitle), .favourite(title: favouriteTitle), .divider, .categories]
   }
 }
 
@@ -194,7 +228,8 @@ extension ShelfModel {
       categories: categories.map {
         ShelfCardMenu.Category(
           id: $0.id, name: $0.name, color: $0.color, isMember: member.contains($0.id))
-      }, hostActions: actions(for: id))
+      }, hostActions: actions(for: id),
+      pasteOptions: ShelfCardMenu.PasteOption.offered(for: card.kind))
   }
 
   /// Puts the clip in the category, or takes it out when it is in it.

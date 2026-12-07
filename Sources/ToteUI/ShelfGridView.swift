@@ -139,7 +139,7 @@ struct ShelfCardCell: View {
   }
 }
 
-/// A card's right-click menu (S12, S16): draws `ShelfCardMenu.items` in
+/// A card's right-click menu (S12, S16, audit 2): draws `ShelfCardMenu.items` in
 /// order and sends each pick to `ShelfModel.choose`. Which entries show,
 /// their order and every title are decided in ToteCore.
 private struct CardMenuContent: View {
@@ -156,6 +156,12 @@ private struct CardMenuContent: View {
           Button(title) { model.choose(item, on: id) }
         case .divider:
           Divider()
+        case .pasteAs:
+          Menu("Paste As") {
+            ForEach(menu.pasteOptions, id: \.title) { option in
+              Button(option.title) { model.paste(id, as: option.variant) }
+            }
+          }
         case .categories:
           Menu("Categories") {
             ForEach(menu.categories) { category in

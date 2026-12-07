@@ -47,7 +47,7 @@ import Testing
     Row(
       name: "text with two actions", clip: 1, actions: [sendToChat, quickNote, attach],
       items: [
-        .host(sendToChat), .host(quickNote), .divider, .pin(title: "Pin"),
+        .host(sendToChat), .host(quickNote), .divider, .pasteAs, .divider, .pin(title: "Pin"),
         .favourite(title: "Add to Favorites"), .divider, .categories,
       ]),
     Row(
@@ -58,7 +58,10 @@ import Testing
       ]),
     Row(
       name: "link with no action that fits", clip: 4, actions: [quickNote, attach],
-      items: [.pin(title: "Pin"), .favourite(title: "Add to Favorites"), .divider, .categories]),
+      items: [
+        .pasteAs, .divider, .pin(title: "Pin"), .favourite(title: "Add to Favorites"), .divider,
+        .categories,
+      ]),
     Row(
       name: "no host actions", clip: 2, actions: [],
       items: [.pin(title: "Pin"), .favourite(title: "Add to Favorites"), .divider, .categories]),
@@ -69,6 +72,52 @@ import Testing
     await open(with: row.actions)
     #expect(model.menu(for: row.clip)?.items == row.items)
     #expect(model.menu(for: row.clip)?.hostActions == model.actions(for: row.clip))
+  }
+
+  // MARK: paste as (audit finding 2)
+
+  /// DESIGN.md section 2: paste as plain text, uppercase, lowercase or
+  /// capitalised, as one "Paste As" group (chief-of-staff ruling: in the
+  /// card menu, no new shortcut).
+  @Test func aTextCardOffersEveryPasteVariantButTheOriginal() async {
+    await open(with: [])
+    #expect(
+      model.menu(for: 1)?.pasteOptions == [
+        .init(variant: .plainText, title: "Plain Text"),
+        .init(variant: .uppercase, title: "Uppercase"),
+        .init(variant: .lowercase, title: "Lowercase"),
+        .init(variant: .capitalised, title: "Capitalized"),
+      ])
+  }
+
+  /// A text variant of an image or a file writes nothing, so the menu does
+  /// not offer one.
+  @Test(arguments: [Clip.ID(2), 3])
+  func anImageOrFileCardOffersNoPasteVariant(clip: Clip.ID) async {
+    await open(with: [])
+    #expect(model.menu(for: clip)?.pasteOptions == [])
+    #expect(model.menu(for: clip)?.items.contains(.pasteAs) == false)
+  }
+
+  @Test func aPasteVariantPastesThatClipThatWayAndSelectsIt() async {
+    await open(with: [])
+    model.paste(4, as: .uppercase)
+    #expect(recorder.actions == [.paste(4, as: .uppercase)])
+    #expect(model.selection == 4)
+  }
+
+  @Test func aPasteVariantTheCardDoesNotOfferPastesNothing() async {
+    await open(with: [])
+    model.paste(2, as: .plainText)
+    model.paste(99, as: .lowercase)
+    #expect(recorder.actions.isEmpty)
+  }
+
+  @Test func aPasteVariantWhileTheNoticeShowsPastesNothing() async {
+    model.offerFirstRunNotice(ledger: ShelfNoticeTests.FakeLedger(), hostName: nil)
+    await open(with: [])
+    model.paste(1, as: .plainText)
+    #expect(recorder.actions.isEmpty)
   }
 
   @Test func aCardThatIsNotShownHasNoMenu() async {
@@ -131,6 +180,7 @@ import Testing
     model.choose(.pin(title: "Pin"), on: 1)
     model.choose(.favourite(title: "Add to Favorites"), on: 1)
     model.choose(.divider, on: 1)
+    model.choose(.pasteAs, on: 1)
     model.choose(.categories, on: 1)
     await model.settle()
     #expect(model.menu(for: 1)?.pinTitle == "Unpin")
