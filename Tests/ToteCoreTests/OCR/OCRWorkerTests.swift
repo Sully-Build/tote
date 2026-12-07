@@ -332,4 +332,18 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
     #expect(await worker.drain() == 1)
     #expect(try store.clip(id: id)?.ocrText == "fast")
   }
+
+  /// The real clock when the time limit wins (review round 1): both tries
+  /// are cancelled at the limit and the clip fails.
+  @Test func theRealTimeLimitCancelsAHangingReadTwiceAndFails() async throws {
+    let store = try store()
+    let id = try store.insert(image("public.png", Data([1]))).clip.id
+    let recognizer = FakeRecognizer(FakeRecognizer.hangs)
+
+    let worker = OCRWorker(
+      store: store, recognizer: recognizer, limits: .init(timeLimit: .milliseconds(50)))
+    #expect(await worker.drain() == 1)
+    #expect(recognizer.cancelledReads == 2)
+    #expect(try store.clip(id: id)?.ocrState == .failed)
+  }
 }
