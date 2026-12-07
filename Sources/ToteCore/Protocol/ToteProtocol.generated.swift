@@ -1036,6 +1036,13 @@ extension ToteProtocol {
     /// list.
     public var skippedTypes: [String]
 
+    /// Tote's own secret checks: copies, drops and text capture whose text looks
+    /// like a card number, a private key, an API key or token, or a .env password
+    /// are not stored. Absent or true: on. False: off. Copies an app marks
+    /// private (concealed, transient or auto-generated types) and password
+    /// manager copies are never stored, whatever this says.
+    public var skipSecrets: Bool?
+
     /// What a click on a card does.
     public var clickAction: ClickAction
 
@@ -1043,8 +1050,8 @@ extension ToteProtocol {
     /// the notch if it has one, else the pill.
     public var screens: [ScreenSetting]
 
-    /// Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch,
-    /// Ctrl+Cmd+1 to 0 paste the last 10 clips).
+    /// Tote's global shortcuts. Absent: the defaults (Cmd+Shift+V opens the
+    /// notch, Ctrl+Cmd+1 to 0 paste the last 10 clips).
     public var shortcuts: Shortcuts?
 
     /// Save each screenshot macOS writes to its screenshot folder as a clip.
@@ -1062,14 +1069,16 @@ extension ToteProtocol {
     /// Creates a `Settings` from its fields.
     public init(
       paused: Bool, retention: Retention, maxItemSizeMB: Int? = nil, ignoredApps: [String],
-      skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting],
-      shortcuts: Shortcuts? = nil, screenshotHistory: Bool? = nil, theme: Theme? = nil
+      skippedTypes: [String], skipSecrets: Bool? = nil, clickAction: ClickAction,
+      screens: [ScreenSetting], shortcuts: Shortcuts? = nil, screenshotHistory: Bool? = nil,
+      theme: Theme? = nil
     ) {
       self.paused = paused
       self.retention = retention
       self.maxItemSizeMB = maxItemSizeMB
       self.ignoredApps = ignoredApps
       self.skippedTypes = skippedTypes
+      self.skipSecrets = skipSecrets
       self.clickAction = clickAction
       self.screens = screens
       self.shortcuts = shortcuts
@@ -1083,6 +1092,7 @@ extension ToteProtocol {
       case maxItemSizeMB
       case ignoredApps
       case skippedTypes
+      case skipSecrets
       case clickAction
       case screens
       case shortcuts
@@ -1097,6 +1107,7 @@ extension ToteProtocol {
       self.maxItemSizeMB = try container.decodeIfPresent(Int.self, forKey: .maxItemSizeMB)
       self.ignoredApps = try container.decode([String].self, forKey: .ignoredApps)
       self.skippedTypes = try container.decode([String].self, forKey: .skippedTypes)
+      self.skipSecrets = try container.decodeIfPresent(Bool.self, forKey: .skipSecrets)
       self.clickAction = try container.decode(ClickAction.self, forKey: .clickAction)
       self.screens = try container.decode([ScreenSetting].self, forKey: .screens)
       self.shortcuts = try container.decodeIfPresent(Shortcuts.self, forKey: .shortcuts)
@@ -1111,6 +1122,7 @@ extension ToteProtocol {
       try container.encodeIfPresent(maxItemSizeMB, forKey: .maxItemSizeMB)
       try container.encode(ignoredApps, forKey: .ignoredApps)
       try container.encode(skippedTypes, forKey: .skippedTypes)
+      try container.encodeIfPresent(skipSecrets, forKey: .skipSecrets)
       try container.encode(clickAction, forKey: .clickAction)
       try container.encode(screens, forKey: .screens)
       try container.encodeIfPresent(shortcuts, forKey: .shortcuts)

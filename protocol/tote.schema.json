@@ -361,6 +361,10 @@
           "items": { "type": "string" },
           "description": "Pasteboard types (UTIs) that are never stored, on top of the built-in list."
         },
+        "skipSecrets": {
+          "type": "boolean",
+          "description": "Tote's own secret checks: copies, drops and text capture whose text looks like a card number, a private key, an API key or token, or a .env password are not stored. Absent or true: on. False: off. Copies an app marks private (concealed, transient or auto-generated types) and password manager copies are never stored, whatever this says."
+        },
         "clickAction": {
           "$ref": "#/$defs/ClickAction",
           "description": "What a click on a card does."
@@ -372,7 +376,7 @@
         },
         "shortcuts": {
           "$ref": "#/$defs/Shortcuts",
-          "description": "Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10 clips)."
+          "description": "Tote's global shortcuts. Absent: the defaults (Cmd+Shift+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10 clips)."
         },
         "screenshotHistory": {
           "type": "boolean",

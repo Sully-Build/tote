@@ -93,6 +93,12 @@ ipcMain.handle("tote:toggle-screenshots", async () => {
   const settings = await tote.getSettings();
   return tote.setSettings({ ...settings, screenshotHistory: !settings.screenshotHistory });
 });
+// Absent means on (item R12), so the first click turns the checks off.
+ipcMain.handle("tote:toggle-secrets", async () => {
+  if (tote === undefined) return undefined;
+  const settings = await tote.getSettings();
+  return tote.setSettings({ ...settings, skipSecrets: settings.skipSecrets === false });
+});
 ipcMain.handle("tote:toggle-pause", async () => {
   if (tote === undefined) return undefined;
   const settings = await tote.getSettings();

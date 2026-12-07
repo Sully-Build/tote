@@ -157,6 +157,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored var menuPressTimer: (any NotchCancellable)?
   /// The "Deleted · Undo" bar (R6), while a delete can be undone.
   public internal(set) var undo: ShelfUndo?
+  /// The message after a tool use (R10), until its time runs out.
+  public internal(set) var toolMessage: ShelfToolMessage?
+  @ObservationIgnored var toolMessageTimer: (any NotchCancellable)?
   /// A clip was deleted or put back in the store (R6): the helper sends
   /// the host the new clip count.
   @ObservationIgnored public var onHistoryChange: (@MainActor () -> Void)?

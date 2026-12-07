@@ -44,6 +44,8 @@ import Testing
     ([.control], 0x1000),
     ([.control, .command], 0x1100),
     ([.command, .control], 0x1100),
+    ([.command, .shift], 0x0300),
+    ([.shift, .command], 0x0300),
     ([.command, .command], 0x0100),
     ([.command, .control, .option, .shift], 0x1B00),
     ([], 0),
@@ -54,15 +56,31 @@ import Testing
     #expect(HotkeyPlan.carbonModifiers(for: modifiers) == flags)
   }
 
+  /// The default plan (item R9): Cmd+Shift+V opens the notch, Ctrl+Cmd+digit
+  /// pastes. kVK_ANSI_V is 0x09; cmdKey | shiftKey is 0x0300, cmdKey |
+  /// controlKey is 0x1100.
+  static let defaultBindings: [(HotkeyCommand, HotkeyCombo)] =
+    [(.openNotch, HotkeyCombo(keyCode: 0x09, carbonModifiers: 0x0300))]
+    + digitCodes.map { _, index, code in
+      (.pasteRecent(index: index), HotkeyCombo(keyCode: code, carbonModifiers: 0x1100))
+    }
+
   @Test func theDefaultsAreElevenShortcuts() {
-    let bindings = HotkeyPlan.bindings(for: .defaults)
-    let ctrlCmd: UInt32 = 0x1100
-    #expect(bindings.count == 11)
-    #expect(bindings[.openNotch] == HotkeyCombo(keyCode: 0x09, carbonModifiers: ctrlCmd))
-    #expect(
-      bindings[.pasteRecent(index: 0)] == HotkeyCombo(keyCode: 0x12, carbonModifiers: ctrlCmd))
-    #expect(
-      bindings[.pasteRecent(index: 9)] == HotkeyCombo(keyCode: 0x1D, carbonModifiers: ctrlCmd))
+    #expect(HotkeyPlan.bindings(for: .defaults).count == 11)
+  }
+
+  @Test(arguments: defaultBindings)
+  func theDefaultPlanBindsEachCommand(command: HotkeyCommand, combo: HotkeyCombo) {
+    #expect(HotkeyPlan.bindings(for: .defaults)[command] == combo)
+  }
+
+  /// The old default is no longer in the plan unless the host sets it.
+  @Test func ctrlCmdVIsNotADefault() {
+    let ctrlCmdV = HotkeyCombo(keyCode: 0x09, carbonModifiers: 0x1100)
+    #expect(!HotkeyPlan.bindings(for: .defaults).values.contains(ctrlCmdV))
+    let hostSet = HotkeyPlan.bindings(
+      for: P.Shortcuts(openNotch: P.Hotkey(key: .v, modifiers: [.control, .command])))
+    #expect(hostSet == [.openNotch: ctrlCmdV])
   }
 
   @Test func eachShortcutIsOnItsOwn() {
