@@ -39,7 +39,8 @@ import Testing
       reply == [
         .eventError(
           P.ErrorEventMessage(
-            code: .badSettings, message: "$.settings.maxItemSizeMB: must be from 1 to 250, or absent",
+            code: .badSettings,
+            message: "$.settings.maxItemSizeMB: must be from 1 to 250, or absent",
             replyTo: "r1"))
       ])
     #expect(session.settings == .defaults)

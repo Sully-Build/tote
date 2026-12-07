@@ -17,8 +17,10 @@ import Testing
 
   @Test func aNewClipKeepsItsTags() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock)
-    let trace = try store.insert(Self.tagged("TypeError: x\n    at f (a.js:1:2)", [.error, .stackTrace]))
-      .clip.id
+    let trace = try store.insert(
+      Self.tagged("TypeError: x\n    at f (a.js:1:2)", [.error, .stackTrace])
+    )
+    .clip.id
     let plain = try store.insert(Self.tagged("hello", [])).clip.id
 
     #expect(try store.tags(of: trace) == [.error, .stackTrace])
@@ -76,7 +78,9 @@ import Testing
       try StoreSchema.migrator.migrate(pool, upTo: "v1")
       try pool.write { db in
         try db.execute(
-          sql: "INSERT INTO clips (content_hash, kind, text, copied_at) VALUES ('h', 'text', 'old', 1)")
+          sql:
+            "INSERT INTO clips (content_hash, kind, text, copied_at) VALUES ('h', 'text', 'old', 1)"
+        )
       }
     }
 

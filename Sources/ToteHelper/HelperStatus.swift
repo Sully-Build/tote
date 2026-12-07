@@ -13,12 +13,14 @@ enum HelperStatus {
   /// and `CGPreflightScreenCaptureAccess` never show a prompt (asking is
   /// S8's and S15's job, on a user action).
   ///
-  /// The clip count stays 0 until S2's store is connected here.
-  static func live() -> ToteProtocol.Status {
-    ToteProtocol.Status(
-      clipCount: 0,
-      permissions: ToteProtocol.Permissions(
-        accessibility: AXIsProcessTrusted() ? .granted : .notGranted,
-        screenRecording: CGPreflightScreenCaptureAccess() ? .granted : .notGranted))
+  /// Clip count and pasteboard access come from the capture pipeline (W1).
+  /// Without one (the store did not open) the count is 0 and
+  /// `pasteboardAccess` is absent: this helper does not watch the clipboard.
+  @MainActor static func live(pipeline: CapturePipeline?) -> ToteProtocol.Status {
+    let permissions = ToteProtocol.Permissions(
+      accessibility: AXIsProcessTrusted() ? .granted : .notGranted,
+      screenRecording: CGPreflightScreenCaptureAccess() ? .granted : .notGranted)
+    return pipeline?.status(permissions: permissions)
+      ?? ToteProtocol.Status(clipCount: 0, permissions: permissions)
   }
 }

@@ -39,7 +39,8 @@ import Testing
   static let inputs: [Input] = [
     Input(label: "one line, no separators", text: String(repeating: "a", count: tenMB)),
     Input(label: "short lines", text: String(repeating: "ab\n", count: tenMB / 3)),
-    Input(label: "prose", text: String(repeating: "the quick brown fox jumps. ", count: tenMB / 27)),
+    Input(
+      label: "prose", text: String(repeating: "the quick brown fox jumps. ", count: tenMB / 27)),
     Input(label: "digits and dashes", text: String(repeating: "4111-1111 ", count: tenMB / 10)),
     Input(label: ".env lines", text: String(repeating: "NAME=value\n", count: tenMB / 11)),
     Input(

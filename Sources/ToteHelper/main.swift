@@ -48,13 +48,50 @@ case .run(let dataDir, let headless):
 
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
-  let session = HelperSession(status: HelperStatus.live)
+
+  // MARK: W1 capture pipeline (begin)
+  // Clipboard capture -> rules -> detection -> store. Every decision is in
+  // ToteCore's `CapturePipeline`; this block only builds the real adapters.
+  // Nothing is read until the host's first settings.set (the host may have
+  // saved `paused: true`), and the retention sweep waits for them too.
+  // Merge note: S8 also opens the store here. Keep one `ClipStore` instance
+  // and pass it to both the pipeline and the paster.
+  let store = try? ClipStore(dataDir: URL(fileURLWithPath: dataDir, isDirectory: true))
+  if store == nil {
+    // Path only; it is the host's choice, not clipboard content.
+    FileHandle.standardError.write(Data("ToteHelper: cannot open the store in \(dataDir)\n".utf8))
+  }
+  let pipeline = store.map { store in
+    CapturePipeline(
+      pasteboard: SystemPasteboard(.general), frontmost: SystemFrontmostApp(),
+      clock: SystemCaptureClock(), ticker: MainRunLoopTicker(), store: store,
+      worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker())
+  }
+  let session = HelperSession(status: {
+    MainActor.assumeIsolated { HelperStatus.live(pipeline: pipeline) }
+  })
+  if let pipeline {
+    session.onSettingsReceived = { settings in
+      MainActor.assumeIsolated { pipeline.apply(settings) }
+    }
+    session.onPasteboardRequestAccess = { request in
+      MainActor.assumeIsolated { pipeline.answer(request) }
+    }
+    // A new clip or a sweep: send the count now, not at the next 2 s tick.
+    pipeline.onChange = { StdioHost.current?.refreshStatus() }
+    pipeline.onEvent = { event in
+      // Failures only, and only the step: never content (AGENTS.md rule 7).
+      if case .failed(let step) = event {
+        FileHandle.standardError.write(Data("ToteHelper: \(step) step failed\n".utf8))
+      }
+    }
+  }
+  // MARK: W1 capture pipeline (end)
+
   let notch = NotchWindowController(
     settings: NotchScreenSettings(screens: session.settings.screens))
   session.onSettingsChange = { settings in
     notch.update(settings: NotchScreenSettings(screens: settings.screens))
-    // S3/S4 connect capture and rules here (paused, ignoredApps,
-    // skippedTypes, maxItemSizeMB); S2 connects retention.
   }
   let host = StdioHost(session: session)
   StdioHost.current = host

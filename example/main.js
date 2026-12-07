@@ -39,6 +39,13 @@ app.whenReady().then(() => {
     dataDir: path.join(app.getPath("userData"), "tote"),
     actions: [{ id: "log", label: "Log in example", types: ["any"] }],
   });
+  // The helper captures nothing until the host's first settings arrive (a
+  // real host passes its saved settings to startTote). This example has none
+  // saved, so it sends the helper's defaults back to start capture.
+  tote
+    .getSettings()
+    .then((settings) => tote?.setSettings(settings))
+    .catch((error) => show("error", error));
   tote.on("status", (status) => show("status", status));
   tote.on("error", (error) => show("error", error));
   // Shows the clip's id and kind only: clip text stays out of logs (AGENTS.md rule 7).

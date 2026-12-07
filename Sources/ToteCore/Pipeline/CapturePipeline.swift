@@ -76,7 +76,8 @@ public enum PipelineFailure: Equatable, Sendable {
     self.sweepTicker = sweepTicker
     relay.pipeline = self
     // Counting reads the database, so it runs on the worker too.
-    worker.run({ try? store.clipCount() }, then: { [weak self] count in self?.update(count: count) })
+    worker.run(
+      { try? store.clipCount() }, then: { [weak self] count in self?.update(count: count) })
   }
 
   /// Applies the host's settings. Call it on every accepted `settings.set`

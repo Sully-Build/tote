@@ -314,5 +314,7 @@ final class FailingBlobStore: BlobStore {
   func read(hash: String) throws -> Data { throw WriteFailed() }
   func remove(hash: String) throws {}
   func allHashes() throws -> Set<String> { [] }
-  func url(for hash: String) -> URL { URL(fileURLWithPath: "/failing").appendingPathComponent(hash) }
+  func url(for hash: String) -> URL {
+    URL(fileURLWithPath: "/failing").appendingPathComponent(hash)
+  }
 }
