@@ -4,7 +4,8 @@
 //
 //   ToteMemoryBenchmark seed <folder>      fill <folder> with 10,000 clips
 //   ToteMemoryBenchmark measure <folder> [--inspect <dir>] [--no-view]
-//   ToteMemoryBenchmark clean <folder>     remove a folder `seed` made
+//   ToteMemoryBenchmark ocr <folder>       OCR memory alone (20 text screenshots)
+//   ToteMemoryBenchmark clean <folder>     remove a folder `seed` or `ocr` made
 //
 // `measure` changes the store (it adds 1,000 copies): give each run its
 // own copy of the seeded folder. It never reads or writes the real
@@ -32,6 +33,18 @@ case "seed":
     fail(error)
   }
   print("seeded \(Seeder.clipCount) clips")
+
+case "ocr":
+  // `ocr <folder>`: OCR memory alone (a new or empty folder).
+  Task {
+    do {
+      try await OCRRun.run(folder)
+      exit(0)
+    } catch {
+      fail(error)
+    }
+  }
+  dispatchMain()
 
 case "clean":
   do {

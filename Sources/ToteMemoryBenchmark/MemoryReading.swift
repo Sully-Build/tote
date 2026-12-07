@@ -46,6 +46,21 @@ struct MemoryReading: Sendable {
   }
 }
 
+extension MemoryReading {
+  /// The highest footprint of this process so far.
+  static func peakFootprint() -> Int {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    return result == KERN_SUCCESS ? Int(info.ledger_phys_footprint_peak) : 0
+  }
+}
+
 /// Megabytes with one decimal, for the report.
 func megabytes(_ bytes: Int) -> String {
   let tenths = (bytes * 10 + 524_288) / 1_048_576

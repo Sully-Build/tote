@@ -49,17 +49,11 @@ public struct VisionTextRecognizer: TextRecognizer {
     // from search.
     request.automaticallyDetectsLanguage = true
 
-    // At most `OCRPicture.maxPixelSize` on the long side (R14b), decoded
-    // here so Vision never works on the full image.
-    let picture = try OCRPicture.make(image)
-    onPicture?(picture)
-    let handler = VNImageRequestHandler(cgImage: picture)
-
     let cancel = CancelBox(request)
-    try await withTaskCancellationHandler {
-      beforePerform?()
+    let lines = try await withTaskCancellationHandler {
       do {
-        try handler.perform([request])
+        return try Self.recognize(
+          image, with: request, onPicture: onPicture, beforePerform: beforePerform)
       } catch {
         // A cancelled read reports cancellation, whatever Vision threw while
         // it stopped (an `e5rtError` was seen under load), so the caller
@@ -80,9 +74,31 @@ public struct VisionTextRecognizer: TextRecognizer {
     // A request cancelled mid-read can end without an error and with part of
     // the text; that text must not be stored as the full result.
     try Task.checkCancellation()
-
-    let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     return lines.joined(separator: "\n")
+  }
+
+  /// The blocking part of a read: the picture, Vision, the lines.
+  ///
+  /// The picture is at most `OCRPicture.maxPixelSize` on its long side
+  /// (R14b), decoded here so Vision never works on the full image.
+  ///
+  /// All of it runs in its own autorelease pool (R14b). Vision autoreleases
+  /// large objects, and a worker thread may not drain its pool between
+  /// reads: 20 reads of text-heavy 2,880 x 1,800 screenshots in a loop with
+  /// no pool left 160 to 280 MB (peak 278 to 386 MB, over the 250 MB cap);
+  /// with a pool per read 86 to 102 MB (peak 205 to 222 MB).
+  static func recognize(
+    _ image: OCRImage, with request: VNRecognizeTextRequest,
+    onPicture: (@Sendable (CGImage) -> Void)?, beforePerform: (@Sendable () -> Void)?
+  ) throws -> [String] {
+    try autoreleasepool {
+      let picture = try OCRPicture.make(image)
+      onPicture?(picture)
+      let handler = VNImageRequestHandler(cgImage: picture)
+      beforePerform?()
+      try handler.perform([request])
+      return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    }
   }
 }
 
