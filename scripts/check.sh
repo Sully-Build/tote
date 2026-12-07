@@ -119,8 +119,13 @@ else
 fi
 
 # --- protocol (added by S1) ---------------------------------------------------
+# protocol:test runs the generator's own tests, including the proof that
+# protocol:check fails on stale files; protocol:check then compares the
+# committed Swift and TypeScript with what the schema generates.
 if has_npm_script . "protocol:check"; then
   if [[ -f package-lock.json ]]; then npm_deps .; fi
+  has_npm_script . "protocol:test" || fail "./package.json has 'protocol:check' but no 'protocol:test' script"
+  step "protocol tests" npm run protocol:test
   step "protocol:check" npm run protocol:check
 elif [[ -f protocol/tote.schema.json ]]; then
   fail "protocol/tote.schema.json exists but ./package.json has no 'protocol:check' script"

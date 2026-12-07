@@ -63,8 +63,10 @@ EOF
 expect "failing Swift test fails the gate" 1 "FAIL: swift test"
 restore "$swift_test"
 
+# Uses the real schema once there is one, so the earlier steps (the protocol
+# round-trip tests read it) still pass and only the missing script fails.
 mkdir -p "$COPY/protocol"
-printf '{}\n' >"$COPY/protocol/tote.schema.json"
+[[ -f "$COPY/protocol/tote.schema.json" ]] || printf '{}\n' >"$COPY/protocol/tote.schema.json"
 had_root_package=0
 if [[ -f "$COPY/package.json" ]]; then
   had_root_package=1
@@ -77,6 +79,13 @@ if [[ -f "$ROOT/protocol/tote.schema.json" ]]; then
   restore protocol/tote.schema.json
 else
   rm "$COPY/protocol/tote.schema.json"
+fi
+
+if [[ -f "$COPY/protocol/tote.schema.json" ]]; then
+  generated="npm/src/protocol.generated.ts"
+  printf '// hand edit\n' >>"$COPY/$generated"
+  expect "stale generated protocol file fails the gate" 1 "FAIL: protocol:check"
+  restore "$generated"
 fi
 
 hang_test="npm/test/selftest-hang.test.ts"
