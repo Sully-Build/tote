@@ -345,6 +345,32 @@ import Testing
     #expect(model.cardMenu == nil)
   }
 
+  /// Review round 1 (must-fix): a Control-click opens the menu with its
+  /// corner at the pointer, and its own mouse-up comes after. If the
+  /// pointer slid onto the first row meanwhile, that release must not pick
+  /// (it would send the clip to the host by mistake). The next real click
+  /// does pick.
+  @Test func theControlClicksOwnReleasePicksNothing() async throws {
+    await open()
+    model.hover(1, inside: true)
+    // The monitor sees the press before the panel opens the menu.
+    model.menuPointerDown(at: CGPoint(x: 100, y: 800))
+    #expect(model.rightClick(at: CGPoint(x: 100, y: 800)))
+    let kinds = items.map(\.rowKind)
+    let height = ToteMenuMetrics.height(of: kinds)
+    let frame = CGRect(x: 100, y: 800 - height, width: 200, height: height)
+    model.setCardMenuFrames([frame])
+    let first = ToteMenuLayout.rowFrames(kinds, in: frame)[0]
+    let onFirst = CGPoint(x: first.minX + 8, y: first.midY)
+    model.menuPointerMoved(to: onFirst)
+    model.menuPointerUp(at: onFirst)
+    #expect(recorder.actions.isEmpty)
+    #expect(model.cardMenu != nil)
+    model.menuPointerDown(at: onFirst)
+    model.menuPointerUp(at: onFirst)
+    #expect(recorder.actions == [.host(actionID: "send-to-chat", clipID: 1)])
+  }
+
   /// A click on a row picks it; the hover timer runs on the shelf's clock.
   @Test func pointerHoverAndClickPick() async throws {
     await open()
@@ -362,6 +388,7 @@ import Testing
     #expect(model.cardMenu?.state.highlights == [pasteAs, nil])
     let pin = try row("Pin")
     model.menuPointerMoved(to: CGPoint(x: rows[pin].minX + 10, y: rows[pin].midY))
+    model.menuPointerDown(at: CGPoint(x: rows[pin].minX + 10, y: rows[pin].midY))
     model.menuPointerUp(at: CGPoint(x: rows[pin].minX + 10, y: rows[pin].midY))
     await model.settle()
     #expect(model.cardMenu == nil)

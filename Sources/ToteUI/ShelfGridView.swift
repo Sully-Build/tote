@@ -149,8 +149,9 @@ struct ShelfCardCell: View {
       .onAppear { model.cardAppeared(card.id) }
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
-      // The native context menu gave VoiceOver "Show Menu"; Tote's menu
-      // keeps that action.
-      .accessibilityAction(named: "Show Menu") { cardMenu.open() }
+      // The native context menu gave VoiceOver its standard show-menu
+      // action (VO-Shift-M); Tote's menu keeps it, with the first row lit so
+      // VoiceOver has a row to start on.
+      .accessibilityAction(.showMenu) { cardMenu.open(fromKeyboard: true) }
   }
 }

@@ -17,14 +17,39 @@ import ToteCore
 /// (`NotchModel.allowsKey`, B1), and `holdsKeyFocus` counts them, so a
 /// paste waits for them like for the shelf panel.
 @MainActor final class ToteMenuWindows {
-  /// Shows or hides a panel. Tests pass one that does nothing, so no
-  /// window reaches the screen.
+  /// Shows, hides and fades a panel. Tests pass one that does nothing, so
+  /// no window reaches the screen.
   struct Presenter {
     var show: @MainActor (NSWindow) -> Void
     var hide: @MainActor (NSWindow) -> Void
+    /// Fades a closing panel out, then calls `done` (which hides it).
+    var fadeOut: @MainActor (NSWindow, _ done: @escaping @MainActor () -> Void) -> Void
+
+    static let fadeDuration: TimeInterval = 0.15
 
     static let screen = Presenter(
-      show: { $0.orderFrontRegardless() }, hide: { $0.orderOut(nil) })
+      show: { window in
+        // Replaces a fade still running on this panel.
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = 0
+          window.animator().alphaValue = 1
+        }
+        window.orderFrontRegardless()
+      },
+      hide: { $0.orderOut(nil) },
+      fadeOut: { window, done in
+        // No fade with Reduce Motion, and none for a key panel: a paste
+        // waits until no Tote panel is key (B1), so it goes at once.
+        guard window.isVisible, !window.isKeyWindow,
+          !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else { return done() }
+        NSAnimationContext.runAnimationGroup { context in
+          context.duration = fadeDuration
+          window.animator().alphaValue = 0
+        } completionHandler: {
+          MainActor.assumeIsolated { done() }
+        }
+      })
   }
 
   private let presenter: Presenter
@@ -32,6 +57,9 @@ import ToteCore
   private(set) var panels: [NotchPanel] = []
   private var contents: [ToteMenuContentView] = []
   private(set) var shownCount = 0
+  /// Bumped by every show and close: a fade that ends after the menu
+  /// opened again must not hide it.
+  private var generation = 0
   /// Measured widths by level content, so a highlight change does not
   /// measure again.
   private var widths: [WidthKey: CGFloat] = [:]
@@ -58,6 +86,7 @@ import ToteCore
   ) -> [CGRect] {
     let widths = levels.map { width(of: $0, theme: theme, cornerRadius: cornerRadius) }
     let frames = ToteMenuLayout.frames(of: levels, widths: widths, anchor: anchor, screen: screen)
+    generation += 1
     while panels.count < frames.count { addPanel() }
     for (index, frame) in frames.enumerated() {
       let panel = panels[index]
@@ -66,6 +95,7 @@ import ToteCore
           level: levels[index], theme: theme, cornerRadius: cornerRadius, width: frame.width))
       contents[index].onPress = { row in onPress(index, row) }
       panel.allowsKey = allowsKey
+      panel.ignoresMouseEvents = false
       if panel.frame != frame { panel.setFrame(frame, display: true) }
       presenter.show(panel)
     }
@@ -74,9 +104,23 @@ import ToteCore
     return frames
   }
 
+  /// Closes the menu: at once it may no longer take key or the mouse, then
+  /// it fades out over 0.15 s (UI review round 1; as a macOS menu after a
+  /// pick) and hides. A submenu closing while the menu stays open goes at
+  /// once, in `show`.
   func hide() {
-    for panel in panels { hidePanel(panel) }
+    guard shownCount > 0 else { return }
     shownCount = 0
+    generation += 1
+    let closing = generation
+    for panel in panels {
+      panel.allowsKey = false
+      panel.ignoresMouseEvents = true
+      presenter.fadeOut(panel) { [weak self, weak panel] in
+        guard let self, let panel, self.generation == closing else { return }
+        self.presenter.hide(panel)
+      }
+    }
   }
 
   private func hidePanel(_ panel: NotchPanel) {
@@ -137,9 +181,10 @@ struct CardMenuOpener {
   let model: ShelfModel
   let id: Clip.ID
 
-  /// Opens the card menu at this card's three dots.
-  @MainActor func open() {
-    model.openCardMenu(for: id, at: .moreButton)
+  /// Opens the card menu at this card's three dots. From the keyboard or
+  /// VoiceOver, its first row is lit.
+  @MainActor func open(fromKeyboard: Bool = false) {
+    model.openCardMenu(for: id, at: .moreButton, fromKeyboard: fromKeyboard)
   }
 }
 

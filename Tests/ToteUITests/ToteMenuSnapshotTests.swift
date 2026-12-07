@@ -60,11 +60,12 @@ import Testing
   }
 
   /// The text card's menu from a real shelf: two host actions first.
-  private func cardMenu(highlights: [Int?] = [nil]) async throws -> ToteMenuState<
-    ShelfCardMenu.Command
-  > {
+  private func cardMenu(highlights: [Int?] = [nil], canDelete: Bool = false) async throws
+    -> ToteMenuState<ShelfCardMenu.Command>
+  {
     let model = ShelfModel(
       source: StaticShelfSource(ShelfFixtures.items, categories: ShelfViewSnapshotTests.categories),
+      deleter: canDelete ? ShelfUndoBarSnapshotTests.Deleter() : nil,
       now: { ShelfFixtures.now }, calendar: ShelfFixtures.calendar)
     model.hostActions = [HostButtonSnapshotTests.chat, HostButtonSnapshotTests.quickNote]
     model.opened()
@@ -140,6 +141,18 @@ import Testing
     assert(
       image(state, anchor: Self.anchor, patch: Self.patch, host: HostLookSnapshotTests.teal),
       named: "theme-teal-lit")
+  }
+
+  /// R6's Delete in Tote's menu (merge with main): last, after its own
+  /// separator, in red; Pin lit.
+  @Test func theDeleteRow() async throws {
+    let state = try await cardMenu(highlights: [5], canDelete: true)
+    #expect(state.levels[0].rows.last?.title == "Delete")
+    #expect(state.levels[0].rows.last?.isDestructive == true)
+    #expect(state.levels[0].rows.dropLast().last?.kind == .separator)
+    assert(
+      image(state, anchor: Self.anchor, patch: CGRect(x: 400, y: 520, width: 460, height: 400)),
+      named: "card-delete")
   }
 
   /// Opened near the right edge of the screen: the menu lines up to the

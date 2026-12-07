@@ -11,6 +11,8 @@ import Testing
   final class Shown {
     var visible: Set<ObjectIdentifier> = []
     var key: Set<ObjectIdentifier> = []
+    /// Fades started and not yet ended: each ends when the test runs it.
+    var fades: [@MainActor () -> Void] = []
   }
 
   let shown = Shown()
@@ -19,7 +21,8 @@ import Testing
     ToteMenuWindows(
       presenter: .init(
         show: { [shown] in shown.visible.insert(ObjectIdentifier($0)) },
-        hide: { [shown] in shown.visible.remove(ObjectIdentifier($0)) }),
+        hide: { [shown] in shown.visible.remove(ObjectIdentifier($0)) },
+        fadeOut: { [shown] _, done in shown.fades.append(done) }),
       isKey: { [shown] in shown.key.contains(ObjectIdentifier($0)) })
   }
 
@@ -67,7 +70,45 @@ import Testing
       allowsKey: true, onPress: { _, _ in })
     #expect(shown.visible == [ObjectIdentifier(windows.panels[0])])
     windows.hide()
+    for fade in shown.fades { fade() }
     #expect(shown.visible.isEmpty)
+  }
+
+  /// UI review round 1: the menu fades out over 0.15 s when it closes, as
+  /// a macOS menu does after a pick. During the fade it can no longer take
+  /// key (B1) or the mouse (a click goes through to what is under it).
+  @Test func closingFadesThenHides() {
+    let windows = windows()
+    windows.show(
+      levels([8, nil]), anchor: .zero, screen: Self.screen, theme: ShelfTheme(),
+      cornerRadius: 12, allowsKey: true, onPress: { _, _ in })
+    windows.hide()
+    #expect(shown.fades.count == 2)
+    #expect(shown.visible.count == 2)
+    #expect(windows.panels.allSatisfy { !$0.canBecomeKey && $0.ignoresMouseEvents })
+    // A second close while fading starts nothing new.
+    windows.hide()
+    #expect(shown.fades.count == 2)
+    for fade in shown.fades { fade() }
+    #expect(shown.visible.isEmpty)
+  }
+
+  /// A menu that opens again during the fade (a right click on another
+  /// card) stays: the old fade's end does not hide it.
+  @Test func openingDuringTheFadeKeepsTheMenu() {
+    let windows = windows()
+    let show = {
+      _ = windows.show(
+        self.levels([nil]), anchor: .zero, screen: Self.screen, theme: ShelfTheme(),
+        cornerRadius: 12, allowsKey: true, onPress: { _, _ in })
+    }
+    show()
+    windows.hide()
+    show()
+    for fade in shown.fades { fade() }
+    #expect(shown.visible == [ObjectIdentifier(windows.panels[0])])
+    #expect(!windows.panels[0].ignoresMouseEvents)
+    #expect(windows.panels[0].canBecomeKey)
   }
 
   /// B1's rule: a menu panel may become key only while the shelf may, and
@@ -100,6 +141,42 @@ import Testing
     shown.key.insert(ObjectIdentifier(windows.panels[0]))
     #expect(windows.holdsKeyFocus)
     #expect(controller.holdsKeyFocus)
+  }
+
+  /// Review round 1 (finding 3): the controller gives the menu panels the
+  /// shelf's own key rule, `NotchModel.allowsKey(on:)` (B1). A shelf a drag
+  /// opened (R2b) may not take key, so neither may its menu; after the
+  /// shortcut it may; a closed notch hides the menu and clears its frames.
+  @Test func theControllerGivesTheMenuTheShelfsKeyRule() async throws {
+    let laptop = NotchKeyAbilityTests.laptop
+    let notch = NotchModel(scheduler: TaskNotchScheduler())
+    notch.update(screens: [laptop], settings: NotchScreenSettings())
+    let shelf = ShelfModel(
+      source: StaticShelfSource(ShelfFixtures.items), now: { ShelfFixtures.now },
+      calendar: ShelfFixtures.calendar)
+    shelf.opened()
+    await shelf.settle()
+    let windows = windows()
+    let anchor = CGRect(x: 600, y: 800, width: 0, height: 0)
+    func present() {
+      NotchWindowController.presentCardMenu(of: shelf, notch: notch, in: windows) { _, _ in anchor }
+    }
+
+    notch.openForDrag(on: laptop.id)
+    shelf.openCardMenu(for: 2, at: .point(anchor.origin))
+    present()
+    #expect(windows.shownCount == 1)
+    #expect(!windows.panels[0].canBecomeKey)
+    #expect(shelf.cardMenu?.state.frames == [windows.panels[0].frame])
+
+    notch.openFromShortcut(pointerAt: CGPoint(x: 700, y: 900))
+    present()
+    #expect(windows.panels[0].canBecomeKey)
+
+    notch.escape()
+    present()
+    #expect(windows.shownCount == 0)
+    #expect(!windows.panels[0].canBecomeKey)
   }
 
   /// The menu panel is above the notch, takes the mouse everywhere on it,

@@ -137,29 +137,63 @@ import Testing
 
   // MARK: clicks
 
+  /// A click in the menu: the press and the release.
+  func click(_ menu: inout ToteMenuState<String>, at point: CGPoint) -> ToteMenuOutcome<String> {
+    _ = menu.pointerDown(at: point)
+    return menu.pointerUp(at: point).outcome
+  }
+
+  /// The click that opened the menu (a Control-click is a left click) ends
+  /// with its own release, maybe after the pointer slid onto a row. That
+  /// release never picks: only a release whose press came while the menu
+  /// was open does.
+  @Test func theOpeningClicksReleaseNeverPicks() {
+    var menu = state([nil])
+    let send = F.center(of: 0, in: root)
+    _ = menu.pointerMoved(to: send)
+    #expect(menu.pointerUp(at: send).outcome == .none)
+    #expect(menu.highlights == [0])
+    // A second release with no new press picks nothing either.
+    #expect(menu.pointerUp(at: send).outcome == .none)
+    #expect(click(&menu, at: send) == .pick("send"))
+  }
+
+  /// Press on one row, slide, release on another: the release picks, as a
+  /// macOS menu does.
+  @Test func aPressInTheMenuThenAReleaseOnAnotherRowPicksThatRow() {
+    var menu = state([nil])
+    _ = menu.pointerDown(at: F.center(of: 4, in: root))
+    #expect(menu.pointerUp(at: F.center(of: 6, in: root)).outcome == .pick("fav"))
+  }
+
+  /// A press outside closes the menu; its release finds no press to end.
+  @Test func aPressOutsideDoesNotArmARelease() {
+    var menu = state([nil])
+    _ = menu.pointerDown(at: CGPoint(x: 900, y: 100))
+    #expect(menu.pointerUp(at: F.center(of: 4, in: root)).outcome == .none)
+  }
+
   @Test func aClickOnAnItemPicksIt() {
     var menu = state([nil])
-    #expect(menu.pointerUp(at: F.center(of: 6, in: root)).outcome == .pick("fav"))
+    #expect(click(&menu, at: F.center(of: 6, in: root)) == .pick("fav"))
   }
 
   @Test func aClickOnASeparatorOrADisabledItemDoesNothing() {
     var menu = state([nil])
-    #expect(menu.pointerUp(at: F.center(of: 3, in: root)).outcome == .none)
-    #expect(menu.pointerUp(at: F.center(of: 5, in: root)).outcome == .none)
+    #expect(click(&menu, at: F.center(of: 3, in: root)) == .none)
+    #expect(click(&menu, at: F.center(of: 5, in: root)) == .none)
   }
 
   @Test func aClickOnASubmenuRowOpensItAtOnce() {
     var menu = state([nil])
-    let step = menu.pointerUp(at: F.center(of: 8, in: root))
-    #expect(step.outcome == .none)
+    #expect(click(&menu, at: F.center(of: 8, in: root)) == .none)
     #expect(menu.highlights == [8, nil])
   }
 
   @Test func aClickInASubmenuPicksItsItem() {
     let sub = submenuFrame(of: 8, items: F.categories)
     var menu = state([8, nil], frames: [root, sub])
-    #expect(
-      menu.pointerUp(at: F.center(of: 1, in: sub, items: F.categories)).outcome == .pick("c2"))
+    #expect(click(&menu, at: F.center(of: 1, in: sub, items: F.categories)) == .pick("c2"))
   }
 
   @Test func aPressOutsideEveryMenuClosesIt() {

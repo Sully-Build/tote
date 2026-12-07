@@ -331,7 +331,9 @@ struct MoreButton: View {
   let menu: CardMenuOpener
 
   var body: some View {
-    Button(action: menu.open) {
+    Button {
+      menu.open()
+    } label: {
       CardButtonFace(symbol: Self.symbol, isVertical: true)
     }
     .buttonStyle(.plain)

@@ -309,6 +309,10 @@ import ToteCore
     if let shelf, let screen = model.openScreen, model.size(on: screen) != shelf.size {
       model.resize(to: shelf.size)
     }
+    // Before the loop orders any panel out (review round 1): the menu's
+    // panels are hidden and may no longer take key, so AppKit cannot hand
+    // key focus to them when the shelf panel resigns it.
+    showCardMenu()
     for (screen, panel) in panels {
       panel.ignoresMouseEvents = !model.acceptsMouse(on: screen)
       let preview = previewPanels[screen]
@@ -338,7 +342,6 @@ import ToteCore
         window.orderFrontRegardless()
       }
     }
-    showCardMenu()
     // After the whole pass, so no waiting paste runs while a panel later in
     // the loop is still key.
     checkKeyFocusReleased()
@@ -347,21 +350,32 @@ import ToteCore
   // MARK: - Card menu (R4a)
 
   /// Shows the shelf's open card menu on the open screen, or hides it.
-  /// The panels' frames go back to the shelf (hover and clicks) and to the
-  /// notch (the menu counts as inside the open shelf).
   private func showCardMenu() {
-    guard let shelf, let resources, let menu = shelf.cardMenu, let screen = model.openScreen,
+    Self.presentCardMenu(of: shelf, notch: model, in: menuWindows) { [self] menu, placement in
+      anchorRect(for: menu, on: placement)
+    }
+    if shelf?.cardMenu == nil { menuAnchor = nil }
+  }
+
+  /// The card menu's panels follow the shelf's menu and the notch. They
+  /// may become key exactly when the shelf may (`NotchModel.allowsKey`,
+  /// B1; false for a shelf a drag opened, R2b). Their frames go back to the
+  /// shelf (hover and clicks) and to the notch (the menu counts as inside
+  /// the open shelf). Static so a test can run it on panels never shown.
+  static func presentCardMenu(
+    of shelf: ShelfModel?, notch model: NotchModel, in windows: ToteMenuWindows,
+    anchor: (CardMenu, NotchPlacement) -> CGRect
+  ) {
+    guard let shelf, let menu = shelf.cardMenu, let screen = model.openScreen,
       let placement = model.placements.first(where: { $0.screen.id == screen })
     else {
-      menuAnchor = nil
-      menuWindows.hide()
+      windows.hide()
       model.setMenuFrames([])
       return
     }
-    let anchor = anchorRect(for: menu, on: placement)
-    let frames = menuWindows.show(
-      menu.state.levels, anchor: anchor, screen: placement.screen.frame,
-      theme: ShelfTheme(host: shelf.theme, cardSize: resources.theme.cardSize),
+    let frames = windows.show(
+      menu.state.levels, anchor: anchor(menu, placement), screen: placement.screen.frame,
+      theme: ShelfTheme(host: shelf.theme),
       cornerRadius: ToteMenuMetrics.cornerRadius(host: shelf.theme.cornerRadius),
       allowsKey: model.allowsKey(on: screen),
       onPress: { [weak shelf] level, row in shelf?.activateMenuRow(level: level, row: row) })

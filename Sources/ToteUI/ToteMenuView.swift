@@ -62,8 +62,10 @@ struct ToteMenuLevelView: View {
         .truncationMode(.tail)
       Spacer(minLength: 20)
       if row.kind == .submenu {
+        // Lighter than the title, as macOS draws it (UI review round 1).
         Image(systemName: "chevron.right")
-          .font(.system(size: 10, weight: .bold))
+          .font(.system(size: 10, weight: .semibold))
+          .opacity(row.isLit ? 1 : 0.6)
       }
     }
     .padding(.horizontal, 8)
@@ -72,7 +74,9 @@ struct ToteMenuLevelView: View {
     .background {
       if row.isLit {
         RoundedRectangle(
-          cornerRadius: max(0, cornerRadius - ToteMenuMetrics.padding), style: .continuous
+          // Never quite square, also inside a square host's menu (UI
+          // review round 1).
+          cornerRadius: max(2, cornerRadius - ToteMenuMetrics.padding), style: .continuous
         )
         .fill(theme.accent)
       }

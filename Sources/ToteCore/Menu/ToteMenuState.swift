@@ -92,6 +92,9 @@ public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
   public private(set) var frames: [CGRect] = []
   private var lastPointer: CGPoint?
   private var hoverPending = false
+  /// A button went down in the menu since it opened: the next release
+  /// ends that press. See `pointerUp(at:)`.
+  private var pressedInMenu = false
 
   /// A menu opened from the keyboard lights its first row; one opened with
   /// the pointer lights nothing, as on macOS.
@@ -185,11 +188,23 @@ public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
   /// A button went down. Outside every open level it closes the menu (and
   /// the click goes on to whatever is under it).
   public mutating func pointerDown(at point: CGPoint) -> ToteMenuStep<Action> {
-    hit(point) == nil ? ToteMenuStep(outcome: .close, timer: cancelHover()) : ToteMenuStep()
+    pressedInMenu = hit(point) != nil
+    return pressedInMenu ? ToteMenuStep() : ToteMenuStep(outcome: .close, timer: cancelHover())
   }
 
   /// A click ends on a row: picks an item, opens a submenu at once.
+  ///
+  /// Only a release whose press came while the menu was open picks (review
+  /// round 1, must-fix). The click that opened the menu ends with its own
+  /// release: a Control-click is a left click, and the menu opens with its
+  /// corner at the pointer, so a pointer that slides a few points during
+  /// the click would otherwise pick the first row (a host action) by
+  /// mistake. That release, or any release with no press in the menu, does
+  /// nothing. A press on one row and a release on another still picks that
+  /// row, as in a macOS menu.
   public mutating func pointerUp(at point: CGPoint) -> ToteMenuStep<Action> {
+    guard pressedInMenu else { return ToteMenuStep() }
+    pressedInMenu = false
     guard let (level, row) = hit(point), let row else { return ToteMenuStep() }
     return activate(level: level, row: row)
   }
