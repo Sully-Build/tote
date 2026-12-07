@@ -13,7 +13,7 @@ public final class ClipStore: Sendable {
   public static let inlineLimit = 16 * 1024
 
   let database: any DatabaseWriter
-  private let blobs: any BlobStore
+  let blobs: any BlobStore
   private let now: @Sendable () -> Date
 
   /// Opens (and creates or migrates) the store in `dataDir`: the database
@@ -97,13 +97,35 @@ public final class ClipStore: Sendable {
     try database.read { db in try Self.fetchClip(db, id: id) }
   }
 
+  public func setPinned(_ pinned: Bool, clipID: Clip.ID) throws {
+    try updateClip(clipID, sql: "UPDATE clips SET is_pinned = ? WHERE id = ?", pinned)
+  }
+
+  public func setFavourite(_ favourite: Bool, clipID: Clip.ID) throws {
+    try updateClip(clipID, sql: "UPDATE clips SET is_favourite = ? WHERE id = ?", favourite)
+  }
+
+  /// Records what OCR (S14) read in an image clip, so search finds it.
+  public func setOCRText(_ text: String?, clipID: Clip.ID) throws {
+    try updateClip(clipID, sql: "UPDATE clips SET ocr_text = ? WHERE id = ?", text)
+  }
+
+  private func updateClip(_ id: Clip.ID, sql: String, _ value: (any DatabaseValueConvertible)?)
+    throws
+  {
+    try database.write { db in
+      try db.execute(sql: sql, arguments: [value, id])
+      if db.changesCount == 0 { throw ClipStoreError.clipNotFound(id) }
+    }
+  }
+
   public func clipCount() throws -> Int {
     try database.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM clips") ?? 0 }
   }
 
   // MARK: rows
 
-  private static let clipColumns = """
+  static let clipColumns = """
     id, content_hash, kind, text, ocr_text, source_app, copied_at, is_pinned, is_favourite
     """
 
@@ -112,7 +134,7 @@ public final class ClipStore: Sendable {
       .map(clip(from:))
   }
 
-  private static func clip(from row: Row) throws -> Clip {
+  static func clip(from row: Row) throws -> Clip {
     let kindName: String = row["kind"]
     guard let kind = ClipKind(rawValue: kindName) else {
       throw DatabaseError(message: "unknown clip kind in row \(row["id"] as Int64)")
@@ -128,5 +150,50 @@ public final class ClipStore: Sendable {
       isPinned: row["is_pinned"],
       isFavourite: row["is_favourite"]
     )
+  }
+}
+
+// MARK: - reads
+
+extension ClipStore {
+  /// The newest copies first. The shelf and Ctrl+Cmd+0-9 read this.
+  public func recentClips(limit: Int) throws -> [Clip] {
+    try database.read { db in
+      try Row.fetchAll(
+        db,
+        sql: "SELECT \(Self.clipColumns) FROM clips ORDER BY copied_at DESC, id DESC LIMIT ?",
+        arguments: [limit]
+      ).map(Self.clip(from:))
+    }
+  }
+
+  /// Every pasteboard type of a clip, in pasteboard order.
+  public func representations(clipID: Clip.ID) throws -> [StoredRepresentation] {
+    try database.read { db in
+      try Row.fetchAll(
+        db,
+        sql: """
+          SELECT type, byte_count, data, blob_hash FROM clip_types
+          WHERE clip_id = ? ORDER BY position
+          """,
+        arguments: [clipID]
+      ).map { row in
+        let content: StoredRepresentation.Content
+        if let hash: String = row["blob_hash"] {
+          content = .blob(hash: hash, url: blobs.url(for: hash))
+        } else {
+          content = .inline(row["data"])
+        }
+        return StoredRepresentation(type: row["type"], byteCount: row["byte_count"], content: content)
+      }
+    }
+  }
+
+  /// The bytes of one representation, from the database or the blob file.
+  public func data(of representation: StoredRepresentation) throws -> Data {
+    switch representation.content {
+    case .inline(let data): data
+    case .blob(let hash, _): try blobs.read(hash: hash)
+    }
   }
 }
