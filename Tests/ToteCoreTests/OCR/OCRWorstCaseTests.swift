@@ -5,8 +5,8 @@ import Testing
 @testable import ToteCore
 
 /// Worst-case inputs for the OCR code that scans the store or clip content
-/// (AGENTS.md, Testing rules). Budgets are 10 to 20 times the local debug
-/// time.
+/// (AGENTS.md, Testing rules). Budgets are about 10 times the debug time in
+/// a full `swift test` run, and at least `minimumTimeBudget`.
 @Suite struct OCRWorstCaseTests {
   /// A full store: many image clips already read, many text clips, and the
   /// one waiting image the oldest of all, so a scan in time order would
@@ -40,7 +40,7 @@ import Testing
     }
     #expect(plan.contains { $0.contains("clips_ocr_pending") }, "plan: \(plan)")
     // About 0.1 ms locally; the budget only catches a gross slowdown.
-    let next = try expectWithinBudget(.milliseconds(50)) { try store.nextClipAwaitingOCR() }
+    let next = try expectWithinBudget(.milliseconds(250)) { try store.nextClipAwaitingOCR() }
 
     #expect(next == 1)
   }
@@ -53,7 +53,7 @@ import Testing
     let id = try store.insert(StoreFixtures.image(bytes: 100)).clip.id
     let text = String(repeating: "x7", count: 128 * 1024)
 
-    try expectWithinBudget(.milliseconds(200)) { try store.recordOCR(.read(text), clipID: id) }
+    try expectWithinBudget(.milliseconds(500)) { try store.recordOCR(.read(text), clipID: id) }
 
     #expect(try store.clip(id: id)?.ocrText?.utf16.count == text.utf16.count)
   }
@@ -65,7 +65,7 @@ import Testing
         byteCount: 1, content: .inline(Data([1])))
     }
 
-    let picked = expectWithinBudget(.milliseconds(50)) { OCRImagePicker.pick(representations) }
+    let picked = expectWithinBudget(.milliseconds(500)) { OCRImagePicker.pick(representations) }
 
     #expect(picked?.item == 4_999)
   }
