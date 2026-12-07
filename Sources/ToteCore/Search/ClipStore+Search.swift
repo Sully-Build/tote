@@ -81,9 +81,9 @@ extension ClipStore {
   /// when `nil`), newest first. Only the `id` column is read: the shelf
   /// checks the cards it already holds with this instead of reading every
   /// one of them again after each copy.
-  public func searchIDs(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
-    throws -> [Clip.ID]
-  {
+  public func searchIDs(
+    _ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?
+  ) throws -> [Clip.ID] {
     var sql = Self.conditions(
       for: query, shortTermWindow: Self.shortTermWindow,
       lower: DatabaseFunction.lowercase.name)

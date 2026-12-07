@@ -30,20 +30,22 @@ import Testing
   /// Ids from just after one clip down to and including another, newest
   /// first, as paging would list them; two clips copied in the same
   /// second keep the id order.
-  @Test(arguments: [
-    // (after, through, expected); clips 1...8, 4 and 5 copied together.
-    (8, 1, [7, 6, 5, 4, 3, 2, 1]),
-    (8, 5, [7, 6, 5]),
-    (5, 4, [4]),
-    (6, 4, [5, 4]),
-    (7, 7, []),
-    (3, nil, [2, 1]),
-    (1, nil, []),
-  ] as [(Int, Int?, [Int])])
+  @Test(
+    arguments: [
+      // (after, through, expected); clips 1...8, 4 and 5 copied together.
+      (8, 1, [7, 6, 5, 4, 3, 2, 1]),
+      (8, 5, [7, 6, 5]),
+      (5, 4, [4]),
+      (6, 4, [5, 4]),
+      (7, 7, []),
+      (3, nil, [2, 1]),
+      (1, nil, []),
+    ] as [(Int, Int?, [Int])])
   func idsListTheMatchesBetweenTwoClips(after: Int, through: Int?, expected: [Int]) throws {
     for index in 1...8 { try add("clip \(index)", advance: index != 5) }
     let ids = try store.searchIDs(
-      SearchQuery(), after: cursor(Clip.ID(after)), through: through.map { try cursor(Clip.ID($0)) })
+      SearchQuery(), after: cursor(Clip.ID(after)), through: through.map { try cursor(Clip.ID($0)) }
+    )
     #expect(ids == expected.map { Clip.ID($0) })
   }
 
@@ -76,8 +78,7 @@ import Testing
   /// The user's case over the real store: 10,000 cards loaded, then a copy.
   /// The refresh reads one page of clips (60 rows with text) and only ids
   /// for the rest; every card further down stays as it was built.
-  @MainActor @Test func aCopyWithTenThousandCardsLoadedReadsOnlyOnePageFromTheStore() async throws
-  {
+  @MainActor @Test func aCopyWithTenThousandCardsLoadedReadsOnlyOnePageFromTheStore() async throws {
     for index in 1...10_000 { try add("clip \(index)") }
     let counting = CountingSource(source)
     // The shelf's clock stands still, so no card's age changes on its own.
@@ -100,7 +101,9 @@ import Testing
     #expect(counting.rows - rows == ShelfModel.pageSize)
     #expect(counting.ids == 10_000 - ShelfModel.pageSize + 1)
     #expect(model.cards.count == 10_001)
-    #expect(Array(model.entries.dropFirst(ShelfModel.pageSize + 1)) == Array(before.dropFirst(ShelfModel.pageSize)))
+    #expect(
+      Array(model.entries.dropFirst(ShelfModel.pageSize + 1))
+        == Array(before.dropFirst(ShelfModel.pageSize)))
   }
 }
 
