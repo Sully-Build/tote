@@ -5,7 +5,13 @@ import Vision
 /// 2). It reads an image file or image bytes only, never the screen, so it
 /// needs no permission.
 public struct VisionTextRecognizer: TextRecognizer {
-  public init() {}
+  /// Test hook: runs just before Vision starts, so a test can cancel the
+  /// task while the read is under way.
+  let beforePerform: (@Sendable () -> Void)?
+
+  public init() { beforePerform = nil }
+
+  init(beforePerform: @escaping @Sendable () -> Void) { self.beforePerform = beforePerform }
 
   /// Runs off the caller's actor: a full-screen screenshot can take a second
   /// or more, and on the main actor that would freeze the notch.
@@ -30,6 +36,7 @@ public struct VisionTextRecognizer: TextRecognizer {
 
     let cancel = CancelBox(request)
     try await withTaskCancellationHandler {
+      beforePerform?()
       try handler.perform([request])
     } onCancel: {
       cancel.cancel()

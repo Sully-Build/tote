@@ -91,6 +91,23 @@ import Testing
     #expect(try store.nextClipAwaitingOCR() == nil)
   }
 
+  /// `setOCRText` (S2) and `recordOCR` must agree: text set by hand ends the
+  /// wait, or the worker reads the image again and overwrites it.
+  @Test(arguments: ["seen in image", nil] as [String?])
+  func settingOCRTextByHandEndsTheWaitForAnImage(_ text: String?) throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock)
+    let image = try store.insert(StoreFixtures.image(bytes: 100)).clip.id
+    let plain = try store.insert(StoreFixtures.text("hello")).clip.id
+
+    try store.setOCRText(text, clipID: image)
+    try store.setOCRText(text, clipID: plain)
+
+    #expect(try store.clip(id: image)?.ocrState == .done)
+    #expect(try store.clip(id: image)?.ocrText == text)
+    #expect(try store.clip(id: plain)?.ocrState == nil)
+    #expect(try store.nextClipAwaitingOCR() == nil)
+  }
+
   @Test func recordingOCRForAMissingClipThrows() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock)
 

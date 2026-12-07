@@ -16,14 +16,16 @@ extension ClipStore {
   public func nextClipAwaitingOCR() throws -> Clip.ID? {
     try database.read { db in
       try Clip.ID.fetchOne(
-        db,
-        sql: """
-          SELECT id FROM clips WHERE ocr_state = ?
-          ORDER BY copied_at DESC, id DESC LIMIT 1
-          """,
-        arguments: [OCRState.pending.rawValue])
+        db, sql: Self.nextClipAwaitingOCRSQL, arguments: [OCRState.pending.rawValue])
     }
   }
+
+  /// Uses the partial index `clips_ocr_pending`; a test checks the plan, so
+  /// a change here that loses the index fails at once.
+  static let nextClipAwaitingOCRSQL = """
+    SELECT id FROM clips WHERE ocr_state = ?
+    ORDER BY copied_at DESC, id DESC LIMIT 1
+    """
 
   /// Records an OCR read and ends the clip's wait. The text goes into the
   /// full-text index with the clip's own text, so search finds it.

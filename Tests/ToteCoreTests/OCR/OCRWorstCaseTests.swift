@@ -30,9 +30,17 @@ import Testing
       }
     }
 
-    // About 0.1 ms locally with the partial index, about 5 ms without it
-    // (a walk over every row); the budget sits between the two.
-    let next = try expectWithinBudget(.milliseconds(2)) { try store.nextClipAwaitingOCR() }
+    // The partial index is what keeps this fast; check it is used, not only
+    // the time, so a busy CI runner cannot make this test flaky.
+    let plan = try store.database.read { db in
+      try Row.fetchAll(
+        db, sql: "EXPLAIN QUERY PLAN \(ClipStore.nextClipAwaitingOCRSQL)",
+        arguments: [OCRState.pending.rawValue]
+      ).map { $0["detail"] as String }
+    }
+    #expect(plan.contains { $0.contains("clips_ocr_pending") }, "plan: \(plan)")
+    // About 0.1 ms locally; the budget only catches a gross slowdown.
+    let next = try expectWithinBudget(.milliseconds(50)) { try store.nextClipAwaitingOCR() }
 
     #expect(next == 1)
   }

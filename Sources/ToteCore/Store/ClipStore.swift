@@ -128,8 +128,18 @@ public final class ClipStore: Sendable {
   }
 
   /// Records what OCR (S14) read in an image clip, so search finds it.
+  /// For an image clip this also ends its OCR wait (`OCRState.done`), so the
+  /// OCR worker does not read the image again and overwrite this text.
+  /// `recordOCR(_:clipID:)` is the worker's way in; both leave the same state.
   public func setOCRText(_ text: String?, clipID: Clip.ID) throws {
-    try updateClip(clipID, sql: "UPDATE clips SET ocr_text = ? WHERE id = ?", text)
+    try updateClip(
+      clipID,
+      sql: """
+        UPDATE clips SET ocr_text = ?,
+          ocr_state = CASE WHEN kind = 'image' THEN 'done' ELSE ocr_state END
+        WHERE id = ?
+        """,
+      text)
   }
 
   private func updateClip(_ id: Clip.ID, sql: String, _ value: (any DatabaseValueConvertible)?)
