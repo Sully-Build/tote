@@ -106,7 +106,12 @@ extension ShelfModel {
   /// dragged onto a row. A quick click still just opens it. Only while
   /// the dots show (R3, `showsMoreButton`); returns whether it opened.
   @discardableResult
+  ///
+  /// A second press on the dots whose menu that same press closed is taken
+  /// and opens nothing, so the dots close their menu as a macOS pull-down
+  /// button does (R4b review 1).
   public func pressMoreButton(on id: Clip.ID, at point: CGPoint) -> Bool {
+    if takesClosingPress(on: .moreButton(id)) { return true }
     guard showsMoreButton(on: id) else { return false }
     openCardMenu(for: id, at: .moreButton, pressedAt: point)
     return cardMenu != nil
@@ -148,6 +153,8 @@ extension ShelfModel {
   }
 
   public func menuPointerDown(at point: CGPoint) {
+    let button = openMenuButton
+    defer { notePress(closing: button) }
     if stepControlMenu({ $0.pointerDown(at: point) }) { return }
     step { $0.pointerDown(at: point) }
   }

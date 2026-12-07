@@ -451,6 +451,12 @@ import Testing
     model.menuPointerUp(at: dots)
     #expect(model.cardMenu != nil)
     #expect(recorder.actions.isEmpty)
+    // A second press on the dots closes their menu, as a macOS pull-down
+    // button does (R4b review 1; it opened again before).
+    model.menuPointerDown(at: dots)
+    #expect(model.pressMoreButton(on: 1, at: dots))
+    #expect(model.cardMenu == nil)
+    model.menuPointerUp(at: dots)
     // Again, held and dragged onto Send to chat.
     model.menuPointerDown(at: dots)
     #expect(model.pressMoreButton(on: 1, at: dots))

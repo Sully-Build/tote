@@ -411,17 +411,20 @@ import Testing
     #expect(model.filter == .all)
   }
 
-  /// The click that opened the menu ends with a release; it picks nothing,
-  /// wherever the pointer slid (R4a review round 1). The next click picks.
+  /// The quick click that opened the menu ends with a release; with a
+  /// small wobble it picks nothing (R4a review round 1, kept by R7's
+  /// rule; a hold or a drag onto a row picks, `ControlMenuPressTests`).
+  /// The next click picks.
   @Test func theOpeningClicksReleasePicksNothing() async {
     await open()
     model.hoverChip(.category(id: 7, name: "Brand"), inside: true)
     model.menuPointerDown(at: CGPoint(x: 100, y: 800))
     #expect(model.rightClick(at: CGPoint(x: 100, y: 800)))
     let rows = layOut()
+    let wobble = CGPoint(x: 103, y: 797)
+    model.menuPointerMoved(to: wobble)
+    model.menuPointerUp(at: wobble)
     let onFirst = CGPoint(x: rows[0].minX + 8, y: rows[0].midY)
-    model.menuPointerMoved(to: onFirst)
-    model.menuPointerUp(at: onFirst)
     #expect(model.editor == nil)
     #expect(model.controlMenu != nil)
     model.menuPointerDown(at: onFirst)

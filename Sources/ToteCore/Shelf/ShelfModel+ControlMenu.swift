@@ -15,8 +15,13 @@ extension ShelfModel {
   /// Opens `owner`'s menu, replacing any open menu. Opens nothing when its
   /// control does nothing now (a gone category; a preview button for a
   /// clip the preview no longer shows, or that is off).
+  ///
+  /// `pressedAt`: the menu opens on a mouse press that is still down, at
+  /// that screen point, so its release may pick after a hold or a drag
+  /// (item R7's rule). `nil` for the keyboard and VoiceOver.
   public func openControlMenu(
-    _ owner: ControlMenu.Owner, at anchor: ControlMenu.Anchor, fromKeyboard: Bool = false
+    _ owner: ControlMenu.Owner, at anchor: ControlMenu.Anchor, fromKeyboard: Bool = false,
+    pressedAt press: CGPoint? = nil
   ) {
     closeCardMenu()
     closeControlMenu()
@@ -24,13 +29,48 @@ extension ShelfModel {
     controlMenu = ControlMenu(
       owner: owner, anchor: anchor,
       state: ToteMenuState(menu: definition, fromKeyboard: fromKeyboard))
+    if let press { stepControlMenu { $0.beginOpeningPress(at: press) } }
+  }
+
+  /// The button went down on a control with a press menu (the types chip,
+  /// a preview button): its menu opens on the press, under the control, so
+  /// the button can be held and dragged onto a row (R7). Returns whether
+  /// the press was taken: it opened the menu, or it was the second press
+  /// on the button whose menu that same press closed (a pull-down closes,
+  /// R4b review 1). A category chip's left press filters, so it is never
+  /// taken here; nor is a press on a control that does nothing now.
+  @discardableResult
+  public func pressControl(_ owner: ControlMenu.Owner, at point: CGPoint) -> Bool {
+    if takesClosingPress(on: .control(owner)) { return true }
+    if case .category = owner { return false }
+    openControlMenu(owner, at: .control, pressedAt: point)
+    return controlMenu != nil
   }
 
   public func closeControlMenu() {
     guard controlMenu != nil else { return }
     menuTimer?.cancel()
     menuTimer = nil
+    menuPressTimer?.cancel()
+    menuPressTimer = nil
     controlMenu = nil
+  }
+
+  /// The button that opened the open menu, which draws lit while the menu
+  /// is open. `nil` for a menu opened at the pointer (a right click).
+  public var openMenuButton: MenuButton? {
+    if let cardMenu {
+      return cardMenu.anchor == .moreButton ? .moreButton(cardMenu.clipID) : nil
+    }
+    if let controlMenu, controlMenu.anchor == .control {
+      return .control(controlMenu.owner)
+    }
+    return nil
+  }
+
+  /// Whether `button` draws lit: its menu is open.
+  public func isMenuOpen(from button: MenuButton) -> Bool {
+    openMenuButton == button
   }
 
   /// The pointer entered (`inside`) or left a chip. A late "left" for a
@@ -68,15 +108,30 @@ extension ShelfModel {
 
   // MARK: - Internal
 
-  /// A right click off every card: a category chip's menu at the pointer.
-  /// Only category chips had a right-click menu.
+  /// A right click off every card: a category chip's menu at the pointer,
+  /// on the press (R7). Only category chips had a right-click menu.
   func rightClickChip(at point: CGPoint) -> Bool {
     guard case .category(let id, _) = hoveredChip else {
       closeControlMenu()
       return false
     }
-    openControlMenu(.category(id), at: .point(point))
+    openControlMenu(.category(id), at: .point(point), pressedAt: point)
     return controlMenu != nil
+  }
+
+  /// A press went down (the monitors see it before the press reaches a
+  /// panel). Forgets the button an earlier press closed, and remembers the
+  /// button whose menu this press closes, so the same press on that button
+  /// opens nothing (`takesClosingPress`).
+  func notePress(closing button: MenuButton?) {
+    menuClosedByPress = openMenu == nil ? button : nil
+  }
+
+  /// This press closed `button`'s own menu: take it, open nothing.
+  func takesClosingPress(on button: MenuButton) -> Bool {
+    guard menuClosedByPress == button else { return false }
+    menuClosedByPress = nil
+    return true
   }
 
   /// The open control menu takes every key, as the card menu does; Esc
@@ -123,6 +178,19 @@ extension ShelfModel {
     case nil:
       break
     }
+    switch step.pressTimer {
+    case .start(let delay):
+      menuPressTimer?.cancel()
+      menuPressTimer = menuScheduler.schedule(after: delay) { [weak self] in
+        self?.menuPressTimer = nil
+        self?.stepControlMenu { $0.openingPressHeld() }
+      }
+    case .cancel:
+      menuPressTimer?.cancel()
+      menuPressTimer = nil
+    case nil:
+      break
+    }
     return true
   }
 
@@ -143,6 +211,7 @@ extension ShelfModel {
   private func definition(of owner: ControlMenu.Owner) -> ToteMenu<ControlMenu.Command>? {
     switch owner {
     case .types:
+      if case .kind(let kind) = filter { return ControlMenu.types(checking: kind) }
       return ControlMenu.types
     case .category(let id):
       guard categories.contains(where: { $0.id == id }) else { return nil }

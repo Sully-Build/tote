@@ -58,11 +58,25 @@ public struct ControlMenu: Sendable, Equatable {
   // MARK: - The definitions
 
   /// The types chip (S12), as its native menu: "All types", a separator,
-  /// then every kind. No ticks: the chip itself shows the picked kind.
-  public static var types: ToteMenu<Command> {
+  /// then every kind. The kind that filters the cards now is ticked (user
+  /// decision, FINAL); "All types" is not a kind and is never ticked.
+  public static func types(checking checked: ClipKind?) -> ToteMenu<Command> {
     ToteMenu(
       [.action("All types", .kind(nil)), .separator]
-        + ClipKind.allCases.map { .action($0.menuTitle, .kind($0)) })
+        + ClipKind.allCases.map {
+          .action($0.menuTitle, .kind($0), isChecked: $0 == checked)
+        })
+  }
+
+  /// The types menu with no kind picked.
+  public static var types: ToteMenu<Command> { types(checking: nil) }
+
+  /// Which edges of the menu and its control line up. The preview's "…"
+  /// is the last button of the preview's top row, near the panel's right
+  /// edge: its menu lines up right edges, so it stays over the preview
+  /// (R4b UI review 1). Every other menu lines up left edges.
+  public var alignment: ToteMenuAlignment {
+    if case .previewActions = owner { .trailing } else { .leading }
   }
 
   /// A category chip (S12): rename and recolour, or delete.
@@ -119,4 +133,20 @@ public enum OpenMenu: Sendable, Equatable {
     case .control(let menu): menu.state.levels
     }
   }
+
+  public var alignment: ToteMenuAlignment {
+    switch self {
+    case .card: .leading
+    case .control(let menu): menu.alignment
+    }
+  }
+}
+
+/// A button whose menu opens under it: the three dots of a card, or a
+/// control (the types chip, a preview button). It stays lit while its menu
+/// is open, and a second press on it closes the menu, as a macOS pull-down
+/// button does.
+public enum MenuButton: Sendable, Hashable {
+  case moreButton(Clip.ID)
+  case control(ControlMenu.Owner)
 }

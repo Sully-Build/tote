@@ -126,6 +126,24 @@ import Testing
     #expect(menu.pointerUp(at: Self.on(4)).outcome == .none)
   }
 
+  /// R7 review finding 2 (P2): the opening press's release was lost (it
+  /// went to another app). The next press is a new click: its release,
+  /// after a long move off the menu, is not taken as the old press's drag
+  /// out of the menu, so the menu stays open.
+  @Test func aReleaseOffTheMenuAfterALostOpeningPressKeepsItOpen() {
+    var menu = ToteMenuState(menu: F.menu)
+    menu.setFrames([Self.root])
+    _ = menu.beginOpeningPress(at: Self.corner)
+    _ = menu.openingPressHeld()
+    let down = menu.pointerDown(at: Self.on(4))
+    #expect(down.outcome == .none)
+    #expect(down.pressTimer == .cancel)
+    _ = menu.pointerMoved(to: CGPoint(x: 900, y: 100))
+    let up = menu.pointerUp(at: CGPoint(x: 900, y: 100))
+    #expect(up.outcome == .none)
+    #expect(menu.pointerUp(at: Self.on(4)).outcome == .none)
+  }
+
   /// After a quick click the menu stays open and works as before (R4a): a
   /// click on a row picks it.
   @Test func afterAQuickClickTheNextClickPicks() {

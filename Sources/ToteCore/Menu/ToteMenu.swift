@@ -157,6 +157,13 @@ public enum ToteMenuMetrics {
   }
 }
 
+/// Which edges of a menu and its button line up (item R4b). A button at
+/// the right end of a panel (the preview's "…") lines up right edges, so
+/// its menu stays over the panel and does not hang past it.
+public enum ToteMenuAlignment: Sendable, Equatable {
+  case leading, trailing
+}
+
 public enum ToteMenuSide: Sendable, Equatable {
   case right, left
 }
@@ -179,12 +186,22 @@ public enum ToteMenuLayout {
   /// the three-dot button. Below and to the right of it when there is
   /// room, as a macOS context menu opens; else above it, and to the left
   /// of a point (or with right edges lined up under a button). Always kept
-  /// on `screen`, so no row is ever off the edge.
-  public static func rootFrame(size: CGSize, anchor: CGRect, screen: CGRect) -> CGRect {
+  /// on `screen`, so no row is ever off the edge. `.trailing` lines up the
+  /// right edges first, and the left edges when the left has no room.
+  public static func rootFrame(
+    size: CGSize, anchor: CGRect, screen: CGRect, alignment: ToteMenuAlignment = .leading
+  ) -> CGRect {
     let isPoint = anchor.width == 0 && anchor.height == 0
     let gap = isPoint ? 0 : ToteMenuMetrics.anchorGap
-    var x = anchor.minX
-    if x + size.width > screen.maxX { x = anchor.maxX - size.width }
+    var x: CGFloat
+    switch alignment {
+    case .leading:
+      x = anchor.minX
+      if x + size.width > screen.maxX { x = anchor.maxX - size.width }
+    case .trailing:
+      x = anchor.maxX - size.width
+      if x < screen.minX { x = anchor.minX }
+    }
     var y = anchor.minY - gap - size.height
     if y < screen.minY {
       let above = anchor.maxY + gap
@@ -220,7 +237,8 @@ public enum ToteMenuLayout {
   /// Every open level, root first. `widths` are the measured widths, one
   /// per level; heights come from the rows.
   public static func frames(
-    of levels: [ToteMenuLevel], widths: [CGFloat], anchor: CGRect, screen: CGRect
+    of levels: [ToteMenuLevel], widths: [CGFloat], anchor: CGRect, screen: CGRect,
+    alignment: ToteMenuAlignment = .leading
   ) -> [CGRect] {
     var frames: [CGRect] = []
     for (index, level) in levels.enumerated() {
@@ -228,7 +246,8 @@ public enum ToteMenuLayout {
       let width = index < widths.count ? widths[index] : ToteMenuMetrics.minimumWidth
       let size = CGSize(width: width, height: ToteMenuMetrics.height(of: kinds))
       guard index > 0 else {
-        frames.append(rootFrame(size: size, anchor: anchor, screen: screen))
+        frames.append(
+          rootFrame(size: size, anchor: anchor, screen: screen, alignment: alignment))
         continue
       }
       let parent = levels[index - 1]
