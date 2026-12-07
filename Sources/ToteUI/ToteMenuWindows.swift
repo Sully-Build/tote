@@ -210,10 +210,39 @@ final class MenuAnchorView: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func isAccessibilityElement() -> Bool { false }
 
+  /// The part of the dots inside every view around them, in window
+  /// coordinates. `visibleRect` is not used: in a window that is not on
+  /// screen it is not cut to the view's own bounds.
+  private var shownFrame: CGRect {
+    var frame = convert(bounds, to: nil)
+    var outer = superview
+    while let view = outer {
+      frame = frame.intersection(view.convert(view.bounds, to: nil))
+      outer = view.superview
+    }
+    return frame
+  }
+
   /// The three dots on the screen, if this view is in a window.
   var screenFrame: CGRect? {
     guard let window else { return nil }
     return window.convertToScreen(convert(bounds, to: nil))
+  }
+
+  /// The three dots under `point` (window coordinates) in a window's
+  /// views: shown, and in the part inside every view around them (a card
+  /// scrolled under the edge of its row is cut there), as AppKit's own hit
+  /// test would find it. The probe takes no clicks itself, so the panel
+  /// asks by place (item R7).
+  static func at(_ point: CGPoint, in view: NSView?) -> MenuAnchorView? {
+    guard let view, !view.isHidden else { return nil }
+    if let probe = view as? MenuAnchorView {
+      return probe.shownFrame.contains(point) ? probe : nil
+    }
+    for subview in view.subviews.reversed() {
+      if let found = at(point, in: subview) { return found }
+    }
+    return nil
   }
 
   /// The probe of `clip` in a window's views, if that card shows.
