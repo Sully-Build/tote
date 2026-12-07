@@ -115,7 +115,7 @@ it in a few lines.
 |---|---|
 | Open | Hover for 0.3 s makes the notch grow a little. A click opens it fully. Ctrl+Cmd+V opens it from anywhere. Dragging a file near it opens it as a drop target. |
 | Close | Mouse leaves (after a short delay), Esc, a click outside, or after a paste. |
-| Size | About half the screen wide and 300 pt high, plus a separate preview panel below. The card size can be changed. |
+| Size | About half the screen wide and 300 pt high, plus a separate preview panel below. The card size cannot be changed in v1. |
 | Animation | Open: spring (response 0.42, damping 0.8). Close: spring (0.45, 1.0). Resize: interactive spring (0.38, 0.8). Shape morphs from the notch outline. |
 | Keyboard | Arrows move between cards, Space previews, Enter pastes, ⌘C copies, type to search. |
 | Click setting | Paste at once, or copy to clipboard. |
