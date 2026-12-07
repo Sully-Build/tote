@@ -64,6 +64,9 @@ import os
   typealias Watch = (folder: URL, handler: @MainActor ([FolderEvent]) -> Void, handle: Handle)
   private(set) var watches: [Watch] = []
   var refuses = false
+  /// Counts watches started, for a test that waits on a real queue (ENV-5:
+  /// a count, not a clock).
+  nonisolated let started = CountSignal()
 
   var watchedFolders: [String] { watches.map(\.folder.path) }
   var activeFolders: [String] { watches.filter { !$0.handle.cancelled }.map(\.folder.path) }
@@ -74,6 +77,7 @@ import os
     guard !refuses else { return nil }
     let handle = Handle()
     watches.append((folder, onEvents, handle))
+    started.add()
     return handle
   }
 
@@ -178,6 +182,10 @@ final class FakeFolderProbe: ScreenshotFolderProbe {
     set { state.withLock { $0.folders = newValue } }
   }
 
+  /// Counts `isDirectory` calls, for a test that waits on a real queue
+  /// (ENV-5: a count, not a clock).
+  let lookupSignal = CountSignal()
+
   /// `isDirectory` calls, and how many of them ran on the main thread.
   var lookups: Int { state.withLock { $0.lookups } }
   var lookupsOnMain: Int { state.withLock { $0.lookupsOnMain } }
@@ -207,6 +215,7 @@ final class FakeFolderProbe: ScreenshotFolderProbe {
       $0.lookups += 1
       if onMain { $0.lookupsOnMain += 1 }
     }
+    lookupSignal.add()
     if !onMain, holding.withLock({ $0 }) { _ = gate.wait(timeout: .now() + 300) }
     return state.withLock { $0.folders.contains(url.path) }
   }
