@@ -29,6 +29,14 @@ public enum NotchDropLook: Equatable, Sendable {
   /// The last drop was not stored (pause, a rule, a file promise, nothing
   /// Tote keeps). Shows for `NotchDrops.refusedDuration`, then the shelf.
   case refused
+
+  /// The one line the look shows. Short and plain, in Tote's own words.
+  public var text: String {
+    switch self {
+    case .target: "Drop to save"
+    case .refused: "Not saved"
+    }
+  }
 }
 
 /// Drags into the notch (item R2b): when a drag opens the notch as a drop

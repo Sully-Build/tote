@@ -118,6 +118,10 @@ extension ShelfTools: ShelfToolRunner {}
   public weak var notch: (any HelperNotch)? {
     didSet { parts.paster.keyFocus = notch }
   }
+  /// What the notch's drop target hands drops to (R2b): capture, so a drop
+  /// meets the host's rules like a copy. `nil` without a store; the notch
+  /// then never opens for a drag.
+  public var dropTaker: (any DropTaker)? { parts.pipeline }
   /// Where messages go. Set before `start`.
   public weak var output: (any HelperMessageSink)?
 

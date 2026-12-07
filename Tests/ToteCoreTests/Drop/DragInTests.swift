@@ -80,7 +80,9 @@ import Testing
     // R2 decision: refused at the drop, so the target must open to show it.
     TypesCase(
       name: "a file promise only (Photos)",
-      types: [[.promisedFileURL, PasteboardType("com.apple.pasteboard.promised-file-content-type")]],
+      types: [
+        [.promisedFileURL, PasteboardType("com.apple.pasteboard.promised-file-content-type")]
+      ],
       opens: true),
     TypesCase(
       name: "an old-style file promise only",
@@ -90,7 +92,9 @@ import Testing
     TypesCase(
       name: "an app's private type only", types: [[PasteboardType("com.example.private")]],
       opens: false),
-    TypesCase(name: "a colour only", types: [[PasteboardType("com.apple.cocoa.pasteboard.color")]], opens: false),
+    TypesCase(
+      name: "a colour only", types: [[PasteboardType("com.apple.cocoa.pasteboard.color")]],
+      opens: false),
     TypesCase(name: "no items", types: [], opens: false),
     TypesCase(name: "items with no types", types: [[], []], opens: false),
     TypesCase(name: "Tote's own card, a file", types: [[.fileURL]], fromTote: true, opens: false),
@@ -161,5 +165,14 @@ import Testing
     model.update(screens: [Self.laptop, Self.external], settings: settings)
     #expect(model.dragTarget(at: CGPoint(x: 2792, y: 1428)) == nil)
     #expect(model.dragTarget(at: CGPoint(x: 756, y: 970)) == ScreenID(1))
+  }
+}
+
+/// The drop looks' words, pinned so a change is on purpose (the lead checks
+/// them with the user).
+@Suite struct NotchDropLookTextTests {
+  @Test func theWordsAreShortAndPlain() {
+    #expect(NotchDropLook.target.text == "Drop to save")
+    #expect(NotchDropLook.refused.text == "Not saved")
   }
 }

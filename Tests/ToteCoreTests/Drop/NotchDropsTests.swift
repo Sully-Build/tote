@@ -331,10 +331,14 @@ import Testing
       name: "a file promise only", settings: { _ in },
       item: [
         (.promisedFileURL, Data(utf8: "file:///tmp/x")),
-        (PasteboardType("com.apple.pasteboard.promised-file-content-type"), Data(utf8: "public.jpeg")),
+        (
+          PasteboardType("com.apple.pasteboard.promised-file-content-type"),
+          Data(utf8: "public.jpeg")
+        ),
       ], outcome: .skipped(.nothingToStore)),
     RefusedCase(
-      name: "concealed", settings: { _ in }, item: [(.concealed, Data()), (.plainText, Data(utf8: "pw"))],
+      name: "concealed", settings: { _ in },
+      item: [(.concealed, Data()), (.plainText, Data(utf8: "pw"))],
       outcome: .skipped(.rule(.sensitiveType(PasteboardType.concealed.rawValue)))),
     RefusedCase(
       name: "the app in front is ignored", settings: { $0.ignoredApps = ["com.apple.finder"] },
@@ -348,7 +352,9 @@ import Testing
   @Test(arguments: refusedCases)
   func aRefusedDropShowsTheRefusedLookThenTheShelf(_ row: RefusedCase) throws {
     let rig = try NotchDropRig()
-    if let change = row.settings { rig.pipelineRig.pipeline.apply(rig.pipelineRig.settings(change)) }
+    if let change = row.settings {
+      rig.pipelineRig.pipeline.apply(rig.pipelineRig.settings(change))
+    }
 
     rig.startDrag(row.item)
     rig.move(to: Self.onLaptopNotch)
