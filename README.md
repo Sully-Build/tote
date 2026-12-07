@@ -347,4 +347,4 @@ the code and the commands.
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. Copyright (c) 2026 The Sully team. See `LICENSE`.
