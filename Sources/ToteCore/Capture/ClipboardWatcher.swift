@@ -19,6 +19,10 @@ import Foundation
     /// Extra types to skip (user rules, password-manager types), on top of
     /// `neverStoredTypes`. Checked before any content is read.
     public var skippedTypes: Set<PasteboardType> = []
+    /// The user paused capture. A change seen while paused is marked handled
+    /// and skipped with no pasteboard call at all, so its content never
+    /// enters memory and resuming does not pick it up later.
+    public var paused = false
 
     public init() {}
   }
@@ -106,7 +110,7 @@ import Foundation
     let count = pasteboard.changeCount
     guard count != lastChangeCount else { return .unchanged }
     lastChangeCount = count
-    let outcome = readIfAllowed(changeCount: count)
+    let outcome = configuration.paused ? .skipped(.paused) : readIfAllowed(changeCount: count)
     switch outcome {
     case .captured(let copy): sink.didCapture(copy)
     case .skipped(let reason): sink.didSkip(reason, changeCount: count)
