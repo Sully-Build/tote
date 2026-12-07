@@ -395,13 +395,13 @@ import Testing
     #expect(model.cards.count == 5)
   }
 
+  /// Quick note is a host action (S16): `ShelfHostActionModelTests`.
   @Test func toolsAndNewCategoryGoToTheHost() async {
     await open()
-    model.use(.quickNote)
     model.use(.expand)
     model.tap(.newCategory)
     model.tap(.types)
-    #expect(actions == [.tool(.quickNote), .tool(.expand), .newCategory])
+    #expect(actions == [.tool(.expand), .newCategory])
   }
 
   // MARK: pages
