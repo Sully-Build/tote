@@ -100,7 +100,7 @@ enum ShelfFixtures {
     Clip(
       id: id, contentHash: "h\(id)", kind: kind, text: text, ocrText: nil, sourceApp: app,
       sourceAppName: app.map { _ in "Notes" }, copiedAt: now.addingTimeInterval(-age),
-      isPinned: false, isFavourite: favourite)
+      isPinned: false, isFavourite: favourite, isScreenshot: false)
   }
 
   /// One of each card type, newest first, across three day sections.

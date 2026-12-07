@@ -16,7 +16,7 @@ import Testing
     Clip(
       id: id, contentHash: "h\(id)", kind: kind, text: text, ocrText: ocr, sourceApp: app,
       sourceAppName: appName, copiedAt: now.addingTimeInterval(-age), isPinned: pinned,
-      isFavourite: favourite)
+      isFavourite: favourite, isScreenshot: false)
   }
 
   static func card(_ item: ShelfItem, slot: QuickPasteSlot? = nil) -> ShelfCard {

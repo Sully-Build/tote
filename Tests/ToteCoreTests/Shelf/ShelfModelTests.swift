@@ -19,7 +19,7 @@ import Testing
       id: id, contentHash: "h\(id)", kind: kind, text: text.isEmpty ? "clip \(id)" : text,
       ocrText: nil, sourceApp: nil, sourceAppName: nil,
       copiedAt: now.addingTimeInterval(-(age ?? TimeInterval(id * 60))), isPinned: false,
-      isFavourite: favourite)
+      isFavourite: favourite, isScreenshot: false)
   }
 
   /// Clips 1...count, 1 the newest.
