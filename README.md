@@ -276,7 +276,7 @@ language.
 |---|---|
 | `settings.get` | `settings` |
 | `settings.set` (the complete settings) | `settings` (now in force), or `event.error` with `badSettings` |
-| `actions.set` | `actions` |
+| `actions.set` | `actions`, or `event.error` with `badMessage` |
 | `pasteboard.requestAccess` | `pasteboard.access` |
 
 The helper also sends these on its own: `status` (after `hello`, and each
