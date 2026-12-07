@@ -20,6 +20,9 @@ public enum NotchEvent: Equatable, Sendable {
   case resizeRequested(NotchSize)
   /// The preview panel (S11) showed or hid under the open shelf.
   case previewChanged(shown: Bool)
+  /// The card menu's panels (item R4a) moved, opened or closed: one frame
+  /// per open level, empty when no menu shows.
+  case menuChanged(frames: [CGRect])
 }
 
 /// The two delays in DESIGN.md section 3.
@@ -68,6 +71,10 @@ public struct NotchInteraction: Equatable, Sendable {
   /// counts as inside, so moving down into it or clicking it does not
   /// close the shelf.
   public private(set) var previewShown = false
+  /// The card menu's panels while it shows (item R4a). While the shelf is
+  /// open they count as inside, like the preview: the menu may hang past
+  /// the shelf, and moving onto it or clicking a row must not close it.
+  public private(set) var menuFrames: [CGRect] = []
   private var lastPointer: CGPoint?
   private var runningTimers: Set<NotchTimer> = []
 
@@ -108,6 +115,11 @@ public struct NotchInteraction: Equatable, Sendable {
       guard let lastPointer else { return [] }
       return pointerMayHaveCrossed(inside: contains(lastPointer))
 
+    case .menuChanged(let frames):
+      menuFrames = phase == .open ? frames : []
+      guard let lastPointer else { return [] }
+      return pointerMayHaveCrossed(inside: contains(lastPointer))
+
     case .pointerDown(let point):
       lastPointer = point
       if contains(point) {
@@ -141,7 +153,10 @@ public struct NotchInteraction: Equatable, Sendable {
 
   private mutating func move(to newPhase: NotchPhase) -> [NotchEffect] {
     phase = newPhase
-    if newPhase != .open { size = .shelf }
+    if newPhase != .open {
+      size = .shelf
+      menuFrames = []
+    }
     pointerInside = lastPointer.map(contains) ?? false
     let effects = [NotchTimer.hover, .leave].filter(runningTimers.contains).map(NotchEffect.cancel)
     runningTimers.removeAll()
@@ -152,6 +167,7 @@ public struct NotchInteraction: Equatable, Sendable {
   /// while the shelf (not the expanded view) is open.
   private func contains(_ point: CGPoint) -> Bool {
     if geometry.contains(point, in: phase, size: size) { return true }
+    if phase == .open, menuFrames.contains(where: { $0.contains(point) }) { return true }
     guard canShowPreview, previewShown, let preview = geometry.previewFrame else { return false }
     return preview.contains(point)
   }

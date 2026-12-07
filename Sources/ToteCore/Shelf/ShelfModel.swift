@@ -130,6 +130,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private var noticeHiddenThisOpen = false
   /// The category editor (S12), when open. It takes the keyboard.
   public internal(set) var editor: CategoryEditor?
+  /// The card menu, while it is open (item R4a, Tote's own menu). It
+  /// takes the keyboard (`handleBeforeText`).
+  public internal(set) var cardMenu: CardMenu?
+  /// The clock of the menu's hover delays. Tests set a manual one.
+  @ObservationIgnored public var menuScheduler: any NotchScheduler = TaskNotchScheduler()
+  @ObservationIgnored var menuTimer: (any NotchCancellable)?
   /// The "Deleted · Undo" bar (R6), while a delete can be undone.
   public internal(set) var undo: ShelfUndo?
   /// A clip was deleted or put back in the store (R6): the helper sends
@@ -208,6 +214,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    closeCardMenu()
     pendingReveal = nil
     noticeHiddenThisOpen = false
     focus = .cards
@@ -231,6 +238,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// so the next open shows cards at once while it loads again; `refresh()`
   /// keeps that page true to the store while closed.
   public func closed() {
+    closeCardMenu()
     // A delete is final once the notch closes (R6): the bar is gone, so
     // nothing could undo it.
     finishUndo()
@@ -417,6 +425,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     // An open preview follows the selection; with no cards left, it closes.
     if previewed != nil { previewed = selection }
     if let hovered, !ids.contains(hovered) { self.hovered = nil }
+    if let cardMenu, !ids.contains(cardMenu.clipID) { closeCardMenu() }
     syncPreview()
   }
 

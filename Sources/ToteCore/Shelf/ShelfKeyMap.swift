@@ -172,6 +172,13 @@ public enum ShelfKeyMap {
     }
   }
 
+  /// Ctrl+Return opens the selected card's menu (item R4a, user decision
+  /// FINAL), from the card row and the search field. Control alone: Return
+  /// pastes, and the other modifiers keep their own meaning.
+  public static func opensCardMenu(_ press: ShelfKeyPress) -> Bool {
+    press.key == .enter && press.modifiers == .control
+  }
+
   /// A character a person typed as text: not a control character (Esc,
   /// Delete) and not white space (Space and Tab have their own keys).
   private static func isTyped(_ character: Character) -> Bool {
