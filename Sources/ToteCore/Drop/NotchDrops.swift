@@ -11,6 +11,12 @@ import Observation
     _ drop: any DropSource, sourceApp: SourceApp?,
     then done: @escaping @MainActor (DropOutcome) -> Void
   ) -> Bool
+
+  /// `.notReady` or `.skipped(_)` when a drag with these types from
+  /// `sourceApp` would be refused now; `nil` when it may be dropped. Reads
+  /// nothing from the drag (`CapturePipeline.dropRefusal`). The checks that
+  /// need content (patterns, size) run only on the drop.
+  func refusal(types: [[PasteboardType]], sourceApp: SourceApp?) -> DropOutcome?
 }
 
 extension CapturePipeline: DropTaker {
@@ -19,6 +25,62 @@ extension CapturePipeline: DropTaker {
     then done: @escaping @MainActor (DropOutcome) -> Void
   ) -> Bool {
     takeDrop(drop, sourceApp: sourceApp, then: done)
+  }
+
+  public func refusal(types: [[PasteboardType]], sourceApp: SourceApp?) -> DropOutcome? {
+    dropRefusal(types: types, sourceApp: sourceApp)
+  }
+}
+
+/// Why Tote will not keep a drag, said in a few plain words (round 1 fix
+/// 1, user decision FINAL). No content and no app name in it.
+public enum DropRefusalHint: Equatable, Sendable, CaseIterable {
+  case paused
+  case ignoredApp
+  /// Marked private or secret: rule 6 types, the built-in list (password
+  /// managers), or a pattern check.
+  case privateContent
+  /// A type on the user's skip list.
+  case skippedType
+  /// Nothing Tote keeps: a file promise only (Photos), or no file, image or
+  /// text.
+  case unsupported
+  case tooLarge
+  /// The host's settings have not arrived yet.
+  case notReady
+  /// Tote wrote it.
+  case fromTote
+
+  /// The reason for a refused outcome; `nil` for one that is not refused.
+  public init?(_ outcome: DropOutcome) {
+    switch outcome {
+    case .stored, .failed: return nil
+    case .notReady: self = .notReady
+    case .skipped(.nothingToStore), .skipped(.unreadable): self = .unsupported
+    case .skipped(.ownWrite): self = .fromTote
+    case .skipped(.rule(let rule)):
+      switch rule {
+      case .paused: self = .paused
+      case .ignoredApp: self = .ignoredApp
+      case .sensitiveType, .sensitiveContent: self = .privateContent
+      case .skippedType: self = .skippedType
+      case .tooLarge: self = .tooLarge
+      }
+    }
+  }
+
+  /// The second line of the early refused look.
+  public var text: String {
+    switch self {
+    case .paused: "Tote is paused"
+    case .ignoredApp: "Tote ignores this app"
+    case .privateContent: "The app marked this private"
+    case .skippedType: "Tote skips this type"
+    case .unsupported: "Tote can't save this kind yet"
+    case .tooLarge: "Too large to save"
+    case .notReady: "Tote is still starting"
+    case .fromTote: "This came from Tote"
+    }
   }
 }
 
@@ -29,13 +91,23 @@ public enum NotchDropLook: Equatable, Sendable {
   /// The last drop was not stored (pause, a rule, a file promise, nothing
   /// Tote keeps). Shows for `NotchDrops.refusedDuration`, then the shelf.
   case refused
+  /// A drag is over the open notch that Tote already knows it will refuse,
+  /// from its type list and the app in front alone (round 1 fix 1). Shows
+  /// while the drag stays; AppKit is told there is no drop.
+  case willRefuse(DropRefusalHint)
 
-  /// The one line the look shows. Short and plain, in Tote's own words.
+  /// The main line of the look. Short and plain, in Tote's own words.
   public var text: String {
     switch self {
     case .target: "Drop to save"
-    case .refused: "Not saved"
+    case .refused, .willRefuse: "Not saved"
     }
+  }
+
+  /// A second, smaller line: why, when Tote knows before the drop.
+  public var detail: String? {
+    if case .willRefuse(let hint) = self { return hint.text }
+    return nil
   }
 }
 
@@ -57,6 +129,9 @@ public enum NotchDropLook: Equatable, Sendable {
   private var target: ScreenID?
   /// The screen showing the refused look.
   private var refused: ScreenID?
+  /// Why the drag over `target` will be refused, when that is known before
+  /// the drop; `nil`: it may be dropped.
+  private var early: DropRefusalHint?
 
   @ObservationIgnored private let notch: NotchModel
   @ObservationIgnored private let taker: any DropTaker
@@ -100,7 +175,7 @@ public enum NotchDropLook: Equatable, Sendable {
   public func look(on screen: ScreenID) -> NotchDropLook? {
     guard notch.phase(on: screen) == .open else { return nil }
     if refused == screen { return .refused }
-    if target == screen { return .target }
+    if target == screen { return early.map(NotchDropLook.willRefuse) ?? .target }
     return nil
   }
 
@@ -112,16 +187,20 @@ public enum NotchDropLook: Equatable, Sendable {
     mouseDownInTote = inTote
     drag = nil
     if target != nil { target = nil }
+    if early != nil { early = nil }
   }
 
   /// The mouse moved with the left button down. Call after
   /// `NotchModel.pointerMoved(to:)`, so the notch knows where the pointer
   /// is when it opens.
+  ///
+  /// The place first: the drag pasteboard is asked only near a notch, not
+  /// on every mouse event of every window move or text selection.
   public func mouseDragged(to point: CGPoint) {
-    guard let snapshot = currentDrag(), DragIn.opensTarget(snapshot),
-      let screen = notch.dragTarget(at: point)
+    guard let screen = notch.dragTarget(at: point), let snapshot = currentDrag(),
+      DragIn.opensTarget(snapshot)
     else { return }
-    aim(at: screen)
+    aim(at: screen, types: snapshot.itemTypes)
   }
 
   /// The left button went up, or the mouse moved with no button down: any
@@ -131,19 +210,21 @@ public enum NotchDropLook: Equatable, Sendable {
     mouseDownInTote = false
     drag = nil
     if target != nil { target = nil }
+    if early != nil { early = nil }
   }
 
   // MARK: - The drop target (AppKit's drag destination on `screen`)
 
   /// A drag entered or moved over the notch panel on `screen`. Returns
   /// whether the panel takes it. `fromTote`: AppKit says the drag's source
-  /// is in this app (a shelf card, S13).
+  /// is in this app (a shelf card, S13). A drag Tote already knows it will
+  /// refuse opens the notch to say why, but is not taken.
   public func dragOver(types: [[PasteboardType]], fromTote: Bool, on screen: ScreenID) -> Bool {
     guard DragIn.opensTarget(DragSnapshot(itemTypes: types, fromTote: fromTote)) else {
       return false
     }
-    aim(at: screen)
-    return true
+    aim(at: screen, types: types)
+    return early == nil
   }
 
   /// AppKit's `performDragOperation` on `screen`: the drag still holds its
@@ -176,12 +257,24 @@ public enum NotchDropLook: Equatable, Sendable {
     }
   }
 
-  private func aim(at screen: ScreenID) {
+  private func aim(at screen: ScreenID, types: [[PasteboardType]]) {
     endRefused()
     // Only on change: this runs on every mouse move, and each write would
     // redraw every observer.
     if target != screen { target = screen }
+    let hint = earlyRefusal(types: types)
+    if early != hint { early = hint }
     notch.openForDrag(on: screen)
+  }
+
+  /// R2a's checks that need no content, with the app in front as the
+  /// source. A drag that names its own source (`org.nspasteboard.source`)
+  /// is checked with no app: the marker is data, read only on the drop,
+  /// and it wins over the app in front there.
+  private func earlyRefusal(types: [[PasteboardType]]) -> DropRefusalHint? {
+    let namesItsSource = types.joined().contains(.source)
+    let app = namesItsSource ? nil : frontmost?.frontmostApp
+    return taker.refusal(types: types, sourceApp: app).flatMap(DropRefusalHint.init)
   }
 
   private func showRefused(on screen: ScreenID) {

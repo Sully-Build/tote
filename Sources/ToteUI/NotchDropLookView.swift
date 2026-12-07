@@ -4,32 +4,43 @@ import ToteCore
 /// What the open notch shows while a drag Tote can take is over it, and
 /// for a moment after a refused drop (item R2b). Tote's own look: the black
 /// panel, a dashed outline and icon in the host's accent, one line in the
-/// host's font. Every word comes from `NotchDropLook.text`.
+/// host's font. Every word comes from `NotchDropLook.text` and `.detail`.
 struct NotchDropLookView: View {
   let look: NotchDropLook
   let theme: ShelfTheme
 
   var body: some View {
-    let refused = look == .refused
+    let refused = look != .target
     // Refused is neutral grey, not a warning colour: nothing went wrong
-    // that the user must fix, Tote only did not keep it.
+    // that the user must fix, Tote only does not keep it.
     let tint = refused ? Color.white.opacity(0.5) : theme.accent
     let shape = RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
     VStack(spacing: 10) {
       Image(systemName: refused ? "nosign" : "tray.and.arrow.down")
         .font(.system(size: 28, weight: .regular))
-        .foregroundStyle(tint)
-      Text(look.text)
-        .font(theme.font(size: 15, weight: .semibold))
-        .foregroundStyle(.white.opacity(refused ? 0.7 : 0.92))
+        // A little brighter than the outline, so it reads as "refused",
+        // not as disabled (UI review round 1).
+        .foregroundStyle(refused ? Color.white.opacity(0.6) : theme.accent)
+      VStack(spacing: 4) {
+        Text(look.text)
+          .font(theme.font(size: 15, weight: .semibold))
+          .foregroundStyle(.white.opacity(refused ? 0.7 : 0.92))
+        if let detail = look.detail {
+          Text(detail)
+            .font(theme.font(size: 12))
+            .foregroundStyle(.white.opacity(0.5))
+        }
+      }
     }
+    .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(tint.opacity(refused ? 0.06 : 0.12), in: shape)
+    // Light enough that the panel still reads as black (UI review round 1).
+    .background(tint.opacity(refused ? 0.06 : 0.08), in: shape)
     .overlay {
       shape.strokeBorder(tint.opacity(0.85), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
     }
     .accessibilityElement(children: .combine)
-    .accessibilityLabel(look.text)
+    .accessibilityLabel([look.text, look.detail].compactMap(\.self).joined(separator: ", "))
   }
 }
 

@@ -59,6 +59,19 @@ import Testing
     assertNotch(model, look: .refused, named: "notch-refused")
   }
 
+  /// Round 1 fix 1: Tote knows before the drop that it will refuse.
+  @Test func willRefuseOnTheNotch() async {
+    let model = await shelf(ShelfFixtures.items)
+    assertNotch(model, look: .willRefuse(.paused), named: "notch-will-refuse")
+  }
+
+  @Test func willRefuseOnThePill() async {
+    let model = await shelf(ShelfFixtures.items)
+    assertNotch(
+      model, look: .willRefuse(.unsupported), named: "pill-will-refuse",
+      screen: NotchViewSnapshotTests.pillScreen, style: .pill)
+  }
+
   /// After a stored drop: the user had moved off the first card; the drop
   /// shows the new card first and selected (`ShelfModel.reveal`).
   @Test func shelfAfterADrop() async {

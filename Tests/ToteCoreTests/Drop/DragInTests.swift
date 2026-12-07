@@ -173,6 +173,49 @@ import Testing
 @Suite struct NotchDropLookTextTests {
   @Test func theWordsAreShortAndPlain() {
     #expect(NotchDropLook.target.text == "Drop to save")
+    #expect(NotchDropLook.target.detail == nil)
     #expect(NotchDropLook.refused.text == "Not saved")
+    #expect(NotchDropLook.refused.detail == nil)
+    for hint in DropRefusalHint.allCases {
+      #expect(NotchDropLook.willRefuse(hint).text == "Not saved")
+      #expect(NotchDropLook.willRefuse(hint).detail == hint.text)
+    }
+  }
+
+  @Test(arguments: [
+    (DropRefusalHint.paused, "Tote is paused"),
+    (.ignoredApp, "Tote ignores this app"),
+    (.privateContent, "The app marked this private"),
+    (.skippedType, "Tote skips this type"),
+    (.unsupported, "Tote can't save this kind yet"),
+    (.tooLarge, "Too large to save"),
+    (.notReady, "Tote is still starting"),
+    (.fromTote, "This came from Tote"),
+  ])
+  func eachReasonHasOneShortLine(_ hint: DropRefusalHint, _ text: String) {
+    #expect(hint.text == text)
+  }
+}
+
+/// Round 1 fix 1: R2a's refusals that need no content, as the reason the
+/// early look shows.
+@Suite struct DropRefusalHintTests {
+  @Test(arguments: [
+    (DropOutcome.notReady, DropRefusalHint?.some(.notReady)),
+    (.skipped(.rule(.paused)), .paused),
+    (.skipped(.rule(.ignoredApp("com.apple.finder"))), .ignoredApp),
+    (.skipped(.rule(.sensitiveType("org.nspasteboard.ConcealedType"))), .privateContent),
+    (.skipped(.rule(.sensitiveType("com.agilebits.onepassword"))), .privateContent),
+    (.skipped(.rule(.skippedType("public.rtf"))), .skippedType),
+    (.skipped(.rule(.sensitiveContent(.cardNumber))), .privateContent),
+    (.skipped(.rule(.tooLarge(byteCount: 2, limit: 1))), .tooLarge),
+    (.skipped(.nothingToStore), .unsupported),
+    (.skipped(.unreadable), .unsupported),
+    (.skipped(.ownWrite), .fromTote),
+    (.stored(1), nil),
+    (.failed, nil),
+  ])
+  func eachRefusalHasAReason(_ outcome: DropOutcome, _ hint: DropRefusalHint?) {
+    #expect(DropRefusalHint(outcome) == hint)
   }
 }

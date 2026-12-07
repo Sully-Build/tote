@@ -50,6 +50,12 @@ import ToteCore
   @MainActor final class FakeTaker: DropTaker {
     private(set) var taken: [[[PasteboardType]]] = []
     var answer = true
+    /// What the rules say before the drop; `nil`: nothing known.
+    var early: DropOutcome?
+
+    func refusal(types: [[PasteboardType]], sourceApp: SourceApp?) -> DropOutcome? {
+      early
+    }
 
     func take(
       _ drop: any DropSource, sourceApp: SourceApp?,
@@ -79,6 +85,19 @@ import ToteCore
     #expect(rig.model.phase(on: Self.laptop.id) == .open)
     #expect(rig.drops.look(on: Self.laptop.id) == .target)
     #expect(!rig.model.allowsKey(on: Self.laptop.id))
+  }
+
+  /// Round 1 fix 1: refused before the drop (paused): the notch shows why,
+  /// and AppKit gets no operation, so no drop happens.
+  @Test func aDragToteWillRefuseShowsWhyAndIsNotDropped() {
+    let rig = Rig()
+    rig.taker.early = .skipped(.rule(.paused))
+    let info = rig.drag([.fileURL])
+
+    #expect(rig.view.draggingEntered(info) == [])
+    #expect(rig.view.draggingUpdated(info) == [])
+    #expect(rig.model.phase(on: Self.laptop.id) == .open)
+    #expect(rig.drops.look(on: Self.laptop.id) == .willRefuse(.paused))
   }
 
   @Test func aDragToteCannotTakeIsRefusedAndOpensNothing() {
