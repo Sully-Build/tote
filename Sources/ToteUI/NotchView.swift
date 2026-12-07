@@ -1,0 +1,63 @@
+import SwiftUI
+import ToteCore
+
+/// Draws the notch shape for one screen in one phase. It fills the whole
+/// panel (`geometry.windowFrame`); everything outside the shape stays
+/// transparent so clicks pass through to the app below.
+///
+/// It decides nothing: the phase comes from `NotchModel`. `content` is the
+/// shelf (S10); it shows only when open and is clipped to the shape.
+public struct NotchView<Content: View>: View {
+  let geometry: NotchGeometry
+  let phase: NotchPhase
+  let content: Content
+
+  public init(
+    geometry: NotchGeometry, phase: NotchPhase, @ViewBuilder content: () -> Content
+  ) {
+    self.geometry = geometry
+    self.phase = phase
+    self.content = content()
+  }
+
+  public var body: some View {
+    let outline = geometry.outline(for: phase)
+    let bounds = geometry.localRect(outline.bounds)
+    let shape = NotchShape(outline)
+
+    ZStack(alignment: .topLeading) {
+      Color.clear
+      ZStack {
+        shape.fill(Color.black)
+        if phase == .open {
+          content
+            .padding(.horizontal, outline.flare)
+            .transition(.opacity)
+        }
+      }
+      .clipShape(shape)
+      .frame(width: bounds.width, height: bounds.height)
+      .offset(x: bounds.minX, y: bounds.minY)
+    }
+    .frame(
+      width: geometry.windowFrame.width, height: geometry.windowFrame.height,
+      alignment: .topLeading
+    )
+    .animation(NotchSpring.toward(phase).animation, value: phase)
+  }
+}
+
+extension NotchView where Content == EmptyView {
+  public init(geometry: NotchGeometry, phase: NotchPhase) {
+    self.init(geometry: geometry, phase: phase) { EmptyView() }
+  }
+}
+
+extension NotchSpring {
+  /// The SwiftUI animation for these spring values.
+  var animation: Animation {
+    interactive
+      ? .interactiveSpring(response: response, dampingFraction: dampingFraction)
+      : .spring(response: response, dampingFraction: dampingFraction)
+  }
+}
