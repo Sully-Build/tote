@@ -34,16 +34,38 @@ import Testing
     #expect(model.cards.map(\.id) == (1...Int64(ShelfModel.pageSize)).map { $0 })
   }
 
-  @Test func aRefreshWhileClosedReadsNothingAndBuildsNoCards() async {
+  /// A refresh while closed costs one page: the first page is all the
+  /// shelf keeps, and unchanged cards are not built again.
+  @Test func aRefreshWhileClosedReadsOnlyTheFirstPageAndBuildsNoUnchangedCard() async {
     await openWithTenPages()
     model.closed()
     let calls = source.calls.count
     let built = model.cardsBuilt
     model.refresh()
+    await model.settle()
+    #expect(source.calls.count == calls + 1)
+    #expect(model.cards.count == ShelfModel.pageSize)
+    #expect(model.cardsBuilt == built)
+  }
+
+  /// Review round 1, must-fix 2: Clear history (or a sweep) while the
+  /// notch is closed. The cleared clips must not show on the next open,
+  /// not even until the open's own load lands.
+  @Test func clipsClearedWhileClosedDoNotShowOnTheNextOpen() async {
+    await openWithTenPages()
+    model.closed()
+    let kept = ShelfModelTests.clip(9_000, "pinned", age: 999_999)
+    source.set(clips: [kept])
     model.refresh()
     await model.settle()
-    #expect(source.calls.count == calls)
-    #expect(model.cardsBuilt == built)
+    #expect(model.cards.map(\.id) == [kept.id])
+
+    source.hold()
+    model.opened()
+    #expect(model.cards.map(\.id) == [kept.id])
+    source.releaseAll()
+    await model.settle()
+    #expect(model.cards.map(\.id) == [kept.id])
   }
 
   /// A refresh while closed only marks the shelf stale; opening loads the

@@ -162,9 +162,6 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// "invoice" that the user typed after it.
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var loadingMore = false
-  /// Between `opened()` and `closed()`. A refresh while closed reads
-  /// nothing: the next `opened()` loads the newest clips anyway.
-  @ObservationIgnored private var isOpen = false
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
   @ObservationIgnored private var noticeLedger: (any NoticeLedger)?
@@ -189,7 +186,6 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
-    isOpen = true
     noticeHiddenThisOpen = false
     focus = .cards
     size = .shelf
@@ -209,9 +205,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// which would put the dropped pages back. Without this, every later copy
   /// in any app reloaded and rebuilt all those cards on the main actor
   /// (audit finding 4: about 177 ms at 10,000 cards). The first page stays,
-  /// so the next open shows cards at once while it loads again.
+  /// so the next open shows cards at once while it loads again; `refresh()`
+  /// keeps that page true to the store while closed.
   public func closed() {
-    isOpen = false
     generation += 1
     loadingMore = false
     next = nil
@@ -223,9 +219,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   /// Loads again and keeps the selected card if it is still there. Call it
   /// when the history changes under the shelf (a new copy, a deletion).
-  /// While the notch is closed it does nothing: `opened()` loads again.
+  /// It reloads every loaded card, which after `closed()` is one page; it
+  /// still runs while closed, or a Clear history or sweep made then would
+  /// show the deleted clips again on the next open (review round 1).
   public func refresh() {
-    guard isOpen else { return }
     reload(keepSelection: true)
   }
 
