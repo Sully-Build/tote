@@ -133,6 +133,38 @@ case .run(let dataDir, let headless):
     }
   }
 
+  // MARK: S15 shelf tools (begin)
+  // Colour picker and text capture. Every decision is in ToteCore's
+  // `ShelfTools`; this block only builds the real adapters. Nothing here
+  // touches the screen or the Screen Recording permission until the user
+  // clicks a tool. Text capture reads through `VisionGate.shared`, so it
+  // never runs Vision next to the background OCR worker. Tool clips go
+  // through the pipeline (rules, detection, store); without one, no tools.
+  let tools = pipeline.flatMap { pipeline in
+    store.map { store in
+      ShelfTools(
+        sink: pipeline, frontmost: SystemFrontmostApp(), clock: SystemCaptureClock(),
+        colorSampler: SystemColorSampler(), screenRecording: SystemScreenRecordingAccess(),
+        askLedger: StoreScreenRecordingAskLedger(store: store),
+        areaCapture: SystemScreenAreaCapture(),
+        // The same close as after a paste or a host action.
+        closeShelf: { notch.model.didPaste() }, showShelf: { notch.openFromShortcut() })
+    }
+  }
+  /// The shelf's `.tool(.colorPicker)` and `.tool(.textCapture)` go here
+  /// (the shelf's action handler routes them). A failure reaches the host as
+  /// `event.error` with a fixed text; status is sent again at once, since
+  /// text capture may have asked for Screen Recording.
+  func useTool(_ tool: ShelfTool) {
+    guard let tools else { return }
+    Task { @MainActor in
+      guard let outcome = await tools.use(tool) else { return }
+      if let error = outcome.errorEvent { StdioHost.current?.send([.eventError(error)]) }
+      StdioHost.current?.refreshStatus()
+    }
+  }
+  // MARK: S15 shelf tools (end)
+
   let session = HelperSession(status: {
     MainActor.assumeIsolated {
       HelperStatus.live(paster: paster, hotkeys: hotkeys, pipeline: pipeline)
