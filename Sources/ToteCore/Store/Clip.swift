@@ -68,7 +68,9 @@ public enum OCRState: String, Sendable, CaseIterable, Codable {
   /// Read. `Clip.ocrText` holds the text, or `nil` when there was none.
   case done
   /// The image could not be read (not an image, too large, timed out). Not
-  /// tried again, so one bad image cannot keep the worker busy forever.
+  /// tried again in this launch, so one bad image cannot keep the worker
+  /// busy forever. A failure that may pass gets one more read at the next
+  /// launch (`OCROutcome.failedForNow`, S18).
   case failed
 }
 
