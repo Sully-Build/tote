@@ -22,6 +22,11 @@ final class FakeShelfSource: ShelfSource {
     /// Only `setMember` throws (a create that works, then an add that fails).
     var failingMembers = false
     var writes: [Write] = []
+    /// R6: deleted clips with their categories, until put back.
+    var trash: [Clip.ID: (clip: Clip, categories: [ClipCategory.ID])] = [:]
+    var failingDeletes = false
+    var holdingDeletes = false
+    var heldDeletes: [CheckedContinuation<Void, Never>] = []
   }
 
   /// A write the shelf asked for, in order (S12).
@@ -33,6 +38,10 @@ final class FakeShelfSource: ShelfSource {
     case recolour(ClipCategory.ID, CategoryColor?)
     case delete(ClipCategory.ID)
     case member(Clip.ID, ClipCategory.ID, Bool)
+    // R6
+    case deleteClip(Clip.ID)
+    case restore(Clip.ID)
+    case purge(Clip.ID)
   }
 
   private let state = OSAllocatedUnfairLock(initialState: State())
@@ -242,5 +251,75 @@ final class FakeShelfSource: ShelfSource {
       return false
     }
     return true
+  }
+}
+
+/// R6: delete, restore and purge, in memory. A restore puts back the clip
+/// and its categories, as the store does.
+extension FakeShelfSource: ClipDeleteSource {
+  func set(failingDeletes: Bool) { state.withLock { $0.failingDeletes = failingDeletes } }
+
+  /// From now on, deletes wait until `releaseDeletes()`.
+  func holdDeletes() { state.withLock { $0.holdingDeletes = true } }
+
+  func waitForHeldDeletes(_ count: Int) async {
+    while state.withLock({ $0.heldDeletes.count }) < count {
+      await Task.yield()
+    }
+  }
+
+  func releaseDeletes() {
+    let held = state.withLock { state in
+      defer {
+        state.heldDeletes.removeAll()
+        state.holdingDeletes = false
+      }
+      return state.heldDeletes
+    }
+    for continuation in held { continuation.resume() }
+  }
+
+  /// The clips purged so far, in order.
+  var purged: [Clip.ID] {
+    state.withLock { $0.writes.compactMap { if case .purge(let id) = $0 { id } else { nil } } }
+  }
+
+  func delete(clipID: Clip.ID) async throws -> DeletedClip {
+    await withCheckedContinuation { continuation in
+      let parked = state.withLock { state -> Bool in
+        guard state.holdingDeletes else { return false }
+        state.heldDeletes.append(continuation)
+        return true
+      }
+      if !parked { continuation.resume() }
+    }
+    return try state.withLockUnchecked { state in
+      state.writes.append(.deleteClip(clipID))
+      if state.failingDeletes { throw Failure() }
+      guard let index = state.clips.firstIndex(where: { $0.id == clipID }) else {
+        throw ClipStoreError.clipNotFound(clipID)
+      }
+      let clip = state.clips.remove(at: index)
+      let categories = state.members.keys.filter { state.members[$0]?.contains(clipID) == true }
+      for category in categories { state.members[category]?.remove(clipID) }
+      state.trash[clipID] = (clip, categories.sorted())
+      return DeletedClip(id: clipID, contentHash: clip.contentHash, tables: [], blobHashes: [])
+    }
+  }
+
+  func restore(_ deleted: DeletedClip) async throws -> Clip.ID {
+    try state.withLockUnchecked { state in
+      state.writes.append(.restore(deleted.id))
+      guard let (clip, categories) = state.trash.removeValue(forKey: deleted.id) else {
+        throw ClipStoreError.clipNotFound(deleted.id)
+      }
+      state.clips.append(clip)
+      for category in categories { state.members[category, default: []].insert(clip.id) }
+      return clip.id
+    }
+  }
+
+  func purge(_ deleted: DeletedClip) {
+    state.withLock { $0.writes.append(.purge(deleted.id)) }
   }
 }

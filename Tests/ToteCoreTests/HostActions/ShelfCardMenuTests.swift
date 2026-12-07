@@ -48,23 +48,28 @@ import Testing
       name: "text with two actions", clip: 1, actions: [sendToChat, quickNote, attach],
       items: [
         .host(sendToChat), .host(quickNote), .divider, .pasteAs, .divider, .pin(title: "Pin"),
-        .favourite(title: "Add to Favorites"), .divider, .categories,
+        .favourite(title: "Add to Favorites"), .divider, .categories, .divider,
+        .delete(title: "Delete"),
       ]),
     Row(
       name: "file in the host's order", clip: 3, actions: [attach, sendToChat],
       items: [
         .host(attach), .host(sendToChat), .divider, .pin(title: "Pin"),
-        .favourite(title: "Add to Favorites"), .divider, .categories,
+        .favourite(title: "Add to Favorites"), .divider, .categories, .divider,
+        .delete(title: "Delete"),
       ]),
     Row(
       name: "link with no action that fits", clip: 4, actions: [quickNote, attach],
       items: [
         .pasteAs, .divider, .pin(title: "Pin"), .favourite(title: "Add to Favorites"), .divider,
-        .categories,
+        .categories, .divider, .delete(title: "Delete"),
       ]),
     Row(
       name: "no host actions", clip: 2, actions: [],
-      items: [.pin(title: "Pin"), .favourite(title: "Add to Favorites"), .divider, .categories]),
+      items: [
+        .pin(title: "Pin"), .favourite(title: "Add to Favorites"), .divider, .categories,
+        .divider, .delete(title: "Delete"),
+      ]),
   ]
 
   @Test(arguments: rows)

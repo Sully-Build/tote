@@ -25,6 +25,12 @@ import os
     func removeFiles(olderThan date: Date) throws {
       state.withLock { $0.sweeps.append(date) }
     }
+
+    func removeFiles(where shouldRemove: (String) -> Bool) throws {
+      let names = state.withLock { Array($0.files.keys) }
+      let gone = names.filter(shouldRemove)
+      state.withLock { state in for name in gone { state.files[name] = nil } }
+    }
   }
 
   let clock = ManualClock()
@@ -215,6 +221,7 @@ import os
       struct Failure: Error {}
       func write(_ data: Data, named name: String) throws -> URL { throw Failure() }
       func removeFiles(olderThan date: Date) throws { throw Failure() }
+      func removeFiles(where shouldRemove: (String) -> Bool) throws { throw Failure() }
     }
     HostClipExporter(store: store, folder: Broken()).removeOldExports()
   }
@@ -299,6 +306,19 @@ import os
     _ = try folder.write(Data([1]), named: "clip-1.png")
     let url = try folder.write(Data([2, 3]), named: "clip-1.png")
     #expect(try Data(contentsOf: url) == Data([2, 3]))
+  }
+
+  @Test func itRemovesTheFilesAskedForAndOnlyThose() throws {
+    try StoreFixtures.withTemporaryFolder { root in
+      let folder = try DiskExportFolder(folder: root)
+      let gone = try folder.write(Data([1]), named: "clip-1.png")
+      let kept = try folder.write(Data([2]), named: "clip-2.png")
+
+      try folder.removeFiles { $0 == "clip-1.png" }
+
+      #expect(!FileManager.default.fileExists(atPath: gone.path))
+      #expect(FileManager.default.fileExists(atPath: kept.path))
+    }
   }
 
   @Test func sweepingAFolderThatIsGoneIsNotAnError() throws {

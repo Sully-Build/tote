@@ -97,7 +97,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public var searchText = "" {
     didSet { if searchText != oldValue { reload(keepSelection: false) } }
   }
-  public private(set) var selection: Clip.ID?
+  public internal(set) var selection: Clip.ID?
   public var focus: ShelfFocus = .cards
   /// Shelf (one row) or expanded (a grid). The expand button switches it;
   /// `NotchWindowController` makes the notch follow. Opening resets it.
@@ -130,6 +130,11 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private var noticeHiddenThisOpen = false
   /// The category editor (S12), when open. It takes the keyboard.
   public internal(set) var editor: CategoryEditor?
+  /// The "Deleted · Undo" bar (R6), while a delete can be undone.
+  public internal(set) var undo: ShelfUndo?
+  /// A clip was deleted or put back in the store (R6): the helper sends
+  /// the host the new clip count.
+  @ObservationIgnored public var onHistoryChange: (@MainActor () -> Void)?
   /// Receives paste, copy, tool and host action requests.
   @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
 
@@ -147,10 +152,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// flash a spinner on every key.
   private var loaded = false
   private var failed = false
-  private var next: SearchCursor?
+  var next: SearchCursor?
   private var query: SearchQuery?
   private var slots: [Clip.ID: QuickPasteSlot] = [:]
-  private var items: [ShelfItem] = []
+  var items: [ShelfItem] = []
   /// Where each day section starts in `entries`, for the grid's arrows.
   @ObservationIgnored private var sectionStarts: [Int] = []
 
@@ -169,14 +174,29 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored private var pendingReveal: Clip.ID?
   /// Cards built since start, so tests can see what a reload costs.
   @ObservationIgnored private(set) var cardsBuilt = 0
+  /// Deletes clips for the card menu and the delete keys (R6). `nil`:
+  /// this shelf cannot delete (no Delete entry, the keys do nothing).
+  @ObservationIgnored let deleter: (any ClipDeleteSource)?
+  /// Runs the undo window's timer.
+  @ObservationIgnored let scheduler: any NotchScheduler
+  /// The delete the undo bar offers to undo.
+  @ObservationIgnored var pendingDelete: PendingDelete?
+  /// Clips deleted in this run and not put back. Loads leave them out, so
+  /// a load that started before the store's delete finished does not show
+  /// the card again. Ids are never reused (AUTOINCREMENT), so they stay.
+  @ObservationIgnored var deletedIDs: Set<Clip.ID> = []
 
   /// `preview` reads the preview panel's details; without one, a source
-  /// that is also a `ClipPreviewSource` (the store's) serves both.
+  /// that is also a `ClipPreviewSource` (the store's) serves both. The
+  /// same holds for `deleter` and `ClipDeleteSource`.
   public init(
     source: any ShelfSource, preview previewSource: (any ClipPreviewSource)? = nil,
+    deleter: (any ClipDeleteSource)? = nil, scheduler: (any NotchScheduler)? = nil,
     now: @escaping @Sendable () -> Date = Date.init, calendar: Calendar = .current
   ) {
     self.source = source
+    self.deleter = deleter ?? source as? any ClipDeleteSource
+    self.scheduler = scheduler ?? TaskNotchScheduler()
     self.now = now
     self.calendar = calendar
     self.preview = ShelfPreviewModel(source: previewSource ?? source as? any ClipPreviewSource)
@@ -211,6 +231,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// so the next open shows cards at once while it loads again; `refresh()`
   /// keeps that page true to the store while closed.
   public func closed() {
+    // A delete is final once the notch closes (R6): the bar is gone, so
+    // nothing could undo it.
+    finishUndo()
     generation += 1
     loadingMore = false
     next = nil
@@ -334,7 +357,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// A refresh (`keepSelection`) reuses the card of every item that did not
   /// change: a copy made with the shelf open must not rebuild the thousands
   /// of cards the user scrolled to.
-  private func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
+  func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
+    let items = deletedIDs.isEmpty ? items : items.filter { !deletedIDs.contains($0.clip.id) }
     var known: [Clip.ID: (item: ShelfItem, card: ShelfCard)] = [:]
     if keepSelection {
       known.reserveCapacity(self.items.count)
@@ -366,6 +390,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// 10,000-clip history took 15 s (S18 benchmark). The cards already
   /// shown keep what they were built with.
   private func append(_ added: [ShelfItem], next: SearchCursor?) {
+    let added = deletedIDs.isEmpty ? added : added.filter { !deletedIDs.contains($0.clip.id) }
     let now = now()
     let lastDay = items.last.map {
       ShelfSectionDay(for: $0.clip.copiedAt, now: now, calendar: calendar)
@@ -433,7 +458,11 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public func handle(_ press: ShelfKeyPress) -> Bool {
     // The editor's text field has the keyboard; Esc goes to `escape()`.
     guard editor == nil else { return false }
-    guard let command = ShelfKeyMap.command(for: press, focus: focus, size: size) else {
+    guard
+      let command = ShelfKeyMap.command(
+        for: press, focus: focus, size: size, searchIsEmpty: searchText.isEmpty,
+        undoPending: undo != nil)
+    else {
       return false
     }
     perform(command)
@@ -450,12 +479,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       case .activate:
         dismissNotice()
         return
-      case .move, .togglePreview, .copy:
+      case .move, .togglePreview, .copy, .deleteSelected, .undoDelete:
         noticeHiddenThisOpen = true
         return
       case .focusSearch, .deleteBackwardInSearch:
         noticeHiddenThisOpen = true
-      case .focusCards:
+      case .focusCards, .ignore:
         break
       }
     }
@@ -479,6 +508,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       if !searchText.isEmpty { searchText.removeLast() }
     case .focusCards:
       focus = .cards
+    case .deleteSelected:
+      guard let selection else { return }
+      delete(selection)
+    case .undoDelete:
+      undoDelete()
+    case .ignore:
+      break
     }
   }
 
@@ -638,6 +674,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     case .host(let action): pick(action.id, on: id)
     case .pin: togglePin(id)
     case .favourite: toggleFavourite(id)
+    case .delete: delete(id)
     case .divider, .pasteAs, .categories: break
     }
   }
