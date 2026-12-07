@@ -100,7 +100,7 @@ extension ShelfModel {
       selection = Self.selection(afterDeleting: index, of: entries.map(\.id))
     }
     deletedIDs.insert(id)
-    show(items.filter { $0.clip.id != id }, next: next, keepSelection: true)
+    removeShown(id)
     // Its file pictures leave the memory cache now, not when the cache
     // happens to evict them (R8 closes R6's open point for file cards).
     filePictures?.forget(clipID: id)

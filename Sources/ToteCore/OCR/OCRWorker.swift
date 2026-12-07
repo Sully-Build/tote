@@ -26,6 +26,8 @@ public actor OCRWorker {
   private let store: ClipStore
   private let recognizer: any TextRecognizer
   private let limits: Limits
+  /// Asked to give freed memory back after a drain that read images.
+  private let relief: (any MemoryRelief)?
   /// `nil`: the real clock.
   private let sleep: (@Sendable (Duration) async throws -> Void)?
   private var isDraining = false
@@ -41,11 +43,12 @@ public actor OCRWorker {
   ///   soon as the actor had any static stored property (W2).
   public init(
     store: ClipStore, recognizer: any TextRecognizer, limits: Limits = Limits(),
-    sleep: (@Sendable (Duration) async throws -> Void)? = nil
+    relief: (any MemoryRelief)? = nil, sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) {
     self.store = store
     self.recognizer = recognizer
     self.limits = limits
+    self.relief = relief
     self.sleep = sleep
   }
 
@@ -74,6 +77,10 @@ public actor OCRWorker {
     }
 
     var recorded = 0
+    // Vision's buffers are freed after each read, but malloc keeps the
+    // pages (R14: 28 to 46 MB after 20 screenshots). Once per drain that
+    // read something.
+    defer { if recorded > 0 { relief?.relieve() } }
     while !Task.isCancelled {
       guard let id = try? store.nextClipAwaitingOCR() else { return recorded }
       let outcome: OCROutcome

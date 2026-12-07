@@ -119,8 +119,8 @@ const median = (values) => {
 };
 const runHeads = runs.map((_, index) => `run ${index + 1}`);
 console.log(`\nPhysical footprint in MB (Activity Monitor's "Memory"), ${runs.length} runs\n`);
-console.log(`| state | median | spread | ${runHeads.join(" | ")} | malloc in use | cards | card text | thumbnails | file pictures |`);
-console.log(`|---|---|---|${runHeads.map(() => "---").join("|")}|---|---|---|---|---|`);
+console.log(`| state | median | spread | ${runHeads.join(" | ")} | malloc in use | purgeable | cards | card text | thumbnails | file pictures |`);
+console.log(`|---|---|---|${runHeads.map(() => "---").join("|")}|---|---|---|---|---|---|`);
 for (const state of runs[0]) {
   const rows = runs.map((run) => run.find((row) => row.id === state.id));
   if (rows.some((row) => !row)) continue;
@@ -129,7 +129,7 @@ for (const state of runs[0]) {
   const pictures = (count, bytes) => `${median(all(count))} (${mb(median(all(bytes)))} MB)`;
   console.log(
     `| ${state.id} ${state.label} | ${mb(median(foot))} | ${mb(Math.max(...foot) - Math.min(...foot))} ` +
-      `| ${foot.map(mb).join(" | ")} | ${mb(median(all("malloc")))} | ${median(all("cards"))} ` +
+      `| ${foot.map(mb).join(" | ")} | ${mb(median(all("malloc")))} | ${mb(median(all("purgeable") .map((v) => v || 0)))} | ${median(all("cards"))} ` +
       `| ${mb(median(all("cardText")))} | ${pictures("thumbnails", "thumbnailBytes")} ` +
       `| ${pictures("filePictures", "filePictureBytes")} |`);
 }

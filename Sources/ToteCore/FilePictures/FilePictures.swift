@@ -13,7 +13,18 @@ public final class PictureCache: @unchecked Sendable {
   public static let byteLimit = 48 * 1_024 * 1_024
   public static let countLimit = 200
 
-  private let cache = NSCache<NSObject, AnyObject>()
+  /// Each picture with its cost, so `trim` can put kept ones back at the
+  /// same cost.
+  private final class Box {
+    let object: AnyObject
+    let cost: Int
+    init(_ object: AnyObject, cost: Int) {
+      self.object = object
+      self.cost = cost
+    }
+  }
+
+  private let cache = NSCache<NSObject, Box>()
   /// Sees the cost of every store, so tests can check each picture counts
   /// its decoded bytes against the budget (a cost of 0 would escape it).
   /// Set before the cache is used.
@@ -27,17 +38,38 @@ public final class PictureCache: @unchecked Sendable {
   public var byteLimitInForce: Int { cache.totalCostLimit }
 
   public func object(forKey key: NSObject) -> AnyObject? {
-    cache.object(forKey: key)
+    cache.object(forKey: key)?.object
   }
 
   /// `cost` is the picture's decoded bytes.
   public func setObject(_ object: AnyObject, forKey key: NSObject, cost: Int) {
     onStore?(cost)
-    cache.setObject(object, forKey: key, cost: cost)
+    cache.setObject(Box(object, cost: cost), forKey: key, cost: cost)
   }
 
   public func removeObject(forKey key: NSObject) {
     cache.removeObject(forKey: key)
+  }
+
+  /// Lets every picture go except those under `keys` (R14b: the notch
+  /// closed; the first cards keep theirs so they draw at once next time).
+  /// A picture stored by a load that finishes meanwhile may stay; the
+  /// next close trims it.
+  public func trim(keeping keys: [NSObject]) {
+    let kept = keys.compactMap { key in cache.object(forKey: key).map { (key, $0) } }
+    cache.removeAllObjects()
+    for (key, box) in kept { cache.setObject(box, forKey: key, cost: box.cost) }
+  }
+
+  /// The key of an image card's picture: the file's URL, or the inline
+  /// bytes (`NSData` equality compares every byte, so two small images
+  /// never share a picture). File pictures use string keys, so the two
+  /// never meet.
+  public static func key(for image: ShelfImage) -> NSObject {
+    switch image {
+    case .file(let url): url as NSURL
+    case .data(let data): data as NSData
+    }
   }
 }
 
@@ -160,6 +192,15 @@ public final class PictureCache: @unchecked Sendable {
     }
     remember(outcome, key: key, for: AnswerKey(path: url.path, size: size), clipID: clipID)
     return outcome
+  }
+
+  /// The cache key of the card picture of the file at `url`, if one was
+  /// made: what `current` reads. `nil` when there is none.
+  public func cacheKey(_ url: URL, size: FilePictureSize) -> NSObject? {
+    guard case .cached(let key) = answers[AnswerKey(path: url.path, size: size)] else {
+      return nil
+    }
+    return key as NSString
   }
 
   /// A deleted clip's card pictures leave the cache (R6 open point). The
