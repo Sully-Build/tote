@@ -51,7 +51,8 @@ public struct NotchView<Content: View>: View {
     // canvas (frames do not clip) inside the window, which holds both.
     .frame(width: canvas.width, height: canvas.height, alignment: .topLeading)
     .animation(
-      reduceMotion ? NotchSpring.reducedMotion : NotchSpring.toward(phase).animation, value: phase)
+      reduceMotion ? NotchSpring.reducedMotion : NotchSpring.toward(phase).animation, value: phase
+    )
     .animation(
       reduceMotion ? NotchSpring.reducedMotion : NotchSpring.betweenSizes.animation, value: size)
   }

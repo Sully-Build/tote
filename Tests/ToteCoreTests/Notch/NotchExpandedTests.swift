@@ -211,6 +211,7 @@ private enum At {
   /// DESIGN.md section 3: "Resize: interactive spring (0.38, 0.8)".
   @Test func switchingSizesUsesTheResizeSpring() {
     #expect(
-      NotchSpring.betweenSizes == NotchSpring(response: 0.38, dampingFraction: 0.8, interactive: true))
+      NotchSpring.betweenSizes
+        == NotchSpring(response: 0.38, dampingFraction: 0.8, interactive: true))
   }
 }

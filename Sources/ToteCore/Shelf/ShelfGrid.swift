@@ -114,3 +114,24 @@ public struct ShelfGrid: Sendable, Equatable {
     return low
   }
 }
+
+/// One day of cards in the expanded grid: a header, then rows of cards.
+public struct ShelfSection: Sendable, Equatable, Identifiable {
+  public let title: String
+  public let entries: [ShelfEntry]
+  /// The first card's id, so a section keeps its identity in SwiftUI when
+  /// other sections change.
+  public var id: Clip.ID { entries[0].id }
+
+  /// The entries split at their day headers. The first entry always has
+  /// one (`ShelfModel.entries`).
+  public static func group(_ entries: [ShelfEntry]) -> [ShelfSection] {
+    let starts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
+    return starts.indices.map { index in
+      let start = starts[index]
+      let end = index + 1 < starts.count ? starts[index + 1] : entries.count
+      return ShelfSection(
+        title: entries[start].sectionTitle ?? "", entries: Array(entries[start..<end]))
+    }
+  }
+}

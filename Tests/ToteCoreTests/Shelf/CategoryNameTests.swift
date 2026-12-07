@@ -43,7 +43,8 @@ import Testing
   ]
 
   @Test(arguments: cases)
-  func check(raw: String, editing: ClipCategory.ID?, expected: Result<String, CategoryNameProblem>) {
+  func check(raw: String, editing: ClipCategory.ID?, expected: Result<String, CategoryNameProblem>)
+  {
     #expect(CategoryName.check(raw, among: Self.existing, editing: editing) == expected)
   }
 

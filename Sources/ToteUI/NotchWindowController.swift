@@ -85,7 +85,12 @@ import ToteCore
       // The window frame comes from the geometry; the view must not resize it.
       host.sizingOptions = []
       panel.contentView = host
-      panel.onEscape = { [weak self] in self?.model.escape() }
+      // Esc steps out of the category editor first (S12); otherwise it
+      // closes the notch.
+      panel.onEscape = { [weak self] in
+        guard let self else { return }
+        if self.shelf?.escape() != true { self.model.escape() }
+      }
       panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
@@ -162,6 +167,11 @@ import ToteCore
       shelf?.opened()
     }
     openScreens = open
+    // The shelf's expand button decides the size (S12); the notch follows.
+    // Read here, so a change to `shelf.size` runs `apply` again.
+    if let shelf, let screen = model.openScreen, model.size(on: screen) != shelf.size {
+      model.resize(to: shelf.size)
+    }
     for (screen, panel) in panels {
       panel.ignoresMouseEvents = !model.acceptsMouse(on: screen)
       let open = model.phase(on: screen) == .open
@@ -188,7 +198,9 @@ struct NotchHostView: View {
   var body: some View {
     if let placement = model.placements.first(where: { $0.screen.id == screen }) {
       let geometry = placement.geometry
-      NotchView(geometry: geometry, phase: model.phase(on: screen)) {
+      NotchView(
+        geometry: geometry, phase: model.phase(on: screen), size: model.size(on: screen)
+      ) {
         if let shelf, let resources {
           ShelfView(
             model: shelf,
@@ -196,6 +208,9 @@ struct NotchHostView: View {
             resources: resources)
         }
       }
+      // The window holds the expanded size; a smaller canvas would be
+      // centred in it. The notch hangs from the top.
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
   }
 }

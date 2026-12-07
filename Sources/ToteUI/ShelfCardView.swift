@@ -177,14 +177,21 @@ struct ShelfCardView: View {
           action: onFavourite)
       }
       .padding(8)
-    } else if card.isFavourite {
-      Image(systemName: "star.fill")
-        .font(.system(size: 10, weight: .bold))
-        .foregroundStyle(.white)
-        .padding(5)
-        .background(.black.opacity(0.4), in: Circle())
-        .padding(8)
+    } else if card.isFavourite || card.isPinned {
+      HStack(spacing: 4) {
+        if card.isPinned { marker("pin.fill") }
+        if card.isFavourite { marker("star.fill") }
+      }
+      .padding(8)
     }
+  }
+
+  private func marker(_ symbol: String) -> some View {
+    Image(systemName: symbol)
+      .font(.system(size: 10, weight: .bold))
+      .foregroundStyle(.white)
+      .padding(5)
+      .background(.black.opacity(0.4), in: Circle())
   }
 }
 

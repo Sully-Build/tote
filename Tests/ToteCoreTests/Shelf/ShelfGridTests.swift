@@ -130,3 +130,29 @@ import Testing
     #expect(oneSection.index(moving: .down, from: count - 5) == count - 1)
   }
 }
+
+@MainActor @Suite struct ShelfSectionTests {
+  static func entry(_ id: Clip.ID, _ title: String?) -> ShelfEntry {
+    let clip = ShelfModelTests.clip(id)
+    return ShelfEntry(
+      card: ShelfCard(ShelfItem(clip: clip), now: ShelfModelTests.now, slot: nil),
+      sectionTitle: title)
+  }
+
+  @Test func theGridGroupsCardsUnderTheirDayHeaders() {
+    let entries = [
+      Self.entry(1, "Today"), Self.entry(2, nil), Self.entry(3, "Yesterday"),
+      Self.entry(4, "Older"), Self.entry(5, nil),
+    ]
+    let sections = ShelfSection.group(entries)
+    #expect(sections.map(\.title) == ["Today", "Yesterday", "Older"])
+    #expect(sections.map { $0.entries.map(\.id) } == [[1, 2], [3], [4, 5]])
+    // Named by the first card, so a section keeps its identity when cards
+    // above it load or go.
+    #expect(sections.map(\.id) == [1, 3, 4])
+  }
+
+  @Test func noCardsNoSections() {
+    #expect(ShelfSection.group([]).isEmpty)
+  }
+}
