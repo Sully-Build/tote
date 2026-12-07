@@ -381,6 +381,23 @@
     }
   },
   {
+    "name": "settings.set with the secret checks off",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r30",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "skipSecrets": false,
+        "clickAction": "paste",
+        "screens": []
+      }
+    }
+  },
+  {
     "name": "event.action with files",
     "direction": "helper",
     "message": {
