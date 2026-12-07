@@ -6,7 +6,8 @@ import Testing
 /// Deleting one clip in the live helper (R6): the host gets the new count
 /// through status (no event of its own), the shelf deletes through the
 /// store, and the clip's exports go when its undo window ends, when the
-/// helper exits, or, after a crash, at the next launch.
+/// helper exits, or, after a crash, at the next launch. The window runs on
+/// the shelf's fake clock (`shelfClock`, ENV-8), never on real time.
 extension HelperAssemblyTests {
   /// Two clips copied, the shelf open on them, newest first.
   private func twoClipsInTheShelf() async throws -> ShelfModel {
@@ -26,6 +27,9 @@ extension HelperAssemblyTests {
 
     shelf.handle(ShelfKeyPress(.deleteBackward, modifiers: .command))
     await shelf.settle()
+    // The undo window runs on the shelf's clock, which only the test moves
+    // (ENV-8): however slow this run, Undo below is inside the window.
+    #expect(shelfClock.pendingCount == 1)
 
     #expect(try rig.storedTexts() == ["one"])
     #expect(sink.statuses.last?.clipCount == 1)
@@ -50,8 +54,17 @@ extension HelperAssemblyTests {
     await shelf.settle()
     #expect(folder.files.keys.contains("clip-\(id).png"))
 
-    shelf.finishUndo()
+    // The production window, moved by hand: just before it ends the
+    // export is still there and Undo still offered; at 5 s both go.
+    #expect(ShelfModel.undoWindow == .seconds(5))
+    shelfClock.advance(by: ShelfModel.undoWindow - .milliseconds(1))
     await shelf.settle()
+    #expect(folder.files.keys.contains("clip-\(id).png"))
+    #expect(shelf.undo != nil)
+
+    shelfClock.advance(by: .milliseconds(1))
+    await shelf.settle()
+    #expect(shelf.undo == nil)
     #expect(folder.files.isEmpty)
   }
 

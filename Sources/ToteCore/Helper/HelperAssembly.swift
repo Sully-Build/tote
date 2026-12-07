@@ -80,6 +80,11 @@ extension ShelfTools: ShelfToolRunner {}
     /// helper), so a status sent because of a settings change follows that
     /// answer instead of cutting into it.
     public var afterReply: @MainActor (@escaping @MainActor () -> Void) -> Void
+    /// The shelf's clock: the 5 s undo window (R6) and the tool message
+    /// (R10). `nil`: real time. Tests pass a fake and move time by hand, so
+    /// a slow test on a loaded machine never sees a window end early
+    /// (ENV-8).
+    public var shelfScheduler: (any NotchScheduler)?
 
     public init(
       store: ClipStore?, storeError: ToteProtocol.ErrorEventMessage? = nil,
@@ -93,7 +98,8 @@ extension ShelfTools: ShelfToolRunner {}
       log: @escaping @MainActor (String) -> Void,
       afterReply: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
         DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
-      }
+      },
+      shelfScheduler: (any NotchScheduler)? = nil
     ) {
       self.store = store
       self.storeError = storeError
@@ -108,6 +114,7 @@ extension ShelfTools: ShelfToolRunner {}
       self.makeTools = makeTools
       self.log = log
       self.afterReply = afterReply
+      self.shelfScheduler = shelfScheduler
     }
   }
 
@@ -158,7 +165,8 @@ extension ShelfTools: ShelfToolRunner {}
     shelf = parts.store.map { store in
       ShelfModel(
         source: StoreShelfSource(store: store),
-        deleter: StoreClipDeleter(store: store, exporter: exporter))
+        deleter: StoreClipDeleter(store: store, exporter: exporter),
+        scheduler: parts.shelfScheduler)
     }
     if let shelf, let store = parts.store {
       shelf.offerFirstRunNotice(ledger: StoreNoticeLedger(store: store), hostName: parts.hostName)

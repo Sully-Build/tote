@@ -189,7 +189,7 @@ tote/                          (MIT, one repo)
   protocol/
     tote.schema.json           ONE source for every message. Generates
                                Swift Codable types and TypeScript types.
-                               CI fails if generated files are stale.
+                               The gate fails if generated files are stale.
   npm/                         @sully-build/tote (TypeScript, no native deps)
     start/stop/restart helper, typed API, events
   example/                     tiny Electron app for dev and e2e, never shipped

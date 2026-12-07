@@ -7,7 +7,7 @@ import Testing
 /// the eye button, loads the clip's details lazily, follows the selection,
 /// drops late answers, and moves the clip between categories (BUILD_PLAN
 /// S11). Driven by fakes; no store, no window.
-@MainActor @Suite struct ShelfPreviewModelTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ShelfPreviewModelTests {
   static let categories = [
     ClipCategory(id: 10, name: "Brand", position: 0),
     ClipCategory(id: 11, name: "Replies", position: 1),
@@ -188,10 +188,11 @@ import Testing
     #expect(model.preview.state?.body == .failed)
   }
 
-  private func waitUntil(_ condition: () -> Bool) async {
-    for _ in 0..<10_000 where !condition() {
-      await Task.yield()
-    }
+  /// Waits until `condition` holds, woken by Observation, with no clock and
+  /// no yield count (ENV-8 review 1). The suite's time limit is the hang
+  /// limit.
+  private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
+    await untilObserved(condition)
     #expect(condition())
   }
 }

@@ -39,14 +39,14 @@ S2 to S5 can run in parallel once S1 is merged. S9 can start right after S0.
 - `scripts/check.sh`: the one gate. Runs `swift build`, `swift test`, npm
   typecheck and tests, and `protocol:check` (once S1 adds it). Exits non-zero
   on any failure. Every later slice must pass it.
-- CI (GitHub Actions, macOS runner) runs `scripts/check.sh`.
-- Proof: CI green on an empty test in each target.
+- CI dropped (user decision, 2026-12-07): no GitHub Actions. The local gate is the only gate.
+- Proof: `scripts/check.sh` green on an empty test in each target.
 
 ### S1. Protocol schema and code generation
 - `protocol/tote.schema.json` with the first messages: `hello`, `status`,
   `settings.get`, `settings.set`, `event.action`, `event.error`.
 - Generator script for Swift `Codable` types and TypeScript types.
-  `protocol:check` fails CI when generated files are stale.
+  `protocol:check` fails the gate when generated files are stale.
 - Proof: round-trip tests: a message encoded in Swift decodes in TS and back.
 
 ### S2. Store
