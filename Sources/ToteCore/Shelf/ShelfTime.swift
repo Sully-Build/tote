@@ -56,9 +56,9 @@ public enum ShelfSectionDay: Int, Sendable, CaseIterable, Comparable {
 }
 
 /// The `^⌘N` badge: Ctrl+Cmd+1 ... 9 paste the 9 newest clips and
-/// Ctrl+Cmd+0 the 10th (DESIGN.md decision 13), in the order of the keys on
-/// the keyboard. The badge and the hotkey (S8) must use this one mapping, or
-/// a badge would promise a clip the key does not paste.
+/// Ctrl+Cmd+0 the 10th (DESIGN.md decision 13). The digit order comes from
+/// S8's `HotkeyPlan.recentIndex(forDigit:)`, the one source the hotkeys
+/// use too, so a badge never promises a clip the key does not paste.
 public struct QuickPasteSlot: Sendable, Hashable {
   /// 1 to 9, then 0 for the tenth clip.
   public let digit: Int
@@ -73,15 +73,16 @@ public struct QuickPasteSlot: Sendable, Hashable {
   public var label: String { "^⌘\(digit)" }
 
   /// Position in the newest-first list, from 0.
-  var index: Int { digit == 0 ? 9 : digit - 1 }
+  var index: Int { HotkeyPlan.recentIndex(forDigit: digit) }
 
   /// The slot of each of the `count` newest clips. `newestFirst` is the
   /// whole history in copy order, never a search result: the hotkeys paste
   /// the newest clips whatever the shelf shows.
   public static func slots(newestFirst ids: [Clip.ID]) -> [Clip.ID: QuickPasteSlot] {
     var slots: [Clip.ID: QuickPasteSlot] = [:]
-    for (index, id) in ids.prefix(count).enumerated() {
-      slots[id] = QuickPasteSlot(digit: index == 9 ? 0 : index + 1)
+    for digit in 0...9 {
+      let slot = QuickPasteSlot(digit: digit)
+      if ids.indices.contains(slot.index) { slots[ids[slot.index]] = slot }
     }
     return slots
   }

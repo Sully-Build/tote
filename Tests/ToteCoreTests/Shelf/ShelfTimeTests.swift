@@ -102,6 +102,17 @@ import Testing
     #expect(QuickPasteSlot(digit: 0).label == "^⌘0")
   }
 
+  /// The badge and S8's hotkeys agree on every digit: the clip a badge
+  /// sits on is the clip that digit's hotkey pastes.
+  @Test func everyBadgeMatchesTheHotkeyThatPastesIt() throws {
+    let ids: [Clip.ID] = Array(1...10)
+    let slots = QuickPasteSlot.slots(newestFirst: ids)
+    for (index, id) in ids.enumerated() {
+      let digit = try #require(slots[id]).digit
+      #expect(HotkeyPlan.recentIndex(forDigit: digit) == index)
+    }
+  }
+
   @Test func fewerThanTenClipsGetOnlyTheirOwnSlots() {
     #expect(QuickPasteSlot.slots(newestFirst: []) == [:])
     #expect(QuickPasteSlot.slots(newestFirst: [7, 3]) == [7: .init(digit: 1), 3: .init(digit: 2)])
