@@ -1,0 +1,347 @@
+import AppKit
+import SwiftUI
+import ToteCore
+
+/// The open shelf (BUILD_PLAN S10, DESIGN.md section 3).
+///
+/// Row 1: the search field left of the camera, the tool buttons right of
+/// it. Row 2: the chips. Then one horizontal row of cards with a day header
+/// over the first card of each day, faded at both edges. It draws
+/// `ShelfModel` and sends every click, hover and key there.
+public struct ShelfView: View {
+  let model: ShelfModel
+  /// Width of the camera housing, kept clear in row 1. Zero for the pill.
+  let cameraWidth: CGFloat
+  let resources: ShelfResources
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  public init(model: ShelfModel, cameraWidth: CGFloat, resources: ShelfResources) {
+    self.model = model
+    self.cameraWidth = cameraWidth
+    self.resources = resources
+  }
+
+  /// Row heights. They add up to `NotchMetrics.openHeight` (300) with the
+  /// default card size.
+  enum Layout {
+    static let topRow: CGFloat = 38
+    static let chipRow: CGFloat = 30
+    static let header: CGFloat = 16
+    static let edgeFade: CGFloat = 20
+  }
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      topRow
+        .frame(height: Layout.topRow)
+      ChipRow(model: model)
+        .frame(height: Layout.chipRow)
+        .padding(.top, 4)
+      cardArea
+        .padding(.top, 10)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+    .padding(.horizontal, 16)
+    .padding(.bottom, 12)
+    .environment(\.colorScheme, .dark)
+  }
+
+  // MARK: row 1
+
+  private var topRow: some View {
+    HStack(spacing: 0) {
+      HStack(spacing: 8) {
+        Image(systemName: "magnifyingglass")
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(.white.opacity(0.55))
+        ShelfSearchField(model: model)
+          .frame(height: 22)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Color.clear.frame(width: cameraWidth > 0 ? cameraWidth + 24 : 24)
+      HStack(spacing: 8) {
+        ToolButton(symbol: "square.and.pencil", help: "Quick note") { model.use(.quickNote) }
+        ToolButton(symbol: "text.viewfinder", help: "Capture text") { model.use(.textCapture) }
+        ToolButton(symbol: "eyedropper", help: "Pick a color") { model.use(.colorPicker) }
+        ToolButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Expand") {
+          model.use(.expand)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+  }
+
+  // MARK: cards
+
+  @ViewBuilder private var cardArea: some View {
+    switch model.display {
+    case .cards:
+      cardRow
+    case .loading:
+      LoadingRow(theme: resources.theme)
+    case .empty:
+      Message(
+        symbol: "doc.on.clipboard", title: "Nothing copied yet",
+        detail: "Copy text, a link or an image and it shows up here.")
+    case .noResults:
+      Message(
+        symbol: "magnifyingglass", title: "No matches",
+        detail: "Try other words, or pick another chip.")
+    case .failed:
+      Message(
+        symbol: "exclamationmark.triangle", title: "Could not load your clips",
+        detail: "Close the shelf and open it again.")
+    }
+  }
+
+  private var cardRow: some View {
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal, showsIndicators: false) {
+        LazyHStack(alignment: .top, spacing: 12) {
+          ForEach(model.entries) { entry in
+            VStack(alignment: .leading, spacing: 6) {
+              Text(entry.sectionTitle ?? " ")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(height: Layout.header)
+                .accessibilityHidden(entry.sectionTitle == nil)
+              card(entry.card)
+            }
+            .id(entry.id)
+          }
+        }
+        .padding(.horizontal, Layout.edgeFade)
+      }
+      .mask(EdgeFade(width: Layout.edgeFade))
+      .padding(.horizontal, -Layout.edgeFade)
+      .onChange(of: model.selection) { _, selection in
+        guard let selection else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+          proxy.scrollTo(selection, anchor: .center)
+        }
+      }
+    }
+  }
+
+  private func card(_ card: ShelfCard) -> some View {
+    ShelfCardView(
+      card: card, isSelected: model.isSelected(card.id),
+      showsButtons: model.showsButtons(on: card.id), resources: resources,
+      onPreview: { model.togglePreview(of: card.id) },
+      onFavourite: { model.toggleFavourite(card.id) }
+    )
+    .onTapGesture { model.click(card.id) }
+    .onHover { inside in model.hover(card.id, inside: inside) }
+    .onAppear { model.cardAppeared(card.id) }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
+  }
+}
+
+// MARK: - Chips
+
+private struct ChipRow: View {
+  let model: ShelfModel
+
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        ForEach(model.chips) { chip in
+          chipView(chip)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func chipView(_ chip: ShelfChip) -> some View {
+    let selected = chip.isSelected(by: model.filter)
+    switch chip {
+    case .types:
+      Menu {
+        Button("All types") { model.pick(kind: nil) }
+        Divider()
+        ForEach(ClipKind.allCases, id: \.self) { kind in
+          Button(kind.menuTitle) { model.pick(kind: kind) }
+        }
+      } label: {
+        ChipLabel(
+          symbol: "square.grid.2x2", title: selectedKind?.menuTitle, selected: selected,
+          isMenu: selectedKind != nil)
+      }
+      .menuStyle(.button)
+      .buttonStyle(.plain)
+      .menuIndicator(.hidden)
+      .fixedSize()
+      .help("Types")
+    default:
+      Button {
+        model.tap(chip)
+      } label: {
+        ChipLabel(symbol: chip.symbol, title: chip.title, selected: selected)
+      }
+      .buttonStyle(.plain)
+      .help(chip.help)
+    }
+  }
+
+  private var selectedKind: ClipKind? {
+    if case .kind(let kind) = model.filter { kind } else { nil }
+  }
+}
+
+extension ShelfChip {
+  fileprivate var symbol: String? {
+    switch self {
+    case .favourites: "star.fill"
+    case .types: "square.grid.2x2"
+    case .screenshots: "camera.viewfinder"
+    case .newCategory: "plus"
+    case .all, .category: nil
+    }
+  }
+
+  fileprivate var title: String? {
+    switch self {
+    case .all: "All"
+    case .category(_, let name): name
+    default: nil
+    }
+  }
+
+  fileprivate var help: String {
+    switch self {
+    case .favourites: "Favorites"
+    case .types: "Types"
+    case .screenshots: "Screenshots"
+    case .all: "All"
+    case .category(_, let name): name
+    case .newCategory: "New category"
+    }
+  }
+}
+
+private struct ChipLabel: View {
+  let symbol: String?
+  let title: String?
+  let selected: Bool
+  /// A small chevron after the title, so a picked kind reads as a menu
+  /// choice and not as a category chip with the same name.
+  var isMenu = false
+
+  var body: some View {
+    HStack(spacing: 5) {
+      if let symbol {
+        Image(systemName: symbol)
+          .font(.system(size: 12, weight: .semibold))
+      }
+      if let title {
+        Text(title)
+          .font(.system(size: 13, weight: .semibold))
+          .lineLimit(1)
+      }
+      if isMenu {
+        Image(systemName: "chevron.down")
+          .font(.system(size: 9, weight: .bold))
+      }
+    }
+    .foregroundStyle(selected ? Color.black : Color.white.opacity(0.85))
+    .padding(.horizontal, title == nil ? 0 : 12)
+    .frame(minWidth: 30, minHeight: 30)
+    .background(selected ? Color.white : Color.white.opacity(0.12), in: Capsule())
+    .contentShape(Capsule())
+  }
+}
+
+// MARK: - Small parts
+
+private struct ToolButton: View {
+  let symbol: String
+  let help: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.85))
+        .frame(width: 30, height: 30)
+        .background(Color.white.opacity(0.12), in: Circle())
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .help(help)
+    .accessibilityLabel(help)
+  }
+}
+
+/// Opaque in the middle, clear at both side edges: cards fade out where the
+/// row is cut instead of stopping at a hard line.
+private struct EdgeFade: View {
+  let width: CGFloat
+
+  var body: some View {
+    HStack(spacing: 0) {
+      LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+        .frame(width: width)
+      Color.black
+      LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+        .frame(width: width)
+    }
+  }
+}
+
+/// Grey card shapes while the first page loads. Calm, and it keeps the
+/// layout still when the cards arrive.
+private struct LoadingRow: View {
+  let theme: ShelfTheme
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Capsule()
+        .fill(Color.white.opacity(0.1))
+        .frame(width: 48, height: 10)
+        .frame(height: ShelfView.Layout.header)
+      // A scroll view takes the width it is given; a plain row of four
+      // cards would be wider than the shelf and push the layout sideways.
+      // Same edges as the card row, so nothing moves when cards arrive.
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 12) {
+          ForEach(0..<4, id: \.self) { _ in
+            RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+              .fill(Color.white.opacity(0.07))
+              .frame(width: theme.cardSize.width, height: theme.cardSize.height)
+          }
+        }
+        .padding(.horizontal, ShelfView.Layout.edgeFade)
+      }
+      .scrollDisabled(true)
+      .mask(EdgeFade(width: ShelfView.Layout.edgeFade))
+      .padding(.horizontal, -ShelfView.Layout.edgeFade)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityLabel("Loading clips")
+  }
+}
+
+private struct Message: View {
+  let symbol: String
+  let title: String
+  let detail: String
+
+  var body: some View {
+    VStack(spacing: 8) {
+      Image(systemName: symbol)
+        .font(.system(size: 26, weight: .light))
+        .foregroundStyle(.white.opacity(0.45))
+      Text(title)
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(.white.opacity(0.85))
+      Text(detail)
+        .font(.system(size: 12))
+        .foregroundStyle(.white.opacity(0.5))
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}

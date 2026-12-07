@@ -16,14 +16,27 @@ do {
 
 switch launch {
 case .notchDemo:
-  // `--notch-demo` shows the notch on every screen with no clips, so a person
-  // can run the S9 manual checklist on real hardware:
+  // `--notch-demo` shows the notch on every screen with a shelf of sample
+  // clips from a new temp store, so a person can run the S9 and S10 manual
+  // checklists on real hardware:
   //   swift run ToteHelper --notch-demo
   // It never activates the app and never takes focus until the shelf opens.
-  // Quit with Ctrl+C in the terminal. The host never passes this flag.
+  // Paste and copy are only printed (clip id, no content); the demo never
+  // touches the clipboard. Quit with Ctrl+C in the terminal. The host never
+  // passes this flag.
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
-  let controller = NotchWindowController()
+  let shelf: ShelfModel?
+  do {
+    shelf = ShelfModel(source: StoreShelfSource(store: try DemoShelf.makeStore()))
+  } catch {
+    FileHandle.standardError.write(Data("ToteHelper: demo store failed, empty notch\n".utf8))
+    shelf = nil
+  }
+  shelf?.onAction = { action in
+    FileHandle.standardError.write(Data("ToteHelper demo: \(action)\n".utf8))
+  }
+  let controller = NotchWindowController(shelf: shelf)
   controller.start()
   app.run()
 

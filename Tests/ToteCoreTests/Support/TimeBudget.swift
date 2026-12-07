@@ -34,3 +34,25 @@ func expectWithinBudget<T>(
   }
   return result
 }
+
+/// `expectWithinBudget` for an async body, such as a call through the
+/// shelf's async `ShelfSource`.
+@discardableResult
+func expectWithinBudget<T>(
+  _ budget: Duration,
+  isolation: isolated (any Actor)? = #isolation,
+  sourceLocation: SourceLocation = #_sourceLocation,
+  _ body: () async throws -> T
+) async rethrows -> T {
+  let clock = ContinuousClock()
+  let start = clock.now
+  let result = try await body()
+  let elapsed = clock.now - start
+  if elapsed > budget {
+    Issue.record(
+      "took \(elapsed), over the budget of \(budget)",
+      sourceLocation: sourceLocation
+    )
+  }
+  return result
+}

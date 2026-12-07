@@ -8,8 +8,8 @@ import Testing
 
   @Test func categoriesListInTheOrderTheyWereMade() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock)
-    let colors = try store.createCategory(name: "Colors")
-    let email = try store.createCategory(name: "Email templates")
+    let colors = try store.createCategory(name: "Brand")
+    let email = try store.createCategory(name: "Replies")
 
     #expect(try store.categories() == [colors, email])
     #expect(colors.position == 0 && email.position == 1)

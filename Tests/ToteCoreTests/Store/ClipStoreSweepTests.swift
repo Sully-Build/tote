@@ -66,7 +66,7 @@ import Testing
   @Test func sweepingAClipRemovesItsBlobsAndCategoryLinks() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
     let id = try store.insert(StoreFixtures.image(bytes: 50_000)).clip.id
-    let category = try store.createCategory(name: "Assets")
+    let category = try store.createCategory(name: "Snippets")
     try store.add(clipID: id, to: category.id)
     clock.advance(days: 31)
 
