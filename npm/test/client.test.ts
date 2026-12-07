@@ -20,6 +20,13 @@ import type { FakeLogEntry, FakeScenario } from "./fake-helper/fake-helper.ts";
 // The client against the fake helper (BUILD_PLAN.md S7): a real child
 // process speaking the real protocol, with no clipboard, screen or
 // permission behind it. Timings are shortened so the suite stays fast.
+//
+// Wall-clock limits that only stop a hang (waiting for an event, the hello
+// and request limits of tests that do not test them) are long, because a
+// green run returns as soon as the event comes: under load (ENV-4, load
+// average over 100) starting a node process can take seconds. Tests of a
+// time behaviour set their own short limit and compare times with a wide
+// gap.
 
 const fakeHelper = fileURLToPath(
   new URL("./fake-helper/fake-helper.ts", import.meta.url),
@@ -28,10 +35,10 @@ const root = mkdtempSync(path.join(tmpdir(), "tote-client-test-"));
 
 const fast: Timing = {
   backoffMs: [50, 150, 400],
-  stableMs: 600,
-  helloTimeoutMs: 2000,
-  requestTimeoutMs: 2000,
-  pasteboardRequestTimeoutMs: 2000,
+  stableMs: 5000,
+  helloTimeoutMs: 10000,
+  requestTimeoutMs: 10000,
+  pasteboardRequestTimeoutMs: 10000,
   stopGraceMs: 400,
 };
 
@@ -99,7 +106,7 @@ function next<E extends keyof ToteEvents>(
   tote: Tote,
   event: E,
   match: (value: ToteEvents[E]) => boolean = () => true,
-  ms = 5000,
+  ms = 20000,
 ): Promise<ToteEvents[E]> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -120,7 +127,7 @@ const running = (tote: Tote): Promise<ToteStatus> =>
     ? Promise.resolve(tote.status())
     : next(tote, "status", (status) => status.state === "running");
 
-async function until(check: () => boolean, ms = 5000): Promise<void> {
+async function until(check: () => boolean, ms = 20000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) {
     if (Date.now() > end) throw new Error("condition not met in time");
@@ -374,7 +381,7 @@ test("waits longer before each restart while the helper keeps failing", async ()
   await until(
     () =>
       readLog(dataDir).filter((entry) => entry.event === "start").length === 4,
-    8000,
+    30000,
   );
   await running(tote);
   const starts = readLog(dataDir)
@@ -388,9 +395,11 @@ test("waits longer before each restart while the helper keeps failing", async ()
 
 test("a helper that ran long enough is restarted with the first delay again", async () => {
   // Crashes on its first request: each run lives until a request arrives.
+  // The second delay is 30 s, far from the 50 ms first delay, so a slow
+  // process start under load cannot look like a back-off that was not reset.
   const dataDir = dataDirWith({ exitOnRequest: true });
   const tote = start(dataDir, {
-    timing: { backoffMs: [50, 2000], stableMs: 300 },
+    timing: { backoffMs: [50, 30000], stableMs: 300 },
   });
   await running(tote);
   await new Promise((resolve) => setTimeout(resolve, 400)); // longer than stableMs
@@ -400,7 +409,7 @@ test("a helper that ran long enough is restarted with the first delay again", as
   const beforeThird = Date.now();
   await assert.rejects(tote.getSettings(), { code: "helperExited" });
   await running(tote);
-  assert.ok(Date.now() - beforeThird < 1500, "back-off was not reset");
+  assert.ok(Date.now() - beforeThird < 10000, "back-off was not reset");
 });
 
 test("a request made while the helper restarts is sent once it is back", async () => {
@@ -670,7 +679,11 @@ test("a clear the helper refuses rejects with its code", async () => {
 test("an answer of the wrong kind rejects the request and is reported", async () => {
   const tote = start(dataDirWith({ answerGetWithPasteboardAccess: true }));
   await running(tote);
-  const error = next(tote, "error", (event) => event.code === "badHelperOutput");
+  const error = next(
+    tote,
+    "error",
+    (event) => event.code === "badHelperOutput",
+  );
   await assert.rejects(tote.getSettings(), { code: "badHelperOutput" });
   assert.match((await error).message, /pasteboard\.access/);
 });
@@ -796,7 +809,11 @@ test("relays a picked image as its exported path", async () => {
     kind: "image",
     paths: ["/data/exports/clip-7.png"],
   };
-  const line = JSON.stringify({ type: "event.action", actionId: "quick-note", clip });
+  const line = JSON.stringify({
+    type: "event.action",
+    actionId: "quick-note",
+    clip,
+  });
   const tote = start(dataDirWith({ afterActions: [line] }), {
     actions: hostActions,
   });
