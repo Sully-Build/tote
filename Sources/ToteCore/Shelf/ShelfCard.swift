@@ -24,10 +24,12 @@ public struct ShelfItem: Sendable, Equatable {
   /// Where the first file of a file clip is (item R8: the card shows its
   /// picture). Only the first: a copy of 10,000 files asks for one picture.
   public var firstFileURL: URL?
+  /// The clip's stored auto-tags (item R13: the card's tag labels).
+  public var tags: Set<AutoTag>
 
   public init(
     clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0,
-    categoryIDs: [ClipCategory.ID] = [], firstFileURL: URL? = nil
+    categoryIDs: [ClipCategory.ID] = [], firstFileURL: URL? = nil, tags: Set<AutoTag> = []
   ) {
     self.clip = clip
     self.image = image
@@ -35,6 +37,7 @@ public struct ShelfItem: Sendable, Equatable {
     self.fileCount = fileCount
     self.categoryIDs = categoryIDs
     self.firstFileURL = firstFileURL
+    self.tags = tags
   }
 }
 
@@ -119,6 +122,9 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   /// The first file of a file card, whose picture the card shows (item
   /// R8). `nil` for every other kind.
   public let firstFileURL: URL?
+  /// Small grey labels next to the age, at most `ShelfTagLabel.limit`
+  /// (item R13). A click on one filters the shelf to its tag.
+  public let tagLabels: [ShelfTagLabel]
 
   /// A line under the picture in the body: "12 files" for a copy of
   /// several files. Fixed digit grouping, so it does not change with the
@@ -165,6 +171,7 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
     isPinned = clip.isPinned
     categoryIDs = item.categoryIDs
     firstFileURL = clip.kind == .file ? item.firstFileURL : nil
+    tagLabels = ShelfTagLabel.labels(for: item.tags)
 
     let text = clip.text.map(Self.bounded) ?? ""
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

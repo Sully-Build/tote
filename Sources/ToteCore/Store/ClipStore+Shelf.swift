@@ -25,8 +25,10 @@ extension ClipStore {
     let marks = Array(repeating: "?", count: imageTypes.count).joined(separator: ", ")
     return try database.read { db in
       let categories = try Self.categoryIDs(db, of: clips.map(\.id))
+      let tags = try Self.tags(db, of: clips.map(\.id))
       return try clips.map { clip in
-        var item = ShelfItem(clip: clip, categoryIDs: categories[clip.id] ?? [])
+        var item = ShelfItem(
+          clip: clip, categoryIDs: categories[clip.id] ?? [], tags: tags[clip.id] ?? [])
         switch clip.kind {
         case .image:
           let row = try Row.fetchOne(
@@ -97,6 +99,27 @@ extension ClipStore {
         arguments: StatementArguments(Array(chunk)))
       for row in rows {
         result[row[0], default: []].append(row[1])
+      }
+    }
+    return result
+  }
+
+  /// The auto-tags of every clip on a page (item R13: the card labels), in
+  /// `categoryChunk` chunks for the same reason as `categoryIDs`. A tag
+  /// name this version does not know (a newer Tote wrote it) is left out.
+  private static func tags(_ db: Database, of clipIDs: [Clip.ID]) throws
+    -> [Clip.ID: Set<AutoTag>]
+  {
+    var result: [Clip.ID: Set<AutoTag>] = [:]
+    for start in stride(from: 0, to: clipIDs.count, by: categoryChunk) {
+      let chunk = clipIDs[start..<min(start + categoryChunk, clipIDs.count)]
+      let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+      let rows = try Row.fetchAll(
+        db, sql: "SELECT clip_id, tag FROM clip_tags WHERE clip_id IN (\(marks))",
+        arguments: StatementArguments(Array(chunk)))
+      for row in rows {
+        guard let tag = AutoTag(rawValue: row[1]) else { continue }
+        result[row[0], default: []].insert(tag)
       }
     }
     return result

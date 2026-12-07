@@ -196,4 +196,24 @@ import Testing
     let card = Self.card(Self.clip(.text, text: String(repeating: "a", count: 500)))
     #expect(card.title == String(repeating: "a", count: ShelfCard.titleLimit) + "…")
   }
+
+  // MARK: tag labels (item R13)
+
+  /// The card carries the labels `ShelfTagLabel` picks from the clip's
+  /// stored tags; the view only draws them.
+  @Test func aCardCarriesItsTagLabels() {
+    var item = ShelfItem(
+      clip: Self.clip(.text, text: "TypeError: x is undefined\n    at f (a.js:1:2)"))
+    item.tags = [.terminalOutput, .stackTrace, .error]
+    let card = Self.card(item)
+    #expect(card.tagLabels.map(\.tag) == [.error, .stackTrace])
+    #expect(card.tagLabels.map(\.text) == ["error", "stack trace"])
+  }
+
+  @Test func aCardWithoutTagsHasNoLabels() {
+    #expect(Self.card(Self.clip(.text, text: "Hello")).tagLabels.isEmpty)
+    var json = ShelfItem(clip: Self.clip(.json, text: "{}"))
+    json.tags = [.json]
+    #expect(Self.card(json).tagLabels.isEmpty)
+  }
 }
