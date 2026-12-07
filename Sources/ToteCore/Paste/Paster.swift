@@ -42,6 +42,31 @@ public enum PasteResult: Sendable, Equatable {
   case nothingToPaste
   /// The write failed; the clipboard may be empty. Nothing pasted.
   case writeFailed
+  /// The clip could not be read from the store. Nothing written.
+  case readFailed
+}
+
+extension PasteResult {
+  /// The `event.error` the helper sends the host, or `nil` when nothing
+  /// went wrong. Names what failed, never the clip (AGENTS.md rule 7).
+  public var errorEvent: ToteProtocol.ErrorEventMessage? {
+    switch self {
+    case .writeFailed:
+      ToteProtocol.ErrorEventMessage(
+        code: .internal, message: "paste: could not write the clipboard")
+    case .readFailed:
+      ToteProtocol.ErrorEventMessage(
+        code: .internal, message: "paste: could not read the clip from the store")
+    case .pasted, .copied, .copiedNeedsAccessibility, .nothingToPaste: nil
+    }
+  }
+
+  /// DESIGN.md section 3: the notch closes after a paste. Also when the
+  /// paste could only copy, since the user now presses ⌘V in the app in
+  /// front, which the open notch would cover.
+  public var closesNotch: Bool {
+    self == .pasted || self == .copiedNeedsAccessibility
+  }
 }
 
 /// Paste and copy from history (BUILD_PLAN S8). All decisions are here; the
@@ -81,6 +106,20 @@ public enum PasteResult: Sendable, Equatable {
   /// the host stops asking without waiting for another paste.
   public var needsAccessibility: Bool {
     pasteFellBackToCopy && !accessibility.isTrusted
+  }
+
+  /// Ctrl+Cmd+digit: pastes the clip at `index` (0 is the newest) with all
+  /// its types. Past the end of the history it does nothing.
+  @discardableResult
+  public func pasteRecent(index: Int, from store: ClipStore) -> PasteResult {
+    let content: ClipContent?
+    do {
+      content = try store.recentContent(at: index)
+    } catch {
+      return .readFailed
+    }
+    guard let content else { return .nothingToPaste }
+    return perform(.paste, content: content, variant: .original)
   }
 
   @discardableResult
