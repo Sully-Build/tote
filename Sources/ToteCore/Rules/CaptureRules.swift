@@ -21,7 +21,8 @@ public struct CaptureRules: Equatable, Sendable {
   /// way).
   public var skippedTypes: Set<String>
   /// Card numbers, private keys, API keys and `.env` secrets in copied text.
-  /// On by default (BUILD_PLAN S4).
+  /// On by default (BUILD_PLAN S4); the host turns it off with `skipSecrets`
+  /// (item R12).
   public var checksSensitivePatterns: Bool
 
   public init(

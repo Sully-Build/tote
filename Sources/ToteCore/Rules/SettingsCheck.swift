@@ -40,8 +40,13 @@ extension CaptureRules {
   public static let bytesPerMB = 1_000_000
 
   /// The rules the host's settings ask for. Throws for settings that
-  /// `SettingsCheck` refuses. Pattern checks stay on: the settings have no
-  /// switch for them yet.
+  /// `SettingsCheck` refuses.
+  ///
+  /// `skipSecrets` (item R12) reaches the pattern checks only. Absent means
+  /// on, so a host that never sends it keeps the safe default. The built-in
+  /// types (AGENTS.md rule 6 and the password managers) do not depend on it:
+  /// they live in `CaptureFilter.builtInSkippedTypes` and the watcher's fixed
+  /// list, which no setting can reach.
   public init(settings: ToteProtocol.Settings) throws(SettingsCheck.Problem) {
     if let message = SettingsCheck.problem(in: settings) {
       throw SettingsCheck.Problem(message: message)
@@ -50,6 +55,7 @@ extension CaptureRules {
       paused: settings.paused,
       maxItemBytes: settings.maxItemSizeMB.map { $0 * Self.bytesPerMB },
       ignoredApps: Set(settings.ignoredApps),
-      skippedTypes: Set(settings.skippedTypes))
+      skippedTypes: Set(settings.skippedTypes),
+      checksSensitivePatterns: settings.skipSecrets ?? true)
   }
 }
