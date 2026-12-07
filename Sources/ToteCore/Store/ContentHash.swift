@@ -8,19 +8,24 @@ enum ContentHash {
     hex(SHA256.hash(data: data))
   }
 
-  /// The hash that says two copies are the same clip. It covers every
-  /// representation, so a copy that adds or drops one pasteboard type is a
-  /// new clip. Types are sorted first, because the same copy can list its
-  /// types in a different order. Each part is length-prefixed, so no two
-  /// different copies can join into the same byte stream.
-  static func ofClip(_ representations: [PasteboardRepresentation]) -> String {
+  /// The hash that says two copies are the same clip. It covers every item
+  /// and every representation, so a copy that adds or drops a type, moves a
+  /// type to another item, or lists its items in another order is a new
+  /// clip. Types inside one item are sorted first, because the same item can
+  /// list its types in a different order. Every count and part is
+  /// length-prefixed, so no two different copies give the same byte stream.
+  static func ofClip(_ items: [[PasteboardRepresentation]]) -> String {
     var hasher = SHA256()
-    for representation in representations.sorted(by: { $0.type < $1.type }) {
-      let type = Data(representation.type.utf8)
-      hasher.update(data: lengthPrefix(type.count))
-      hasher.update(data: type)
-      hasher.update(data: lengthPrefix(representation.data.count))
-      hasher.update(data: representation.data)
+    hasher.update(data: lengthPrefix(items.count))
+    for item in items {
+      hasher.update(data: lengthPrefix(item.count))
+      for representation in item.sorted(by: { $0.type < $1.type }) {
+        let type = Data(representation.type.utf8)
+        hasher.update(data: lengthPrefix(type.count))
+        hasher.update(data: type)
+        hasher.update(data: lengthPrefix(representation.data.count))
+        hasher.update(data: representation.data)
+      }
     }
     return hex(hasher.finalize())
   }

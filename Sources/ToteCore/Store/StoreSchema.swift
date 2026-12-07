@@ -18,22 +18,25 @@ enum StoreSchema {
       t.column("text", .text)
       t.column("ocr_text", .text)
       t.column("source_app", .text)
+      t.column("source_app_name", .text)
       // Seconds since 1970 as a double: exact round trip, cheap to compare.
       t.column("copied_at", .double).notNull().indexed()
       t.column("is_pinned", .boolean).notNull().defaults(to: false)
       t.column("is_favourite", .boolean).notNull().defaults(to: false)
     }
 
-    // Every pasteboard type of a copy. Exactly one of `data` (small, inline)
+    // Every pasteboard type of every item of a copy. `item` is the pasteboard
+    // item index, `position` the type's place inside that item. Exactly one of `data` (small, inline)
     // and `blob_hash` (large, a file under blobs/) is set.
     try db.create(table: "clip_types") { t in
       t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
+      t.column("item", .integer).notNull()
       t.column("position", .integer).notNull()
       t.column("type", .text).notNull()
       t.column("byte_count", .integer).notNull()
       t.column("data", .blob)
       t.column("blob_hash", .text).indexed()
-      t.primaryKey(["clip_id", "position"])
+      t.primaryKey(["clip_id", "item", "position"])
       t.check(sql: "(data IS NULL) <> (blob_hash IS NULL)")
     }
 

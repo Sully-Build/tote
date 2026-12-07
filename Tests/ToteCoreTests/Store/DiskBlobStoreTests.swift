@@ -67,6 +67,6 @@ import Testing
     #expect(
       url.deletingLastPathComponent().standardizedFileURL
         == folder.appendingPathComponent("blobs").standardizedFileURL)
-    #expect(try Data(contentsOf: url) == image.representations[0].data)
+    #expect(try Data(contentsOf: url) == image.items[0][0].data)
   }
 }

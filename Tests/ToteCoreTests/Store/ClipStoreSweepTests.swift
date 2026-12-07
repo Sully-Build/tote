@@ -79,14 +79,14 @@ import Testing
 
   @Test func aBlobStillUsedByAKeptClipIsNotRemoved() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
-    let image = StoreFixtures.image(bytes: 50_000).representations[0]
+    let image = StoreFixtures.image(bytes: 50_000).items[0][0]
     let old = try store.insert(
-      NewClip(representations: [image], kind: .image, text: nil, sourceApp: nil)
+      NewClip(items: [[image]], kind: .image, text: nil, sourceApp: nil)
     )
     .clip.id
     let kept = try store.insert(
       NewClip(
-        representations: [image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))],
+        items: [[image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))]],
         kind: .image, text: "name", sourceApp: nil)
     ).clip.id
     try store.setPinned(true, clipID: kept)
@@ -126,13 +126,13 @@ import Testing
 
   @Test func deletingAClipKeepsABlobAnotherClipStillUses() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
-    let image = StoreFixtures.image(bytes: 50_000).representations[0]
+    let image = StoreFixtures.image(bytes: 50_000).items[0][0]
     let deleted = try store.insert(
-      NewClip(representations: [image], kind: .image, text: nil, sourceApp: nil)
+      NewClip(items: [[image]], kind: .image, text: nil, sourceApp: nil)
     ).clip.id
     let kept = try store.insert(
       NewClip(
-        representations: [image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))],
+        items: [[image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))]],
         kind: .image, text: "name", sourceApp: nil)
     ).clip.id
 

@@ -21,25 +21,32 @@ public struct PasteboardRepresentation: Sendable, Equatable {
 }
 
 /// A copy, ready to store. Capture and filters build it; the store keeps
-/// every representation so paste and drag-out can give back the original
-/// data types.
+/// every item and every representation so paste and drag-out can give back
+/// the original items with their original data types.
 public struct NewClip: Sendable, Equatable {
-  /// Every pasteboard type of the copy, in pasteboard order.
-  public var representations: [PasteboardRepresentation]
+  /// The pasteboard items of the copy, in pasteboard order (a copy of three
+  /// files is three items). Each item lists its types in pasteboard order.
+  /// The item boundaries are kept: flattening them would paste three files
+  /// back as one item, and two different copies could look the same.
+  public var items: [[PasteboardRepresentation]]
   public var kind: ClipKind
   /// Plain text for search and for the card. `nil` for an image or a file.
   public var text: String?
   /// Bundle id of the app the copy came from, if known.
   public var sourceApp: String?
+  /// Display name of that app, as capture saw it. Kept so the card can
+  /// show it even after the app is removed from the Mac.
+  public var sourceAppName: String?
 
   public init(
-    representations: [PasteboardRepresentation], kind: ClipKind, text: String?,
-    sourceApp: String?
+    items: [[PasteboardRepresentation]], kind: ClipKind, text: String?, sourceApp: String?,
+    sourceAppName: String? = nil
   ) {
-    self.representations = representations
+    self.items = items
     self.kind = kind
     self.text = text
     self.sourceApp = sourceApp
+    self.sourceAppName = sourceAppName
   }
 }
 
@@ -55,7 +62,10 @@ public struct Clip: Sendable, Equatable, Identifiable {
   public var text: String?
   /// Text that OCR (S14) found in an image clip. Searched like `text`.
   public var ocrText: String?
+  /// Bundle id of the source app.
   public var sourceApp: String?
+  /// Display name of the source app, as first captured.
+  public var sourceAppName: String?
   /// When the content was last copied. A repeat copy moves it forward;
   /// retention counts from it.
   public var copiedAt: Date
@@ -63,7 +73,7 @@ public struct Clip: Sendable, Equatable, Identifiable {
   public var isFavourite: Bool
 }
 
-/// One stored pasteboard type of a clip.
+/// One stored pasteboard type of one item of a clip.
 public struct StoredRepresentation: Sendable, Equatable {
   /// Where the bytes are. Small data stays in the database; large data is a
   /// file under `dataDir/blobs/`, so images and files cross stdio as a path
@@ -73,6 +83,8 @@ public struct StoredRepresentation: Sendable, Equatable {
     case blob(hash: String, url: URL)
   }
 
+  /// Index of the pasteboard item this type belongs to, from 0.
+  public var item: Int
   public var type: String
   public var byteCount: Int
   public var content: Content
@@ -117,6 +129,9 @@ public struct ClipCategory: Sendable, Equatable, Identifiable {
 public enum ClipStoreError: Error, Equatable {
   /// A copy with no representation has nothing to paste back.
   case emptyClip
+  /// The copy has a type that marks it as never to be stored (AGENTS.md
+  /// rule 6). Carries the marker type only, never content.
+  case neverStoredType(String)
   case clipNotFound(Clip.ID)
   case categoryNotFound(ClipCategory.ID)
 }
