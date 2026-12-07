@@ -16,7 +16,13 @@ public struct QuickLookFilePictures: FilePictureMaker {
   static let lookupQueueName = "Tote file picture lookups"
 
   static func makeLookupQueue() -> OperationQueue {
-    let queue = OperationQueue()
+    configure(OperationQueue())
+  }
+
+  /// Name, cap and priority of a lookup queue. Tests set up their own
+  /// counting queue with it, so they check the same cap.
+  @discardableResult
+  static func configure(_ queue: OperationQueue) -> OperationQueue {
     queue.name = lookupQueueName
     queue.maxConcurrentOperationCount = lookupWidth
     queue.qualityOfService = .utility
@@ -24,10 +30,11 @@ public struct QuickLookFilePictures: FilePictureMaker {
   }
 
   /// One queue for the whole helper, so the cap holds across every card.
-  private static let sharedLookups = makeLookupQueue()
+  static let sharedLookups = makeLookupQueue()
 
   private let stamp: @Sendable (String) -> FileLookup
-  private let lookups: OperationQueue
+  /// Readable so a test can check the live maker uses the capped queue.
+  let lookups: OperationQueue
 
   public init() {
     self.init(stamp: Self.stamp(atPath:), queue: Self.sharedLookups)
