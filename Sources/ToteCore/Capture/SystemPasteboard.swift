@@ -13,7 +13,10 @@ import AppKit
 
   public var changeCount: Int { pasteboard.changeCount }
 
-  public var accessBehavior: PasteboardAccessBehavior { .alwaysAllow }
+  public var accessBehavior: PasteboardAccessBehavior {
+    guard #available(macOS 15.4, *) else { return .alwaysAllow }
+    return PasteboardAccessBehavior(pasteboard.accessBehavior)
+  }
 
   /// The items of the last type read, kept so each data read does not ask
   /// the pasteboard server for the item list again.
@@ -65,6 +68,21 @@ import AppKit
     }
     pasteboard.clearContents()
     return pasteboard.writeObjects(pasteboardItems)
+  }
+}
+
+extension PasteboardAccessBehavior {
+  /// A state a later macOS adds is treated as `.default` (not read in the
+  /// background): reading on a guess could show an alert on every copy.
+  @available(macOS 15.4, *)
+  init(_ behavior: NSPasteboard.AccessBehavior) {
+    switch behavior {
+    case .default: self = .default
+    case .ask: self = .ask
+    case .alwaysAllow: self = .alwaysAllow
+    case .alwaysDeny: self = .alwaysDeny
+    @unknown default: self = .default
+    }
   }
 }
 
