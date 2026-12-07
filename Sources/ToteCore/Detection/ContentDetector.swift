@@ -25,6 +25,7 @@ public enum ContentDetector {
   static func detectText(_ text: String) -> Detection {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if isLink(trimmed) { return Detection(kind: .link, tags: [.url]) }
+    if let color = parseColor(trimmed) { return Detection(kind: .color, tags: [.color], color: color) }
     return Detection(kind: .text)
   }
 
