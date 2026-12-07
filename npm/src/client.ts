@@ -40,7 +40,9 @@ export interface StartToteOptions {
   dataDir: string;
   /**
    * The host's saved settings. Sent after every start, so a restarted
-   * helper keeps them. Absent: the helper's defaults until `setSettings`.
+   * helper keeps them. The helper captures nothing until the first settings
+   * arrive (a host may have saved `paused: true`). Absent: no capture until
+   * the first `setSettings`.
    */
   settings?: Settings;
   /**

@@ -54,6 +54,29 @@ case .run(let dataDir, let headless):
   if store == nil {
     FileHandle.standardError.write(Data("ToteHelper: cannot open the store in \(dataDir)\n".utf8))
   }
+
+  // MARK: W1 capture pipeline (begin)
+  // Clipboard capture -> rules -> detection -> store, into S8's `store`
+  // above (one instance). Every decision is in ToteCore's `CapturePipeline`;
+  // this block only builds the real adapters. Nothing is read until the
+  // host's first settings.set (the host may have saved `paused: true`), and
+  // the retention sweep waits for them too. Without a store, no capture.
+  let pipeline = store.map { store in
+    CapturePipeline(
+      pasteboard: SystemPasteboard(.general), frontmost: SystemFrontmostApp(),
+      clock: SystemCaptureClock(), ticker: MainRunLoopTicker(), store: store,
+      worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker())
+  }
+  // A new clip or a sweep: send the count now, not at the next 2 s tick.
+  pipeline?.onChange = { StdioHost.current?.refreshStatus() }
+  pipeline?.onEvent = { event in
+    // Failures only, and only the step: never content (AGENTS.md rule 7).
+    if case .failed(let step) = event {
+      FileHandle.standardError.write(Data("ToteHelper: \(step) step failed\n".utf8))
+    }
+  }
+  // MARK: W1 capture pipeline (end)
+
   let paster = Paster(
     pasteboard: SystemPasteboard(.general), keystroke: CGEventPasteKeystroke(),
     accessibility: SystemAccessibility(), scheduler: TaskNotchScheduler())
@@ -80,8 +103,20 @@ case .run(let dataDir, let headless):
   }
 
   let session = HelperSession(status: {
-    MainActor.assumeIsolated { HelperStatus.live(paster: paster, hotkeys: hotkeys) }
+    MainActor.assumeIsolated {
+      HelperStatus.live(paster: paster, hotkeys: hotkeys, pipeline: pipeline)
+    }
   })
+  if let pipeline {
+    // W1: every accepted settings.set, also an unchanged one (the first one
+    // starts capture), and the host's pasteboard access request (S17).
+    session.onSettingsReceived = { settings in
+      MainActor.assumeIsolated { pipeline.apply(settings) }
+    }
+    session.onPasteboardRequestAccess = { request in
+      MainActor.assumeIsolated { pipeline.answer(request) }
+    }
+  }
   hotkeys.apply(session.settings.shortcutsInForce)
   session.onSettingsChange = { settings in
     notch.update(settings: NotchScreenSettings(screens: settings.screens))
@@ -89,8 +124,7 @@ case .run(let dataDir, let headless):
     // A clash shows in status at once. Sent after the settings answer, not
     // in the middle of it.
     DispatchQueue.main.async { StdioHost.current?.refreshStatus() }
-    // S3/S4 connect capture and rules here (paused, ignoredApps,
-    // skippedTypes, maxItemSizeMB); S2 connects retention.
+    // Capture rules and retention: `session.onSettingsReceived` above (W1).
   }
   let host = StdioHost(session: session)
   StdioHost.current = host

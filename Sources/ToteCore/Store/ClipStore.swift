@@ -111,6 +111,11 @@ public final class ClipStore: Sendable {
             ])
         }
       }
+      // Sorted so the rows are written in the same order on every run.
+      for tag in newClip.tags.map(\.rawValue).sorted() {
+        try db.execute(
+          sql: "INSERT INTO clip_tags (clip_id, tag) VALUES (?, ?)", arguments: [id, tag])
+      }
       return InsertResult(clip: try Self.fetchClip(db, id: id)!, isNew: true)
     }
   }
@@ -231,6 +236,17 @@ extension ClipStore {
           item: row["item"], type: PasteboardType(rawValue: row["type"]),
           byteCount: row["byte_count"], content: content)
       }
+    }
+  }
+
+  /// The auto-tags stored with a clip. Empty for an unknown clip. A tag name
+  /// this version does not know (written by a newer Tote) is left out.
+  public func tags(of clipID: Clip.ID) throws -> Set<AutoTag> {
+    try database.read { db in
+      Set(
+        try String.fetchAll(
+          db, sql: "SELECT tag FROM clip_tags WHERE clip_id = ?", arguments: [clipID]
+        ).compactMap(AutoTag.init(rawValue:)))
     }
   }
 

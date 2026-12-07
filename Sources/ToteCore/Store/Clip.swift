@@ -41,10 +41,13 @@ public struct NewClip: Sendable, Equatable {
   /// The copy is a screenshot the screenshot folder watcher found (S14), so
   /// the shelf's screenshots chip can show it.
   public var isScreenshot: Bool
+  /// Auto-tags type detection (S5) gave the copy. Stored with the clip so
+  /// filters never have to run detection over the whole history again.
+  public var tags: Set<AutoTag>
 
   public init(
     items: [[PasteboardRepresentation]], kind: ClipKind, text: String?, sourceApp: String?,
-    sourceAppName: String? = nil, isScreenshot: Bool = false
+    sourceAppName: String? = nil, isScreenshot: Bool = false, tags: Set<AutoTag> = []
   ) {
     self.items = items
     self.kind = kind
@@ -52,6 +55,7 @@ public struct NewClip: Sendable, Equatable {
     self.sourceApp = sourceApp
     self.sourceAppName = sourceAppName
     self.isScreenshot = isScreenshot
+    self.tags = tags
   }
 }
 

@@ -32,7 +32,9 @@ import Testing
 
     #expect(FileManager.default.fileExists(atPath: dataDir.appendingPathComponent("blobs").path))
     let tables = try Self.tableNames(in: dataDir.appendingPathComponent("tote.sqlite"))
-    for table in ["clips", "clip_types", "categories", "clip_categories", "settings", "clips_fts"] {
+    for table in [
+      "clips", "clip_types", "categories", "clip_categories", "settings", "clips_fts", "clip_tags",
+    ] {
       #expect(tables.contains(table), "missing table \(table)")
     }
   }

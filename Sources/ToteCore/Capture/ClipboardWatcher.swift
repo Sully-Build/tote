@@ -19,6 +19,13 @@ import Foundation
     /// Extra types to skip (user rules, password-manager types), on top of
     /// `neverStoredTypes`. Checked before any content is read.
     public var skippedTypes: Set<PasteboardType> = []
+    /// The user paused capture. A change seen while paused is marked handled
+    /// and skipped with no pasteboard call at all, so its content never
+    /// enters memory. Resuming (setting it back to `false` on the watcher's
+    /// `configuration`) first marks a change made since the last poll as
+    /// handled the same way, so the next poll does not read a copy made
+    /// while paused.
+    public var paused = false
 
     public init() {}
   }
@@ -28,7 +35,11 @@ import Foundation
   private let clock: any CaptureClock
   private let ticker: any CaptureTicker
   private let sink: any CaptureSink
-  public var configuration: Configuration
+  public var configuration: Configuration {
+    didSet {
+      if oldValue.paused, !configuration.paused { skipChangeMadeWhilePaused() }
+    }
+  }
   /// The last `changeCount` handled. Starts at the count seen when the
   /// watcher is made, so whatever was on the pasteboard before Tote ran is
   /// not recorded as a new copy.
@@ -106,13 +117,24 @@ import Foundation
     let count = pasteboard.changeCount
     guard count != lastChangeCount else { return .unchanged }
     lastChangeCount = count
-    let outcome = readIfAllowed(changeCount: count)
+    let outcome = configuration.paused ? .skipped(.paused) : readIfAllowed(changeCount: count)
     switch outcome {
     case .captured(let copy): sink.didCapture(copy)
     case .skipped(let reason): sink.didSkip(reason, changeCount: count)
     case .unchanged: break
     }
     return outcome
+  }
+
+  /// On resume: a change made after the last poll was made while paused.
+  /// It is marked handled and reported as `.paused` using `changeCount`
+  /// only (which never reads content or asks for access), so a resume that
+  /// lands before the next poll cannot let that poll read it.
+  private func skipChangeMadeWhilePaused() {
+    let count = pasteboard.changeCount
+    guard count != lastChangeCount else { return }
+    lastChangeCount = count
+    sink.didSkip(.paused, changeCount: count)
   }
 
   /// Pasteboard privacy (RESEARCH.md section 6) is checked before any other

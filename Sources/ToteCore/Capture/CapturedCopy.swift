@@ -55,6 +55,9 @@ public struct CapturedCopy: Equatable, Sendable {
 /// Why a pasteboard change was not captured. Holds types, never content
 /// (AGENTS.md rule 7), so it is safe to log and to count in status.
 public enum CaptureSkipReason: Equatable, Sendable {
+  /// Capture is paused (`ClipboardWatcher.Configuration.paused`). Nothing
+  /// was read.
+  case paused
   /// Tote wrote this copy itself.
   case ownWrite
   /// The copy carries a type that must never be stored (AGENTS.md rule 6).

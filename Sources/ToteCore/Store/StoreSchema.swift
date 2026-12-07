@@ -8,6 +8,7 @@ enum StoreSchema {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("v1", migrate: v1)
     migrator.registerMigration("v2-ocr-and-screenshots", migrate: v2OCRAndScreenshots)
+    migrator.registerMigration("v3-clip-tags", migrate: v3ClipTags)
     return migrator
   }
 
@@ -88,5 +89,17 @@ enum StoreSchema {
     try db.create(
       index: "clips_ocr_pending", on: "clips", columns: ["copied_at"],
       condition: Column("ocr_state") == "pending")
+  }
+
+  /// Auto-tags (S5), one row per clip and tag, by `AutoTag` raw value. Not
+  /// the user's categories: a tag is computed from content and never shown
+  /// as a category chip, and categories are the user's own collections.
+  /// The index on `tag` serves a filter such as `@error` (S6).
+  private static func v3ClipTags(_ db: Database) throws {
+    try db.create(table: "clip_tags") { t in
+      t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
+      t.column("tag", .text).notNull().indexed()
+      t.primaryKey(["clip_id", "tag"])
+    }
   }
 }

@@ -31,6 +31,11 @@ public final class HelperSession {
   /// Called after `settings.set` changes the settings, before the answer is
   /// returned. Not called when the new settings equal the old ones.
   public var onSettingsChange: ((ToteProtocol.Settings) -> Void)?
+  /// Called after every accepted `settings.set`, also when the settings equal
+  /// the ones in force. Capture waits for the host's first settings (it may
+  /// have saved `paused: true`), and a host whose settings equal the defaults
+  /// would never fire `onSettingsChange`.
+  public var onSettingsReceived: ((ToteProtocol.Settings) -> Void)?
   /// Answers `pasteboard.requestAccess` (S17). The helper sets it to
   /// `ClipboardWatcher.answer(_:)` once capture runs. While it is `nil`
   /// (`--headless`, or before capture is connected) the request fails at
@@ -101,6 +106,7 @@ public final class HelperSession {
         settings = request.settings
         onSettingsChange?(settings)
       }
+      onSettingsReceived?(settings)
       return .settings(ToteProtocol.SettingsMessage(replyTo: request.id, settings: settings))
     case .pasteboardRequestAccess(let request):
       guard let onPasteboardRequestAccess else {
