@@ -96,8 +96,9 @@ public final class HelperSession {
     case .settingsGet(let request):
       return .settings(ToteProtocol.SettingsMessage(replyTo: request.id, settings: settings))
     case .settingsSet(let request):
-      // Limits the schema states only in words (S4). Refused whole, so the
-      // helper never runs with a limit the host did not mean.
+      // Refused whole, settings unchanged: the helper must never run with a
+      // rule the host did not mean (S4: a size of 0 skips every copy; S8: a
+      // shortcut with no modifier takes a key the user types).
       if let refusal = SettingsCheck.refusal(of: request.settings, replyTo: request.id) {
         return .eventError(refusal)
       }
