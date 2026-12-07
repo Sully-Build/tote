@@ -99,6 +99,10 @@ const defaults: Settings = {
   skippedTypes: [],
   clickAction: "paste",
   screens: [],
+  shortcuts: {
+    openNotch: { key: "v", modifiers: ["control", "command"] },
+    pasteRecent: { modifiers: ["control", "command"] },
+  },
 };
 
 try {

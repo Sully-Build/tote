@@ -213,9 +213,62 @@
           "type": "array",
           "items": { "$ref": "#/$defs/ScreenSetting" },
           "description": "Per-screen choice of notch, pill or off. A screen that is not listed shows the notch if it has one, else the pill."
+        },
+        "shortcuts": {
+          "$ref": "#/$defs/Shortcuts",
+          "description": "Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10 clips)."
         }
       },
       "required": ["paused", "retention", "ignoredApps", "skippedTypes", "clickAction", "screens"]
+    },
+    "Shortcuts": {
+      "description": "Tote's global shortcuts. They need no macOS permission. A shortcut that is absent here is off, so {} turns both off. Each one must hold command, control or option; the helper refuses other settings with badSettings.",
+      "type": "object",
+      "properties": {
+        "openNotch": {
+          "$ref": "#/$defs/Hotkey",
+          "description": "Opens the notch from any app. Absent: off."
+        },
+        "pasteRecent": {
+          "$ref": "#/$defs/DigitHotkeys",
+          "description": "Pastes one of the last 10 clips with no window: the modifiers with 1 paste the newest clip, 2 the one before, up to 9, and 0 the tenth. Absent: off."
+        }
+      }
+    },
+    "Hotkey": {
+      "description": "A key with modifier keys, for example Ctrl+Cmd+V. Keys are named by their place on a US keyboard.",
+      "type": "object",
+      "properties": {
+        "key": { "$ref": "#/$defs/HotkeyKey", "description": "The key." },
+        "modifiers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HotkeyModifier" },
+          "description": "The modifier keys held with it. Order and repeats do not matter."
+        }
+      },
+      "required": ["key", "modifiers"]
+    },
+    "DigitHotkeys": {
+      "description": "The digit keys 1 to 9 and 0, each with the same modifier keys.",
+      "type": "object",
+      "properties": {
+        "modifiers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HotkeyModifier" },
+          "description": "The modifier keys held with a digit. Order and repeats do not matter."
+        }
+      },
+      "required": ["modifiers"]
+    },
+    "HotkeyKey": {
+      "description": "A key that a shortcut can use: a letter, by its place on a US keyboard. Digits are left out: they belong to pasteRecent.",
+      "type": "string",
+      "enum": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
+    },
+    "HotkeyModifier": {
+      "description": "A modifier key.",
+      "type": "string",
+      "enum": ["command", "control", "option", "shift"]
     },
     "ScreenSetting": {
       "description": "How Tote shows on one screen.",
@@ -248,6 +301,14 @@
       "description": "What the host shows about the helper: permissions and counts.",
       "type": "object",
       "properties": {
+        "needsAccessibility": {
+          "type": "boolean",
+          "description": "True once the user asked Tote to paste and it could only copy, because Accessibility is not granted; false again once it is granted. The host can then point the user to the Grant button. Absent when the helper does not paste (for example --headless)."
+        },
+        "shortcuts": {
+          "$ref": "#/$defs/ShortcutsStatus",
+          "description": "Whether each global shortcut works. Absent when the helper registers none (for example --headless)."
+        },
         "clipCount": {
           "type": "integer",
           "description": "Number of clips in the history."
@@ -277,6 +338,23 @@
         }
       },
       "required": ["accessibility", "screenRecording"]
+    },
+    "ShortcutsStatus": {
+      "description": "Whether each of Tote's global shortcuts works.",
+      "type": "object",
+      "properties": {
+        "openNotch": { "$ref": "#/$defs/ShortcutState", "description": "The shortcut that opens the notch." },
+        "pasteRecent": {
+          "$ref": "#/$defs/ShortcutState",
+          "description": "The digit shortcuts that paste the last 10 clips. clash when at least one digit is taken; the others still work."
+        }
+      },
+      "required": ["openNotch", "pasteRecent"]
+    },
+    "ShortcutState": {
+      "description": "on: the shortcut works. off: the settings turn it off. clash: another app already uses this key combination, so Tote's shortcut does nothing; the host asks the user to pick another one.",
+      "type": "string",
+      "enum": ["on", "off", "clash"]
     },
     "PermissionState": {
       "description": "Whether a macOS permission is granted.",

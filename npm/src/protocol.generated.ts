@@ -431,6 +431,11 @@ export interface Settings {
    * shows the notch if it has one, else the pill.
    */
   screens: ScreenSetting[];
+  /**
+   * Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the
+   * notch, Ctrl+Cmd+1 to 0 paste the last 10 clips).
+   */
+  shortcuts?: Shortcuts;
 }
 
 /**
@@ -449,7 +454,133 @@ export function decodeSettings(value: unknown, path = "$"): Settings {
     skippedTypes: readArray(object["skippedTypes"], `${path}.skippedTypes`, readString),
     clickAction: decodeClickAction(object["clickAction"], `${path}.clickAction`),
     screens: readArray(object["screens"], `${path}.screens`, decodeScreenSetting),
+    ...(object["shortcuts"] == null
+      ? {}
+      : { shortcuts: decodeShortcuts(object["shortcuts"], `${path}.shortcuts`) }),
   };
+}
+
+/**
+ * Tote's global shortcuts. They need no macOS permission. A shortcut that
+ * is absent here is off, so {} turns both off. Each one must hold command,
+ * control or option; the helper refuses other settings with badSettings.
+ */
+export interface Shortcuts {
+  /** Opens the notch from any app. Absent: off. */
+  openNotch?: Hotkey;
+  /**
+   * Pastes one of the last 10 clips with no window: the modifiers with 1
+   * paste the newest clip, 2 the one before, up to 9, and 0 the tenth.
+   * Absent: off.
+   */
+  pasteRecent?: DigitHotkeys;
+}
+
+/**
+ * Checks that `value` is a valid Shortcuts and returns a copy with only its
+ * known fields.
+ */
+export function decodeShortcuts(value: unknown, path = "$"): Shortcuts {
+  const object = readObject(value, path);
+  return {
+    ...(object["openNotch"] == null
+      ? {}
+      : { openNotch: decodeHotkey(object["openNotch"], `${path}.openNotch`) }),
+    ...(object["pasteRecent"] == null
+      ? {}
+      : { pasteRecent: decodeDigitHotkeys(object["pasteRecent"], `${path}.pasteRecent`) }),
+  };
+}
+
+/**
+ * A key with modifier keys, for example Ctrl+Cmd+V. Keys are named by their
+ * place on a US keyboard.
+ */
+export interface Hotkey {
+  /** The key. */
+  key: HotkeyKey;
+  /** The modifier keys held with it. Order and repeats do not matter. */
+  modifiers: HotkeyModifier[];
+}
+
+/**
+ * Checks that `value` is a valid Hotkey and returns a copy with only its
+ * known fields.
+ */
+export function decodeHotkey(value: unknown, path = "$"): Hotkey {
+  const object = readObject(value, path);
+  return {
+    key: decodeHotkeyKey(object["key"], `${path}.key`),
+    modifiers: readArray(object["modifiers"], `${path}.modifiers`, decodeHotkeyModifier),
+  };
+}
+
+/** The digit keys 1 to 9 and 0, each with the same modifier keys. */
+export interface DigitHotkeys {
+  /** The modifier keys held with a digit. Order and repeats do not matter. */
+  modifiers: HotkeyModifier[];
+}
+
+/**
+ * Checks that `value` is a valid DigitHotkeys and returns a copy with only
+ * its known fields.
+ */
+export function decodeDigitHotkeys(value: unknown, path = "$"): DigitHotkeys {
+  const object = readObject(value, path);
+  return {
+    modifiers: readArray(object["modifiers"], `${path}.modifiers`, decodeHotkeyModifier),
+  };
+}
+
+/**
+ * A key that a shortcut can use: a letter, by its place on a US keyboard.
+ * Digits are left out: they belong to pasteRecent.
+ */
+export type HotkeyKey =
+  | "a"
+  | "b"
+  | "c"
+  | "d"
+  | "e"
+  | "f"
+  | "g"
+  | "h"
+  | "i"
+  | "j"
+  | "k"
+  | "l"
+  | "m"
+  | "n"
+  | "o"
+  | "p"
+  | "q"
+  | "r"
+  | "s"
+  | "t"
+  | "u"
+  | "v"
+  | "w"
+  | "x"
+  | "y"
+  | "z";
+
+/** Every HotkeyKey, in schema order. */
+export const hotkeyKeyValues: readonly HotkeyKey[] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+
+/** Checks that `value` is a valid HotkeyKey. */
+export function decodeHotkeyKey(value: unknown, path = "$"): HotkeyKey {
+  return readEnum(value, path, hotkeyKeyValues);
+}
+
+/** A modifier key. */
+export type HotkeyModifier = "command" | "control" | "option" | "shift";
+
+/** Every HotkeyModifier, in schema order. */
+export const hotkeyModifierValues: readonly HotkeyModifier[] = ["command", "control", "option", "shift"];
+
+/** Checks that `value` is a valid HotkeyModifier. */
+export function decodeHotkeyModifier(value: unknown, path = "$"): HotkeyModifier {
+  return readEnum(value, path, hotkeyModifierValues);
 }
 
 /** How Tote shows on one screen. */
@@ -516,6 +647,18 @@ export function decodeClickAction(value: unknown, path = "$"): ClickAction {
 
 /** What the host shows about the helper: permissions and counts. */
 export interface Status {
+  /**
+   * True once the user asked Tote to paste and it could only copy, because
+   * Accessibility is not granted; false again once it is granted. The host
+   * can then point the user to the Grant button. Absent when the helper
+   * does not paste (for example --headless).
+   */
+  needsAccessibility?: boolean;
+  /**
+   * Whether each global shortcut works. Absent when the helper registers
+   * none (for example --headless).
+   */
+  shortcuts?: ShortcutsStatus;
   /** Number of clips in the history. */
   clipCount: number;
   /** The macOS permissions Tote can use. */
@@ -535,6 +678,12 @@ export interface Status {
 export function decodeStatus(value: unknown, path = "$"): Status {
   const object = readObject(value, path);
   return {
+    ...(object["needsAccessibility"] == null
+      ? {}
+      : { needsAccessibility: readBoolean(object["needsAccessibility"], `${path}.needsAccessibility`) }),
+    ...(object["shortcuts"] == null
+      ? {}
+      : { shortcuts: decodeShortcutsStatus(object["shortcuts"], `${path}.shortcuts`) }),
     clipCount: readInteger(object["clipCount"], `${path}.clipCount`),
     permissions: decodePermissions(object["permissions"], `${path}.permissions`),
     ...(object["pasteboardAccess"] == null
@@ -561,6 +710,44 @@ export function decodePermissions(value: unknown, path = "$"): Permissions {
     accessibility: decodePermissionState(object["accessibility"], `${path}.accessibility`),
     screenRecording: decodePermissionState(object["screenRecording"], `${path}.screenRecording`),
   };
+}
+
+/** Whether each of Tote's global shortcuts works. */
+export interface ShortcutsStatus {
+  /** The shortcut that opens the notch. */
+  openNotch: ShortcutState;
+  /**
+   * The digit shortcuts that paste the last 10 clips. clash when at least
+   * one digit is taken; the others still work.
+   */
+  pasteRecent: ShortcutState;
+}
+
+/**
+ * Checks that `value` is a valid ShortcutsStatus and returns a copy with
+ * only its known fields.
+ */
+export function decodeShortcutsStatus(value: unknown, path = "$"): ShortcutsStatus {
+  const object = readObject(value, path);
+  return {
+    openNotch: decodeShortcutState(object["openNotch"], `${path}.openNotch`),
+    pasteRecent: decodeShortcutState(object["pasteRecent"], `${path}.pasteRecent`),
+  };
+}
+
+/**
+ * on: the shortcut works. off: the settings turn it off. clash: another app
+ * already uses this key combination, so Tote's shortcut does nothing; the
+ * host asks the user to pick another one.
+ */
+export type ShortcutState = "on" | "off" | "clash";
+
+/** Every ShortcutState, in schema order. */
+export const shortcutStateValues: readonly ShortcutState[] = ["on", "off", "clash"];
+
+/** Checks that `value` is a valid ShortcutState. */
+export function decodeShortcutState(value: unknown, path = "$"): ShortcutState {
+  return readEnum(value, path, shortcutStateValues);
 }
 
 /** Whether a macOS permission is granted. */

@@ -597,10 +597,15 @@ extension ToteProtocol {
     /// the notch if it has one, else the pill.
     public var screens: [ScreenSetting]
 
+    /// Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch,
+    /// Ctrl+Cmd+1 to 0 paste the last 10 clips).
+    public var shortcuts: Shortcuts?
+
     /// Creates a `Settings` from its fields.
     public init(
       paused: Bool, retention: Retention, maxItemSizeMB: Int? = nil, ignoredApps: [String],
-      skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting]
+      skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting],
+      shortcuts: Shortcuts? = nil
     ) {
       self.paused = paused
       self.retention = retention
@@ -609,6 +614,7 @@ extension ToteProtocol {
       self.skippedTypes = skippedTypes
       self.clickAction = clickAction
       self.screens = screens
+      self.shortcuts = shortcuts
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -619,6 +625,7 @@ extension ToteProtocol {
       case skippedTypes
       case clickAction
       case screens
+      case shortcuts
     }
 
     public init(from decoder: any Decoder) throws {
@@ -630,6 +637,7 @@ extension ToteProtocol {
       self.skippedTypes = try container.decode([String].self, forKey: .skippedTypes)
       self.clickAction = try container.decode(ClickAction.self, forKey: .clickAction)
       self.screens = try container.decode([ScreenSetting].self, forKey: .screens)
+      self.shortcuts = try container.decodeIfPresent(Shortcuts.self, forKey: .shortcuts)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -641,7 +649,140 @@ extension ToteProtocol {
       try container.encode(skippedTypes, forKey: .skippedTypes)
       try container.encode(clickAction, forKey: .clickAction)
       try container.encode(screens, forKey: .screens)
+      try container.encodeIfPresent(shortcuts, forKey: .shortcuts)
     }
+  }
+
+  /// Tote's global shortcuts. They need no macOS permission. A shortcut that is
+  /// absent here is off, so {} turns both off. Each one must hold command,
+  /// control or option; the helper refuses other settings with badSettings.
+  public struct Shortcuts: Codable, Equatable, Sendable {
+    /// Opens the notch from any app. Absent: off.
+    public var openNotch: Hotkey?
+
+    /// Pastes one of the last 10 clips with no window: the modifiers with 1 paste
+    /// the newest clip, 2 the one before, up to 9, and 0 the tenth. Absent: off.
+    public var pasteRecent: DigitHotkeys?
+
+    /// Creates a `Shortcuts` from its fields.
+    public init(openNotch: Hotkey? = nil, pasteRecent: DigitHotkeys? = nil) {
+      self.openNotch = openNotch
+      self.pasteRecent = pasteRecent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case openNotch
+      case pasteRecent
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.openNotch = try container.decodeIfPresent(Hotkey.self, forKey: .openNotch)
+      self.pasteRecent = try container.decodeIfPresent(DigitHotkeys.self, forKey: .pasteRecent)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encodeIfPresent(openNotch, forKey: .openNotch)
+      try container.encodeIfPresent(pasteRecent, forKey: .pasteRecent)
+    }
+  }
+
+  /// A key with modifier keys, for example Ctrl+Cmd+V. Keys are named by their
+  /// place on a US keyboard.
+  public struct Hotkey: Codable, Equatable, Sendable {
+    /// The key.
+    public var key: HotkeyKey
+
+    /// The modifier keys held with it. Order and repeats do not matter.
+    public var modifiers: [HotkeyModifier]
+
+    /// Creates a `Hotkey` from its fields.
+    public init(key: HotkeyKey, modifiers: [HotkeyModifier]) {
+      self.key = key
+      self.modifiers = modifiers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case key
+      case modifiers
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.key = try container.decode(HotkeyKey.self, forKey: .key)
+      self.modifiers = try container.decode([HotkeyModifier].self, forKey: .modifiers)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(key, forKey: .key)
+      try container.encode(modifiers, forKey: .modifiers)
+    }
+  }
+
+  /// The digit keys 1 to 9 and 0, each with the same modifier keys.
+  public struct DigitHotkeys: Codable, Equatable, Sendable {
+    /// The modifier keys held with a digit. Order and repeats do not matter.
+    public var modifiers: [HotkeyModifier]
+
+    /// Creates a `DigitHotkeys` from its fields.
+    public init(modifiers: [HotkeyModifier]) {
+      self.modifiers = modifiers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case modifiers
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.modifiers = try container.decode([HotkeyModifier].self, forKey: .modifiers)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(modifiers, forKey: .modifiers)
+    }
+  }
+
+  /// A key that a shortcut can use: a letter, by its place on a US keyboard.
+  /// Digits are left out: they belong to pasteRecent.
+  public enum HotkeyKey: String, CaseIterable, Codable, Equatable, Sendable {
+    case a
+    case b
+    case c
+    case d
+    case e
+    case f
+    case g
+    case h
+    case i
+    case j
+    case k
+    case l
+    case m
+    case n
+    case o
+    case p
+    case q
+    case r
+    case s
+    case t
+    case u
+    case v
+    case w
+    case x
+    case y
+    case z
+  }
+
+  /// A modifier key.
+  public enum HotkeyModifier: String, CaseIterable, Codable, Equatable, Sendable {
+    case command
+    case control
+    case option
+    case shift
   }
 
   /// How Tote shows on one screen.
@@ -703,6 +844,16 @@ extension ToteProtocol {
 
   /// What the host shows about the helper: permissions and counts.
   public struct Status: Codable, Equatable, Sendable {
+    /// True once the user asked Tote to paste and it could only copy, because
+    /// Accessibility is not granted; false again once it is granted. The host can
+    /// then point the user to the Grant button. Absent when the helper does not
+    /// paste (for example --headless).
+    public var needsAccessibility: Bool?
+
+    /// Whether each global shortcut works. Absent when the helper registers none
+    /// (for example --headless).
+    public var shortcuts: ShortcutsStatus?
+
     /// Number of clips in the history.
     public var clipCount: Int
 
@@ -715,14 +866,20 @@ extension ToteProtocol {
     public var pasteboardAccess: PasteboardAccess?
 
     /// Creates a `Status` from its fields.
-    public init(clipCount: Int, permissions: Permissions, pasteboardAccess: PasteboardAccess? = nil)
-    {
+    public init(
+      needsAccessibility: Bool? = nil, shortcuts: ShortcutsStatus? = nil, clipCount: Int,
+      permissions: Permissions, pasteboardAccess: PasteboardAccess? = nil
+    ) {
+      self.needsAccessibility = needsAccessibility
+      self.shortcuts = shortcuts
       self.clipCount = clipCount
       self.permissions = permissions
       self.pasteboardAccess = pasteboardAccess
     }
 
     private enum CodingKeys: String, CodingKey {
+      case needsAccessibility
+      case shortcuts
       case clipCount
       case permissions
       case pasteboardAccess
@@ -730,6 +887,9 @@ extension ToteProtocol {
 
     public init(from decoder: any Decoder) throws {
       let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.needsAccessibility = try container.decodeIfPresent(
+        Bool.self, forKey: .needsAccessibility)
+      self.shortcuts = try container.decodeIfPresent(ShortcutsStatus.self, forKey: .shortcuts)
       self.clipCount = try container.decode(Int.self, forKey: .clipCount)
       self.permissions = try container.decode(Permissions.self, forKey: .permissions)
       self.pasteboardAccess = try container.decodeIfPresent(
@@ -738,6 +898,8 @@ extension ToteProtocol {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encodeIfPresent(needsAccessibility, forKey: .needsAccessibility)
+      try container.encodeIfPresent(shortcuts, forKey: .shortcuts)
       try container.encode(clipCount, forKey: .clipCount)
       try container.encode(permissions, forKey: .permissions)
       try container.encodeIfPresent(pasteboardAccess, forKey: .pasteboardAccess)
@@ -774,6 +936,48 @@ extension ToteProtocol {
       try container.encode(accessibility, forKey: .accessibility)
       try container.encode(screenRecording, forKey: .screenRecording)
     }
+  }
+
+  /// Whether each of Tote's global shortcuts works.
+  public struct ShortcutsStatus: Codable, Equatable, Sendable {
+    /// The shortcut that opens the notch.
+    public var openNotch: ShortcutState
+
+    /// The digit shortcuts that paste the last 10 clips. clash when at least one
+    /// digit is taken; the others still work.
+    public var pasteRecent: ShortcutState
+
+    /// Creates a `ShortcutsStatus` from its fields.
+    public init(openNotch: ShortcutState, pasteRecent: ShortcutState) {
+      self.openNotch = openNotch
+      self.pasteRecent = pasteRecent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case openNotch
+      case pasteRecent
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.openNotch = try container.decode(ShortcutState.self, forKey: .openNotch)
+      self.pasteRecent = try container.decode(ShortcutState.self, forKey: .pasteRecent)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(openNotch, forKey: .openNotch)
+      try container.encode(pasteRecent, forKey: .pasteRecent)
+    }
+  }
+
+  /// on: the shortcut works. off: the settings turn it off. clash: another app
+  /// already uses this key combination, so Tote's shortcut does nothing; the host
+  /// asks the user to pick another one.
+  public enum ShortcutState: String, CaseIterable, Codable, Equatable, Sendable {
+    case on
+    case off
+    case clash
   }
 
   /// Whether a macOS permission is granted.

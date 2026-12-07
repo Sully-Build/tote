@@ -118,6 +118,35 @@
     }
   },
   {
+    "name": "unknown hotkey key",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r1",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": [],
+        "shortcuts": { "openNotch": { "key": "F13", "modifiers": ["command"] } }
+      }
+    }
+  },
+  {
+    "name": "unknown shortcut state",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "granted", "screenRecording": "granted" },
+        "shortcuts": { "openNotch": "taken", "pasteRecent": "on" }
+      }
+    }
+  },
+  {
     "name": "missing screens",
     "direction": "helper",
     "message": {
