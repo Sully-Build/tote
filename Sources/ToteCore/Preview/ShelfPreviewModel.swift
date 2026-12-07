@@ -11,7 +11,7 @@ import Observation
 
   /// Called after the clip moved in or out of a category, so the shelf can
   /// load again (a shelf filtered by that category changes).
-  @ObservationIgnored var onCategoriesChanged: (@MainActor () -> Void)?
+  @ObservationIgnored var onCategoriesChanged: (@MainActor (Clip.ID) -> Void)?
   /// Makes the picture of a file clip's first file (item R8). `nil`: the
   /// panel lists the names only.
   @ObservationIgnored var filePictures: FilePictures?
@@ -85,7 +85,7 @@ import Observation
         self.detail = current
         self.rebuild()
       }
-      self.onCategoriesChanged?()
+      self.onCategoriesChanged?(card.id)
     }
   }
 

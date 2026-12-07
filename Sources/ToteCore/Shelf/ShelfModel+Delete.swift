@@ -114,7 +114,7 @@ extension ShelfModel {
         // The store kept the clip: show it again, with no bar.
         if self.pendingDelete?.id == id { self.dropPendingDelete() }
         self.deletedIDs.remove(id)
-        self.refresh()
+        self.refresh(changed: [id])
         return
       }
       if self.pendingDelete?.id == id { self.pendingDelete?.deleted = deleted }
@@ -134,7 +134,9 @@ extension ShelfModel {
       self.deletedIDs.remove(pending.id)
       self.deletedIDs.remove(restored)
       self.selection = restored
-      self.refresh()
+      // Its pin, star and categories came back too (or went to the same
+      // content copied again): read it wherever it is.
+      self.refresh(changed: [restored])
       self.onHistoryChange?()
     }
   }

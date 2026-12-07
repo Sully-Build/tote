@@ -19,6 +19,10 @@ import Testing
     func page(_ query: SearchQuery, limit: Int, after cursor: SearchCursor?) async throws
       -> ShelfPage
     { try await base.page(query, limit: limit, after: cursor) }
+    func ids(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+      async throws -> [Clip.ID]
+    { try await base.ids(query, after: cursor, through: end) }
+    func items(_ ids: [Clip.ID]) async throws -> [ShelfItem] { try await base.items(ids) }
     func newest(limit: Int) async throws -> [Clip.ID] { try await base.newest(limit: limit) }
     func categories() async throws -> [ClipCategory] { [] }
     func setFavourite(_ favourite: Bool, clipID: Clip.ID) async throws {
