@@ -39,6 +39,14 @@ let package = Package(
       exclude: ["Info.plist"],
       swiftSettings: strictSettings
     ),
+    // R14: the memory benchmark (scripts/memory-benchmark.sh). A tool for
+    // people, not part of the helper and not run by the gate; the gate
+    // only builds it, so it cannot rot.
+    .executableTarget(
+      name: "ToteMemoryBenchmark",
+      dependencies: ["ToteCore", "ToteUI"],
+      swiftSettings: strictSettings
+    ),
     .testTarget(
       name: "ToteCoreTests",
       dependencies: ["ToteCore", .product(name: "GRDB", package: "GRDB.swift")],

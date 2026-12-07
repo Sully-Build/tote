@@ -1,0 +1,70 @@
+// R14 memory benchmark. Not part of the gate and never shipped: run it
+// with `scripts/memory-benchmark.sh`, which builds it in release mode,
+// seeds a temp folder once and measures three fresh processes.
+//
+//   ToteMemoryBenchmark seed <folder>      fill <folder> with 10,000 clips
+//   ToteMemoryBenchmark measure <folder> [--inspect <dir>] [--no-view]
+//   ToteMemoryBenchmark clean <folder>     remove a folder `seed` made
+//
+// `measure` changes the store (it adds 1,000 copies): give each run its
+// own copy of the seeded folder. It never reads or writes the real
+// clipboard, sends no keys, registers no hotkeys and shows no window.
+import AppKit
+import Foundation
+
+var arguments = Array(CommandLine.arguments.dropFirst())
+
+func fail(_ error: any Error) -> Never {
+  FileHandle.standardError.write(Data("ToteMemoryBenchmark: \(error)\n".utf8))
+  exit(1)
+}
+
+guard arguments.count >= 2 else { fail(BenchError.usage) }
+let mode = arguments.removeFirst()
+let folder = BenchFolder(root: URL(fileURLWithPath: arguments.removeFirst(), isDirectory: true))
+
+switch mode {
+case "seed":
+  do {
+    try Seeder.run(folder)
+  } catch {
+    fail(error)
+  }
+  print("seeded \(Seeder.clipCount) clips")
+
+case "clean":
+  do {
+    try folder.remove()
+  } catch {
+    fail(error)
+  }
+
+case "measure":
+  var options = MemoryRun.Options()
+  while let flag = arguments.first {
+    arguments.removeFirst()
+    switch flag {
+    case "--inspect" where !arguments.isEmpty:
+      options.inspect = URL(fileURLWithPath: arguments.removeFirst(), isDirectory: true)
+    case "--no-view":
+      options.hostView = false
+    default:
+      fail(BenchError.usage)
+    }
+  }
+  // As the helper: an accessory app (no Dock icon) on the main run loop.
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  Task { @MainActor in
+    do {
+      try await MemoryRun(folder: folder, options: options).run()
+      exit(0)
+    } catch {
+      fail(error)
+    }
+  }
+  app.run()
+
+default:
+  fail(BenchError.usage)
+}
