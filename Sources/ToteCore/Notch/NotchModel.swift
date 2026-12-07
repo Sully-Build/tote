@@ -38,6 +38,19 @@ import Observation
     interactions[screen]?.phase ?? .closed
   }
 
+  /// The size of the notch on `screen`; the shelf unless it is open and
+  /// expanded.
+  public func size(on screen: ScreenID) -> NotchSize {
+    interactions[screen]?.size ?? .shelf
+  }
+
+  /// Switches the open notch between the shelf and the expanded view (the
+  /// shelf's top-right button, S12). Does nothing when no notch is open.
+  public func resize(to size: NotchSize) {
+    guard let openScreen else { return }
+    send(.resizeRequested(size), to: openScreen)
+  }
+
   /// Whether the panel on `screen` should take mouse events.
   public func acceptsMouse(on screen: ScreenID) -> Bool {
     interactions[screen]?.acceptsMouse ?? false
