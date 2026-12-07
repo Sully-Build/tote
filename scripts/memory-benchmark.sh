@@ -10,7 +10,7 @@
 # physical footprint (what Activity Monitor shows as "Memory"), the spread
 # (highest minus lowest) and each run's number.
 #
-# Usage:  scripts/memory-benchmark.sh [--inspect <dir>] [--ocr-open]
+# Usage:  scripts/memory-benchmark.sh [--inspect <dir>] [--ocr-open | --text-open]
 #   --inspect <dir>  one more run that keeps `footprint`, `vmmap --summary`
 #                    and `heap -s` of the benchmark process at each state
 #                    in <dir> (its own pid only; slower, not in the table)
@@ -35,13 +35,13 @@ while [[ $# -gt 0 ]]; do
     INSPECT="$2"
     mkdir -p "$INSPECT"
     shift 2
-  elif [[ $1 == --ocr-open ]]; then
+  elif [[ $1 == --ocr-open || $1 == --text-open ]]; then
     # R14c: adds state p3o, OCR of 20 text-heavy screenshots while the
-    # expanded view is open.
-    EXTRA+=(--ocr-open)
+    # expanded view is open (--text-open: p3t, 20 short texts, no OCR).
+    EXTRA+=("$1")
     shift
   else
-    echo "usage: scripts/memory-benchmark.sh [--inspect <dir>] [--ocr-open]" >&2
+    echo "usage: scripts/memory-benchmark.sh [--inspect <dir>] [--ocr-open | --text-open]" >&2
     exit 64
   fi
 done

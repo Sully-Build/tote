@@ -20,6 +20,9 @@ import ToteUI
     /// R14c: after p3v, 20 text-heavy screenshots are copied and read by
     /// OCR while the expanded view is still open (state p3o).
     var ocrWhileOpen = false
+    /// R14c: with `ocrWhileOpen`, copy 20 short texts instead (no OCR), to
+    /// tell the open shelf's refresh from OCR.
+    var textInsteadOfScreenshots = false
   }
 
   /// Cards a shelf row shows at once on a 14" screen (1,512 pt / 240 pt).
@@ -73,7 +76,12 @@ import ToteUI
       host = await hostExpandedView()
       report("p3v", "expanded view drawn (SwiftUI, window never shown)")
     }
-    if options.ocrWhileOpen {
+    if options.ocrWhileOpen && options.textInsteadOfScreenshots {
+      try await copyShortTexts(OCRRun.count)
+      await shelf.settle()
+      await settle(seconds: 3)
+      report("p3t", "\(OCRRun.count) short texts copied, view still open (no OCR)")
+    } else if options.ocrWhileOpen {
       try await copyTextScreenshots(OCRRun.count)
       await ocr.waitUntilIdle()
       await shelf.settle()
@@ -282,6 +290,18 @@ import ToteUI
     for index in 0..<count {
       let png = try OCRRun.textScreenshot(index)
       pasteboard.put([[.init(type: PasteboardType("public.png"), data: png)]])
+      ticker.fire()
+      try await waitFor(clipCount: base + index + 1)
+    }
+  }
+
+  private func copyShortTexts(_ count: Int) async throws {
+    let base = pipeline.clipCount
+    for index in 0..<count {
+      let text = Seeder.shortText(base + index) + " open copy \(index)"
+      pasteboard.put([
+        [.init(type: PasteboardType("public.utf8-plain-text"), data: Data(text.utf8))]
+      ])
       ticker.fire()
       try await waitFor(clipCount: base + index + 1)
     }

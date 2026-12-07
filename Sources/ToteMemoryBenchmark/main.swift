@@ -73,6 +73,9 @@ case "measure":
       options.hostView = false
     case "--ocr-open":
       options.ocrWhileOpen = true
+    case "--text-open":
+      options.ocrWhileOpen = true
+      options.textInsteadOfScreenshots = true
     default:
       fail(BenchError.usage)
     }
