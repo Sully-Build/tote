@@ -151,6 +151,43 @@ case .run(let dataDir, let headless):
     StdioHost.current?.refreshStatus()
   }
 
+  // MARK: S15 shelf tools (begin)
+  // Colour picker and text capture. Every decision is in ToteCore's
+  // `ShelfTools`; this block only builds the real adapters. Nothing here
+  // touches the screen or the Screen Recording permission until the user
+  // clicks a tool. Text capture reads through `VisionGate.shared`, so it
+  // never runs Vision next to the background OCR worker. Tool clips go
+  // through the pipeline (rules, detection, store); without one, no tools.
+  // A picture of the screen left by a helper that was killed mid-capture
+  // is removed now (off the main thread: the temp folder can be large).
+  DispatchQueue.global(qos: .utility).async {
+    TextCaptureLeftovers.remove(in: FileManager.default.temporaryDirectory, now: Date())
+  }
+  let areaCapture = SystemScreenAreaCapture()
+  let tools = pipeline.flatMap { pipeline in
+    store.map { store in
+      ShelfTools(
+        sink: pipeline, frontmost: SystemFrontmostApp(), clock: SystemCaptureClock(),
+        colorSampler: SystemColorSampler(), screenRecording: SystemScreenRecordingAccess(),
+        askLedger: StoreScreenRecordingAskLedger(store: store), areaCapture: areaCapture,
+        // The same close as after a paste or a host action.
+        closeShelf: { notch.model.didPaste() }, showShelf: { notch.openFromShortcut() })
+    }
+  }
+  /// The shelf's `.tool(.colorPicker)` and `.tool(.textCapture)` go here
+  /// (the shelf's action handler routes them). A failure reaches the host as
+  /// `event.error` with a fixed text; status is sent again at once, since
+  /// text capture may have asked for Screen Recording.
+  func useTool(_ tool: ShelfTool) {
+    guard let tools else { return }
+    Task { @MainActor in
+      guard let outcome = await tools.use(tool) else { return }
+      if let error = outcome.errorEvent { StdioHost.current?.send([.eventError(error)]) }
+      StdioHost.current?.refreshStatus()
+    }
+  }
+  // MARK: S15 shelf tools (end)
+
   // MARK: S16 shelf actions (begin)
   // Without an exports folder, paste and copy still work; only a host
   // action reports an error (ShelfActionHandler).
@@ -171,7 +208,7 @@ case .run(let dataDir, let headless):
     let handler = ShelfActionHandler(
       store: store, paster: paster, exporter: exporter,
       send: { StdioHost.current?.send($0) }, finishPaste: finish,
-      closeNotch: { notch.model.didPaste() })
+      closeNotch: { notch.model.didPaste() }, useTool: useTool)
     shelf.onAction = { handler.handle($0) }
   }
   // A new clip or a sweep changes what the shelf shows.
@@ -225,6 +262,8 @@ case .run(let dataDir, let headless):
   }
   let host = StdioHost(session: session)
   StdioHost.current = host
+  // S15: a crosshair still on screen ends with the helper.
+  host.onExit = { areaCapture.stop() }
   host.start()
   notch.start()
   // Permissions change outside the helper (the user grants one in System

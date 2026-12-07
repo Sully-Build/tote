@@ -11,18 +11,22 @@ import Foundation
   private let send: ([ToteProtocol.HelperMessage]) -> Void
   private let finishPaste: (PasteResult) -> Void
   private let closeNotch: () -> Void
+  private let useTool: (ShelfTool) -> Void
 
   /// - `send` writes messages to the host.
   /// - `finishPaste` is the helper's end of every paste or copy (close the
   ///   notch after a paste, report a failure, refresh status).
   /// - `closeNotch` closes the open shelf.
+  /// - `useTool` runs text capture or the colour picker (S15's
+  ///   `ShelfTools`, which closes and reopens the shelf itself).
   /// - `exporter` is `nil` when the exports folder could not be made: paste
   ///   and copy still work, a host action reports an error.
   public init(
     store: ClipStore, paster: Paster, exporter: HostClipExporter?,
     send: @escaping ([ToteProtocol.HelperMessage]) -> Void,
     finishPaste: @escaping (PasteResult) -> Void,
-    closeNotch: @escaping () -> Void
+    closeNotch: @escaping () -> Void,
+    useTool: @escaping (ShelfTool) -> Void = { _ in }
   ) {
     self.store = store
     self.paster = paster
@@ -30,6 +34,7 @@ import Foundation
     self.send = send
     self.finishPaste = finishPaste
     self.closeNotch = closeNotch
+    self.useTool = useTool
   }
 
   public func handle(_ action: ShelfAction) {
@@ -61,10 +66,15 @@ import Foundation
               code: .internal, message: "host action: could not read the clip from the store"))
         ])
       }
-    case .tool:
-      // Text capture and the colour picker are S15's. Expand and "+" stay
-      // inside the shelf (S12); quick note arrives as `.host`.
-      break
+    case .tool(let tool):
+      switch tool {
+      case .textCapture, .colorPicker:
+        useTool(tool)
+      case .expand, .quickNote:
+        // Expand and "+" stay inside the shelf (S12); quick note arrives
+        // as `.host`.
+        break
+      }
     }
   }
 
