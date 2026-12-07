@@ -8,6 +8,9 @@ public protocol ExportFolder: Sendable {
   func write(_ data: Data, named name: String) throws -> URL
   /// Removes every file last written before `date`.
   func removeFiles(olderThan date: Date) throws
+  /// Removes every file whose name `shouldRemove` picks (R6: the exports
+  /// of a deleted clip).
+  func removeFiles(where shouldRemove: (String) -> Bool) throws
 }
 
 /// The production export folder.
@@ -30,6 +33,18 @@ public struct DiskExportFolder: ExportFolder {
   }
 
   public func removeFiles(olderThan date: Date) throws {
+    try removeFiles(picking: { url in
+      let written = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+      return written.map { $0 < date } ?? false
+    })
+  }
+
+  public func removeFiles(where shouldRemove: (String) -> Bool) throws {
+    try removeFiles(picking: { url in shouldRemove(url.lastPathComponent) })
+  }
+
+  private func removeFiles(picking pick: (URL) -> Bool) throws {
     let names: [String]
     do {
       names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
@@ -38,11 +53,7 @@ public struct DiskExportFolder: ExportFolder {
     }
     for name in names {
       let url = folder.appendingPathComponent(name, isDirectory: false)
-      let written = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-        .contentModificationDate
-      if let written, written < date {
-        try? FileManager.default.removeItem(at: url)
-      }
+      if pick(url) { try? FileManager.default.removeItem(at: url) }
     }
   }
 }
@@ -85,6 +96,40 @@ public struct HostClipExporter: Sendable {
   /// (hourly, and when retention changes); other events do nothing.
   public func removeOldExports(after event: PipelineEvent) {
     if case .swept = event { removeOldExports() }
+  }
+
+  /// Removes the exports of a deleted clip (R6) when its undo window
+  /// ends: the copy of its image is Tote's own data for the clip. Errors
+  /// are ignored, as for the age sweep.
+  public func removeExports(of id: Clip.ID) {
+    try? folder.removeFiles { Self.clipID(ofExportNamed: $0) == id }
+  }
+
+  /// Removes the exports of every clip the store no longer has. Run at
+  /// launch: a delete whose undo window never ended (the helper crashed
+  /// or was killed) left its export behind. A clip that cannot be read
+  /// keeps its export; a read error must not look like a delete.
+  public func removeExportsOfDeletedClips() {
+    try? folder.removeFiles { name in
+      guard let id = Self.clipID(ofExportNamed: name) else { return false }
+      do {
+        return try store.clip(id: id) == nil
+      } catch {
+        return false
+      }
+    }
+  }
+
+  /// The clip an export file belongs to: `clip-<id>.<extension>`, the name
+  /// `imagePath(of:)` writes. `nil` for any other name.
+  static func clipID(ofExportNamed name: String) -> Clip.ID? {
+    guard name.hasPrefix("clip-") else { return nil }
+    let rest = name.dropFirst("clip-".count).split(
+      separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+    guard rest.count == 2, imageExtensions.values.contains(String(rest[1])),
+      rest[0].allSatisfy({ $0.isASCII && $0.isNumber }), let id = Clip.ID(rest[0])
+    else { return nil }
+    return id
   }
 
   /// The message for a picked action. Throws when the clip is gone or its

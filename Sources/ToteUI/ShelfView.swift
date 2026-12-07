@@ -53,6 +53,7 @@ public struct ShelfView: View {
       cardArea
         .padding(.top, 10)
         .frame(maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .bottom) { undoBar }
     }
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
@@ -70,6 +71,17 @@ public struct ShelfView: View {
         CategoryEditorView(model: model, editor: editor, theme: themed.theme)
       }
     }
+  }
+
+  /// R6: after a delete, until its undo window ends.
+  @ViewBuilder private var undoBar: some View {
+    ZStack {
+      if let undo = model.undo, model.notice == nil {
+        ShelfUndoBar(undo: undo, theme: themed.theme) { model.undoDelete() }
+          .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
+      }
+    }
+    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: model.undo)
   }
 
   // MARK: row 1

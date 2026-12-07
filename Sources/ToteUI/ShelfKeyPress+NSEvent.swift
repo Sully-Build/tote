@@ -29,6 +29,6 @@ extension ShelfKeyPress {
       guard let character = event.characters?.first else { return nil }
       key = .character(character)
     }
-    self.init(key, modifiers: modifiers)
+    self.init(key, modifiers: modifiers, isRepeat: event.type == .keyDown && event.isARepeat)
   }
 }

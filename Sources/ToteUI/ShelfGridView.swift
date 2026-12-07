@@ -174,6 +174,8 @@ private struct CardMenuContent: View {
             if !menu.categories.isEmpty { Divider() }
             Button("New Category…") { model.newCategory(adding: id) }
           }
+        case .delete(let title):
+          Button(title, role: .destructive) { model.choose(item, on: id) }
         }
       }
     }

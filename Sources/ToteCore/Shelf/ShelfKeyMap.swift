@@ -29,10 +29,14 @@ public struct ShelfModifiers: OptionSet, Sendable, Hashable {
 public struct ShelfKeyPress: Sendable, Hashable {
   public var key: ShelfKey
   public var modifiers: ShelfModifiers
+  /// The key is held down and this press is macOS's key repeat (R6: a
+  /// held delete key deletes one card, not a run of them).
+  public var isRepeat: Bool
 
-  public init(_ key: ShelfKey, modifiers: ShelfModifiers = []) {
+  public init(_ key: ShelfKey, modifiers: ShelfModifiers = [], isRepeat: Bool = false) {
     self.key = key
     self.modifiers = modifiers
+    self.isRepeat = isRepeat
   }
 }
 
@@ -56,6 +60,14 @@ public enum ShelfCommand: Sendable, Hashable {
   /// Backspace in the card row deletes the last search character.
   case deleteBackwardInSearch
   case focusCards
+  /// Delete the selected card (R6): Command-Delete, or Delete in the card
+  /// row while the search field is empty.
+  case deleteSelected
+  /// Command-Z: put back the card deleted last, while its undo bar shows.
+  case undoDelete
+  /// A key the shelf takes and does nothing with, so macOS does not beep:
+  /// the repeats of a held delete key.
+  case ignore
 }
 
 /// The shelf keyboard (DESIGN.md section 3: arrows move between cards,
@@ -69,14 +81,45 @@ public enum ShelfCommand: Sendable, Hashable {
 ///
 /// In the expanded view's grid (S12), Up and Down move a row (Command: to
 /// the first or last card); the model sends Up on the top row to search.
+///
+/// Deleting a card (R6, user decision 2): Command-Delete deletes the
+/// selected card from anywhere. Plain Delete deletes it only from the card
+/// row and only while the search field is empty; with search text it
+/// edits that text, and in the search field it is the field's own key
+/// (backspacing a search to empty must never go on to delete a card). A
+/// held delete key deletes one card: Undo brings back only the last one.
+/// Command-Z undoes a delete; in the search field only while an undo is
+/// offered (`undoPending`), so the field keeps its own text undo.
 public enum ShelfKeyMap {
   public static func command(
-    for press: ShelfKeyPress, focus: ShelfFocus, size: NotchSize = .shelf
+    for press: ShelfKeyPress, focus: ShelfFocus, size: NotchSize = .shelf,
+    searchIsEmpty: Bool = false, undoPending: Bool = false
   ) -> ShelfCommand? {
-    switch focus {
-    case .cards: size == .expanded ? gridCommand(press) : cardCommand(press)
-    case .search: searchCommand(press)
+    if let command = deleteCommand(press, focus: focus, searchIsEmpty: searchIsEmpty) {
+      return command
     }
+    // Caps Lock turns the character into "Z" with Command alone held.
+    if press.key == .character("z") || press.key == .character("Z"),
+      press.modifiers == .command,
+      focus == .cards || undoPending
+    {
+      return .undoDelete
+    }
+    switch focus {
+    case .cards: return size == .expanded ? gridCommand(press) : cardCommand(press)
+    case .search: return searchCommand(press)
+    }
+  }
+
+  private static func deleteCommand(
+    _ press: ShelfKeyPress, focus: ShelfFocus, searchIsEmpty: Bool
+  ) -> ShelfCommand? {
+    guard press.key == .deleteBackward else { return nil }
+    let deletes =
+      press.modifiers == .command
+      || (press.modifiers.isEmpty && focus == .cards && searchIsEmpty)
+    guard deletes else { return nil }
+    return press.isRepeat ? .ignore : .deleteSelected
   }
 
   private static func gridCommand(_ press: ShelfKeyPress) -> ShelfCommand? {
