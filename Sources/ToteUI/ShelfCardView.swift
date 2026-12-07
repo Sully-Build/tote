@@ -495,7 +495,8 @@ private struct TagLabelButton: View {
         .padding(.horizontal, 4)
         .frame(height: 15)
         .background(
-          onFullBleed ? Color.black.opacity(0.35) : Color.white.opacity(0.09), in: Capsule())
+          onFullBleed ? Color.black.opacity(0.35) : Color.white.opacity(0.09), in: Capsule()
+        )
         .contentShape(Capsule())
     }
     .buttonStyle(.plain)

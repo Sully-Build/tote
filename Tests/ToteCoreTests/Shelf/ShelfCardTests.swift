@@ -202,7 +202,8 @@ import Testing
   /// The card carries the labels `ShelfTagLabel` picks from the clip's
   /// stored tags; the view only draws them.
   @Test func aCardCarriesItsTagLabels() {
-    var item = ShelfItem(clip: Self.clip(.text, text: "TypeError: x is undefined\n    at f (a.js:1:2)"))
+    var item = ShelfItem(
+      clip: Self.clip(.text, text: "TypeError: x is undefined\n    at f (a.js:1:2)"))
     item.tags = [.terminalOutput, .stackTrace, .error]
     let card = Self.card(item)
     #expect(card.tagLabels.map(\.tag) == [.error, .stackTrace])
