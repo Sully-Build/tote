@@ -20,10 +20,17 @@ enum SnapshotReferences {
   /// The GitHub workflow that records the set for CI's macOS.
   static let recordWorkflow = "Record snapshots"
 
-  /// One strictness for every snapshot. Changing it is a product decision
-  /// (a looser match hides real layout changes), not a way to pass CI.
+  // One strictness for every snapshot. Changing it is a product decision
+  // (a looser match hides real layout changes), not a way to pass CI.
+
+  /// Share of pixels that must match: all of them.
+  static let precision: Float = 1
+  /// How close each pixel must be (perceptually); 0.98 absorbs only
+  /// antialiasing noise. `theMatchStrictnessIsPinned` guards both values.
+  static let perceptualPrecision: Float = 0.98
+
   static var strategy: Snapshotting<NSImage, NSImage> {
-    .image(precision: 1, perceptualPrecision: 0.98)
+    .image(precision: precision, perceptualPrecision: perceptualPrecision)
   }
 
   static var runningOSMajor: Int { ProcessInfo.processInfo.operatingSystemVersion.majorVersion }

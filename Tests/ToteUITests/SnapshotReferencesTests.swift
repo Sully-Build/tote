@@ -113,6 +113,32 @@ import Testing
     #expect(checked == nil)
   }
 
+  /// Recording adds missing references only. An existing reference that
+  /// differs fails and stays byte for byte, so a recording run (or the
+  /// record workflow) never replaces a committed image by accident.
+  @Test func recordingKeepsADifferentExistingReference() throws {
+    let folder = try TempFolder()
+    let directory = folder.url.appendingPathComponent("macOS-26/FakeTests")
+    let reference = directory.appendingPathComponent("draws.dot.png")
+    _ = SnapshotReferences.failure(
+      of: Self.image, named: "dot", testName: "draws()", in: directory, osMajor: 26,
+      environment: ["TOTE_RECORD_SNAPSHOTS": "1"])
+    let before = try Data(contentsOf: reference)
+    let message = SnapshotReferences.failure(
+      of: Self.otherImage, named: "dot", testName: "draws()", in: directory, osMajor: 26,
+      environment: ["TOTE_RECORD_SNAPSHOTS": "1"])
+    #expect(message != nil)
+    #expect(try Data(contentsOf: reference) == before)
+  }
+
+  /// The match strictness is pinned: a looser match would hide real layout
+  /// changes, so changing it must show up as a failing test, not only in
+  /// review.
+  @Test func theMatchStrictnessIsPinned() {
+    #expect(SnapshotReferences.precision == 1)
+    #expect(SnapshotReferences.perceptualPrecision == 0.98)
+  }
+
   /// Every reference sits in a `macOS-<major>` folder, so none is left in
   /// the old shared layout where every OS would compare against it.
   @Test func everyReferenceIsInAnOSFolder() throws {
@@ -126,9 +152,12 @@ import Testing
     }
   }
 
-  static var image: NSImage {
+  static var image: NSImage { filled(.systemOrange) }
+  static var otherImage: NSImage { filled(.systemBlue) }
+
+  static func filled(_ color: NSColor) -> NSImage {
     NSImage(size: CGSize(width: 4, height: 4), flipped: false) { rect in
-      NSColor.systemOrange.setFill()
+      color.setFill()
       rect.fill()
       return true
     }
