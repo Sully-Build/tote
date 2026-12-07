@@ -133,6 +133,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The card menu, while it is open (item R4a, Tote's own menu). It
   /// takes the keyboard (`handleBeforeText`).
   public internal(set) var cardMenu: CardMenu?
+  /// A chip's or the preview's menu, while it is open (item R4b). Never
+  /// open together with `cardMenu`: opening one closes the other.
+  public internal(set) var controlMenu: ControlMenu?
+  /// The chip under the pointer, so a right click finds its category chip
+  /// (as `hovered` for cards).
+  public internal(set) var hoveredChip: ShelfChip?
   /// The clock of the menu's hover delays. Tests set a manual one.
   @ObservationIgnored public var menuScheduler: any NotchScheduler = TaskNotchScheduler()
   @ObservationIgnored var menuTimer: (any NotchCancellable)?
@@ -215,6 +221,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
     closeCardMenu()
+    closeControlMenu()
+    hoveredChip = nil
     pendingReveal = nil
     noticeHiddenThisOpen = false
     focus = .cards
@@ -239,6 +247,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keeps that page true to the store while closed.
   public func closed() {
     closeCardMenu()
+    closeControlMenu()
     // A delete is final once the notch closes (R6): the bar is gone, so
     // nothing could undo it.
     finishUndo()
@@ -434,6 +443,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private func syncPreview() {
     let card = previewed.flatMap { id in entries.first { $0.id == id }?.card }
     preview.show(card, categories: categories)
+    closeStaleControlMenu()
   }
 
   /// The cards of `items` in order, with a day header on the first card of

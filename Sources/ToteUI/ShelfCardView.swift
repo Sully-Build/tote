@@ -345,35 +345,6 @@ struct MoreButton: View {
   }
 }
 
-/// The host actions as an AppKit menu under the pointer, opened by the
-/// click that is being handled. The items call back into the shelf model,
-/// which decides what is sent (`ShelfModel.pick`).
-@MainActor enum ActionsMenu {
-  static func show(_ actions: [ShelfHostAction], onPick: @escaping (ShelfHostAction.ID) -> Void) {
-    guard let event = NSApp.currentEvent, let view = event.window?.contentView else { return }
-    let menu = NSMenu()
-    for action in actions {
-      menu.addItem(ClosureMenuItem(title: action.label) { onPick(action.id) })
-    }
-    NSMenu.popUpContextMenu(menu, with: event, for: view)
-  }
-}
-
-/// A menu item that runs a closure.
-private final class ClosureMenuItem: NSMenuItem {
-  private let run: () -> Void
-
-  init(title: String, run: @escaping () -> Void) {
-    self.run = run
-    super.init(title: title, action: #selector(fire), keyEquivalent: "")
-    target = self
-  }
-
-  required init(coder: NSCoder) { fatalError("not used") }
-
-  @objc private func fire() { run() }
-}
-
 /// The round look of every hover button.
 struct CardButtonFace: View {
   let symbol: String

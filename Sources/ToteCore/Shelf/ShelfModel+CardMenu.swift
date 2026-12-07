@@ -69,6 +69,7 @@ extension ShelfModel {
   /// the notice covers the cards: no card is there to have a menu.
   public func openCardMenu(for id: Clip.ID, at anchor: CardMenuAnchor, fromKeyboard: Bool = false) {
     closeCardMenu()
+    closeControlMenu()
     guard editor == nil, notice == nil, let definition = menu(for: id) else { return }
     cardMenu = CardMenu(
       clipID: id, anchor: anchor,
@@ -76,13 +77,14 @@ extension ShelfModel {
   }
 
   /// A right click in the shelf at `point`: opens the menu of the card
-  /// under the pointer (the hovered one). Returns whether it did; a right
-  /// click anywhere else goes on to what is there (a chip's own menu).
+  /// under the pointer (the hovered one), or a category chip's menu (R4b).
+  /// Returns whether it did; a right click anywhere else goes on to what
+  /// is there.
   @discardableResult
   public func rightClick(at point: CGPoint) -> Bool {
     guard let hovered else {
       closeCardMenu()
-      return false
+      return rightClickChip(at: point)
     }
     openCardMenu(for: hovered, at: .point(point))
     return cardMenu != nil
@@ -101,6 +103,7 @@ extension ShelfModel {
   /// every other key goes on.
   @discardableResult
   public func handleBeforeText(_ press: ShelfKeyPress) -> Bool {
+    if controlMenu != nil { return handleControlMenuKey(press) }
     if let cardMenu {
       guard let key = ToteMenuKey(press) else { return true }
       var state = cardMenu.state
@@ -116,19 +119,23 @@ extension ShelfModel {
   // MARK: - Pointer (screen coordinates)
 
   public func menuPointerMoved(to point: CGPoint) {
+    if stepControlMenu({ $0.pointerMoved(to: point) }) { return }
     step { $0.pointerMoved(to: point) }
   }
 
   public func menuPointerDown(at point: CGPoint) {
+    if stepControlMenu({ $0.pointerDown(at: point) }) { return }
     step { $0.pointerDown(at: point) }
   }
 
   public func menuPointerUp(at point: CGPoint) {
+    if stepControlMenu({ $0.pointerUp(at: point) }) { return }
     step { $0.pointerUp(at: point) }
   }
 
   /// VoiceOver pressed a row.
   public func activateMenuRow(level: Int, row: Int) {
+    if stepControlMenu({ $0.activate(level: level, row: row) }) { return }
     step { $0.activate(level: level, row: row) }
   }
 

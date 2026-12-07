@@ -195,7 +195,7 @@ public struct ShelfView: View {
 
 // MARK: - Chips
 
-private struct ChipRow: View {
+struct ChipRow: View {
   let model: ShelfModel
   let theme: ShelfTheme
 
@@ -222,23 +222,25 @@ private struct ChipRow: View {
     let selected = chip.isSelected(by: model.filter)
     switch chip {
     case .types:
-      Menu {
-        Button("All types") { model.pick(kind: nil) }
-        Divider()
-        ForEach(ClipKind.allCases, id: \.self) { kind in
-          Button(kind.menuTitle) { model.pick(kind: kind) }
-        }
+      // Tote's own menu (R4b), under the chip: `ControlMenu.types`.
+      let menu = Self.menu(of: chip, in: model)
+      Button {
+        menu?.open()
       } label: {
         ChipLabel(
           symbol: "square.grid.2x2", title: selectedKind?.menuTitle, selected: selected,
           theme: theme, isMenu: selectedKind != nil)
       }
-      .menuStyle(.button)
       .buttonStyle(.plain)
-      .menuIndicator(.hidden)
+      .background(ControlMenuAnchorProbe(owner: .types))
       .fixedSize()
       .help("Types")
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction(.showMenu) { menu?.open(fromKeyboard: true) }
     case .category(let id, _):
+      // The right click reaches its menu (R4b, `ControlMenu.category`)
+      // through the panel (`NotchPanel.onRightClick`, the hovered chip).
+      let menu = Self.menu(of: chip, in: model)
       Button {
         model.tap(chip)
       } label: {
@@ -247,11 +249,12 @@ private struct ChipRow: View {
           dot: model.categories.first { $0.id == id }?.color.map { Color($0.rgb) })
       }
       .buttonStyle(.plain)
+      .background(ControlMenuAnchorProbe(owner: .category(id)))
+      .onHover { inside in model.hoverChip(chip, inside: inside) }
       .help(chip.help)
-      .contextMenu {
-        Button("Edit…") { model.editCategory(id) }
-        Button("Delete…") { model.deleteCategory(id) }
-      }
+      // The native context menu gave VoiceOver its show-menu action
+      // (VO-Shift-M); Tote's menu keeps it, under the chip, first row lit.
+      .accessibilityAction(.showMenu) { menu?.open(fromKeyboard: true) }
     default:
       Button {
         model.tap(chip)
@@ -265,6 +268,16 @@ private struct ChipRow: View {
 
   private var selectedKind: ClipKind? {
     if case .kind(let kind) = model.filter { kind } else { nil }
+  }
+
+  /// The menu a chip opens (R4b): the types chip's and each category
+  /// chip's; the other chips have none.
+  static func menu(of chip: ShelfChip, in model: ShelfModel) -> ControlMenuOpener? {
+    switch chip {
+    case .types: ControlMenuOpener(model: model, owner: .types)
+    case .category(let id, _): ControlMenuOpener(model: model, owner: .category(id))
+    case .favourites, .screenshots, .all, .newCategory: nil
+    }
   }
 }
 
