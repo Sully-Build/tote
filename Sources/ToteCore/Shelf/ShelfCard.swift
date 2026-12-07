@@ -110,6 +110,8 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   public let shortcut: String?
   public let isFavourite: Bool
   public let isPinned: Bool
+  /// The categories the clip is in, in shelf order.
+  public let categoryIDs: [ClipCategory.ID]
 
   /// A line under the picture in the body: "12 files" for a copy of
   /// several files. Fixed digit grouping, so it does not change with the
@@ -148,6 +150,7 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
     shortcut = slot?.label
     isFavourite = clip.isFavourite
     isPinned = clip.isPinned
+    categoryIDs = item.categoryIDs
 
     let text = clip.text.map(Self.bounded) ?? ""
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

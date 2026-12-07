@@ -40,8 +40,6 @@ public enum ShelfAction: Sendable, Hashable {
   case paste(Clip.ID)
   case copy(Clip.ID)
   case tool(ShelfTool)
-  /// The "+" chip. S12 owns creating categories.
-  case newCategory
 }
 
 /// What the card area shows.
@@ -78,7 +76,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   public private(set) var entries: [ShelfEntry] = []
   public private(set) var chips: [ShelfChip] = ShelfChip.row(categories: [])
-  public private(set) var filter: ShelfFilter = .all
+  /// The user's categories, in shelf order (chip colours, card menus).
+  public internal(set) var categories: [ClipCategory] = []
+  public internal(set) var filter: ShelfFilter = .all
   /// The search box. Setting it searches again and selects the best match.
   public var searchText = "" {
     didSet { if searchText != oldValue { reload(keepSelection: false) } }
@@ -95,7 +95,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The card shown in the preview panel (S11 draws it).
   public private(set) var previewed: Clip.ID?
   public var settings = ShelfSettings()
-  /// Receives paste, copy, tool and "+" requests.
+  /// The category editor (S12), when open. It takes the keyboard.
+  public internal(set) var editor: CategoryEditor?
+  /// Receives paste, copy and tool requests.
   @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
 
   public var cards: [ShelfCard] { entries.map(\.card) }
@@ -119,7 +121,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// Where each day section starts in `entries`, for the grid's arrows.
   @ObservationIgnored private var sectionStarts: [Int] = []
 
-  @ObservationIgnored private let source: any ShelfSource
+  @ObservationIgnored let source: any ShelfSource
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private let calendar: Calendar
   /// Bumped by every reload. A load that finishes after a newer one started
@@ -146,6 +148,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public func opened() {
     focus = .cards
     size = .shelf
+    editor = nil
     hovered = nil
     previewed = nil
     loaded = false
@@ -202,6 +205,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
           return
         }
         self.chips = ShelfChip.row(categories: categoryList)
+        self.categories = categoryList.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
         self.slots = QuickPasteSlot.slots(newestFirst: newestIDs)
         self.failed = false
         self.loaded = true
@@ -234,7 +238,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
 
   /// Starts main-actor work and keeps it until it ends, for `settle()`.
-  private func run(_ work: @escaping @MainActor () async -> Void) {
+  func run(_ work: @escaping @MainActor () async -> Void) {
     let id = nextTaskID
     nextTaskID += 1
     tasks[id] = Task { @MainActor in
@@ -282,6 +286,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// not use, so they go on to the text field or to macOS.
   @discardableResult
   public func handle(_ press: ShelfKeyPress) -> Bool {
+    // The editor's text field has the keyboard; Esc goes to `escape()`.
+    guard editor == nil else { return false }
     guard let command = ShelfKeyMap.command(for: press, focus: focus, size: size) else {
       return false
     }
@@ -394,7 +400,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       self.filter = filter
       reload(keepSelection: false)
     } else if chip == .newCategory {
-      onAction?(.newCategory)
+      newCategory()
     }
   }
 

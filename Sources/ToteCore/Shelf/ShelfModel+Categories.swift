@@ -1,0 +1,181 @@
+import Foundation
+
+/// What a card's right-click menu shows (S12). The view draws it; every
+/// title and tick is decided here.
+public struct ShelfCardMenu: Sendable, Equatable {
+  public struct Category: Sendable, Equatable, Identifiable {
+    public var id: ClipCategory.ID
+    public var name: String
+    public var color: CategoryColor?
+    /// Ticked: the clip is in this category, and picking it takes it out.
+    public var isMember: Bool
+
+    public init(id: ClipCategory.ID, name: String, color: CategoryColor?, isMember: Bool) {
+      self.id = id
+      self.name = name
+      self.color = color
+      self.isMember = isMember
+    }
+  }
+
+  public var pinTitle: String
+  public var favouriteTitle: String
+  /// Every category in shelf order, ticked where the clip is in it.
+  public var categories: [Category]
+}
+
+/// Categories, pins and favourites (BUILD_PLAN S12). Every change writes to
+/// the source and then loads again, so the cards and chips always show what
+/// the store holds.
+extension ShelfModel {
+  // MARK: - The editor
+
+  /// The "+" chip, or "New category…" on a card (`adding` that card).
+  public func newCategory(adding clip: Clip.ID? = nil) {
+    editor = CategoryEditor(mode: .create(adding: clip))
+  }
+
+  /// "Edit…" on a category chip: rename and recolour.
+  public func editCategory(_ id: ClipCategory.ID) {
+    guard let category = categories.first(where: { $0.id == id }) else { return }
+    editor = CategoryEditor(mode: .edit(id), name: category.name, color: category.color)
+  }
+
+  /// "Delete…" on a category chip: the editor, already asking.
+  public func deleteCategory(_ id: ClipCategory.ID) {
+    editCategory(id)
+    askToDelete()
+  }
+
+  public func setEditorName(_ name: String) {
+    guard editor != nil else { return }
+    editor?.name = name
+    editor?.problem = nil
+  }
+
+  public func setEditorColor(_ color: CategoryColor?) {
+    editor?.color = color
+  }
+
+  public func cancelEditor() {
+    editor = nil
+  }
+
+  /// Checks the name, then writes. A bad name or a failed write keeps the
+  /// editor open with a reason and with what the user typed.
+  public func saveEditor() {
+    guard let editor, !editor.isSaving else { return }
+    let editing: ClipCategory.ID? =
+      if case .edit(let id) = editor.mode { id } else { nil }
+    let name: String
+    switch CategoryName.check(editor.name, among: categories, editing: editing) {
+    case .failure(let problem):
+      self.editor?.problem = .name(problem)
+      return
+    case .success(let checked):
+      name = checked
+    }
+    let color = editor.color
+    let mode = editor.mode
+    let old = editing.flatMap { id in categories.first { $0.id == id } }
+    self.editor?.isSaving = true
+    self.editor?.problem = nil
+    run { [source] in
+      do {
+        switch mode {
+        case .create(let clip):
+          let made = try await source.createCategory(name: name, color: color)
+          if let clip {
+            try await source.setMember(true, clipID: clip, categoryID: made.id)
+          }
+        case .edit(let id):
+          if old?.name != name { try await source.renameCategory(id: id, to: name) }
+          if old?.color != color { try await source.setCategoryColor(id: id, color) }
+        }
+        // Only the editor this save came from; the user may have closed it
+        // and opened another while the write ran.
+        if self.editor?.mode == mode { self.editor = nil }
+      } catch {
+        if self.editor?.mode == mode {
+          self.editor?.isSaving = false
+          self.editor?.problem = .saveFailed
+        }
+      }
+      self.refresh()
+    }
+  }
+
+  /// The first press of Delete: ask before deleting.
+  public func askToDelete() {
+    guard editor?.canDelete == true else { return }
+    editor?.isConfirmingDelete = true
+    editor?.problem = nil
+  }
+
+  /// The second press: delete. The clips stay in the history.
+  public func confirmDelete() {
+    guard let editor, editor.isConfirmingDelete, !editor.isSaving,
+      case .edit(let id) = editor.mode
+    else { return }
+    self.editor?.isSaving = true
+    run { [source] in
+      do {
+        try await source.deleteCategory(id: id)
+        if self.editor?.mode == .edit(id) { self.editor = nil }
+        if self.filter == .category(id) { self.filter = .all }
+      } catch {
+        if self.editor?.mode == .edit(id) {
+          self.editor?.isSaving = false
+          self.editor?.problem = .deleteFailed
+        }
+      }
+      self.refresh()
+    }
+  }
+
+  /// Esc: steps back out of the editor (the delete question first). Returns
+  /// `false` when there is nothing to close, and the notch closes instead.
+  @discardableResult
+  public func escape() -> Bool {
+    guard let editor else { return false }
+    if editor.isConfirmingDelete {
+      self.editor?.isConfirmingDelete = false
+    } else {
+      self.editor = nil
+    }
+    return true
+  }
+
+  // MARK: - Clips
+
+  public func menu(for id: Clip.ID) -> ShelfCardMenu? {
+    guard let card = entries.first(where: { $0.id == id })?.card else { return nil }
+    let member = Set(card.categoryIDs)
+    return ShelfCardMenu(
+      pinTitle: card.isPinned ? "Unpin" : "Pin",
+      favouriteTitle: card.isFavourite ? "Remove from Favorites" : "Add to Favorites",
+      categories: categories.map {
+        ShelfCardMenu.Category(
+          id: $0.id, name: $0.name, color: $0.color, isMember: member.contains($0.id))
+      })
+  }
+
+  /// Puts the clip in the category, or takes it out when it is in it.
+  public func toggle(category: ClipCategory.ID, for id: Clip.ID) {
+    guard let card = entries.first(where: { $0.id == id })?.card else { return }
+    let member = !card.categoryIDs.contains(category)
+    run { [source] in
+      try? await source.setMember(member, clipID: id, categoryID: category)
+      self.refresh()
+    }
+  }
+
+  /// Pinned clips are kept forever (DESIGN.md decision 16).
+  public func togglePin(_ id: Clip.ID) {
+    guard let card = entries.first(where: { $0.id == id })?.card else { return }
+    run { [source] in
+      try? await source.setPinned(!card.isPinned, clipID: id)
+      self.refresh()
+    }
+  }
+}

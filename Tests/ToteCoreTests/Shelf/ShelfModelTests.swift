@@ -395,13 +395,13 @@ import Testing
     #expect(model.cards.count == 5)
   }
 
-  @Test func toolsAndNewCategoryGoToTheHost() async {
+  /// Since S12 the shelf handles expand and "+" itself
+  /// (`ShelfExpandedModelTests`, `ShelfCategoryModelTests`).
+  @Test func toolsGoToTheHost() async {
     await open()
     model.use(.quickNote)
-    model.use(.expand)
-    model.tap(.newCategory)
     model.tap(.types)
-    #expect(actions == [.tool(.quickNote), .tool(.expand), .newCategory])
+    #expect(actions == [.tool(.quickNote)])
   }
 
   // MARK: pages
