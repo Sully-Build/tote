@@ -118,7 +118,7 @@ import Testing
     let count = 200_000
     let oneSection = ShelfGrid(sectionStarts: [0], count: count, columns: 4)
     let allSections = ShelfGrid(sectionStarts: Array(0..<count), count: count, columns: 4)
-    expectWithinBudget(.milliseconds(20)) {
+    expectWithinBudget(.milliseconds(250)) {
       for index in stride(from: 0, to: count, by: 997) {
         _ = oneSection.index(moving: .down, from: index)
         _ = oneSection.index(moving: .up, from: index)

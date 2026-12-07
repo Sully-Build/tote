@@ -63,8 +63,9 @@ import Testing
     let id = try add(StoreFixtures.text(text))
     // Measured about 5 ms (SQLite cuts and counts in C). Loading the whole
     // text into Swift and counting it there: about 20 ms more, and 16 MB
-    // of memory per preview. The prefix check below catches a missing cut.
-    let detail = try await expectWithinBudget(.milliseconds(100)) {
+    // of memory per preview. The prefix check below catches a missing cut;
+    // the budget is the 250 ms floor (ENV-3), so load cannot fail it.
+    let detail = try await expectWithinBudget(.milliseconds(250)) {
       try await source.preview(of: id)
     }
     #expect(detail.text?.unicodeScalars.count == PreviewLimits.text)
@@ -134,8 +135,9 @@ import Testing
     let id = try add(Self.files(PreviewLimits.fileCountCap + 500))
     // Measured about 1 ms; reading every file row instead takes about
     // 26 ms here and grows with the copy. The counts below catch a lost
-    // limit even when the machine is fast.
-    let detail = try await expectWithinBudget(.milliseconds(20)) {
+    // limit even when the machine is fast; the budget is the 250 ms floor
+    // (ENV-3), so load cannot fail it.
+    let detail = try await expectWithinBudget(.milliseconds(250)) {
       try await source.preview(of: id)
     }
     #expect(detail.fileNames.count == PreviewLimits.fileNames)

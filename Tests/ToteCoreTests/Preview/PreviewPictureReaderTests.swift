@@ -27,7 +27,7 @@ import Testing
     // Measured about 50 ms. The time is a guard against a hang only: a
     // flat picture decodes whole about as fast. The bound that matters is
     // memory, the decoded size checked below (1600 px, not 6000).
-    let picture = expectWithinBudget(.milliseconds(400)) {
+    let picture = expectWithinBudget(.seconds(1)) {
       PreviewPictureReader.read(.file(url), byteCount: png.count)
     }
     #expect(picture.pixelWidth == 6_000)

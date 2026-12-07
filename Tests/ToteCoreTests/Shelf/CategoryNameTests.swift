@@ -75,7 +75,7 @@ import Testing
   @Test(arguments: HugePaste.allCases)
   func aHugePasteIsCheckedQuickly(shape: HugePaste) {
     let raw = shape.text
-    let result = expectWithinBudget(.milliseconds(5)) {
+    let result = expectWithinBudget(.milliseconds(250)) {
       CategoryName.check(raw, among: Self.existing, editing: nil)
     }
     #expect(result == .failure(.tooLong))

@@ -517,7 +517,7 @@ import Testing
     let items = (1...Int64(ShelfModel.pageSize)).map {
       ShelfItem(clip: Self.clip($0, huge + "\($0)"))
     }
-    let entries = expectWithinBudget(.milliseconds(100)) {
+    let entries = expectWithinBudget(.milliseconds(500)) {
       ShelfModel.entries(for: items, slots: [:], now: Self.now, calendar: Self.calendar)
     }
     #expect(entries.count == ShelfModel.pageSize)

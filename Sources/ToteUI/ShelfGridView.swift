@@ -127,6 +127,8 @@ struct ShelfCardCell: View {
       onFavourite: { model.toggleFavourite(card.id) }
     )
     .onTapGesture { model.click(card.id) }
+    // Drag-out (S13), from the shelf row and the expanded grid alike.
+    .shelfCardDrag(card, resources: resources)
     .onHover { inside in model.hover(card.id, inside: inside) }
     .onAppear { model.cardAppeared(card.id) }
     .contextMenu { CardMenuContent(model: model, id: card.id) }
