@@ -10,11 +10,12 @@ public enum ClipKind: String, Sendable, CaseIterable, Codable {
 
 /// One pasteboard type of a copy and its bytes, as capture read it.
 public struct PasteboardRepresentation: Sendable, Equatable {
-  /// The pasteboard type (a UTI such as `public.png`).
-  public var type: String
+  /// The pasteboard type (a UTI such as `public.png`). The same type
+  /// capture reads, so the helper hands capture's types over unchanged.
+  public var type: PasteboardType
   public var data: Data
 
-  public init(type: String, data: Data) {
+  public init(type: PasteboardType, data: Data) {
     self.type = type
     self.data = data
   }
@@ -85,7 +86,7 @@ public struct StoredRepresentation: Sendable, Equatable {
 
   /// Index of the pasteboard item this type belongs to, from 0.
   public var item: Int
-  public var type: String
+  public var type: PasteboardType
   public var byteCount: Int
   public var content: Content
 }
@@ -131,7 +132,7 @@ public enum ClipStoreError: Error, Equatable {
   case emptyClip
   /// The copy has a type that marks it as never to be stored (AGENTS.md
   /// rule 6). Carries the marker type only, never content.
-  case neverStoredType(String)
+  case neverStoredType(PasteboardType)
   case clipNotFound(Clip.ID)
   case categoryNotFound(ClipCategory.ID)
 }

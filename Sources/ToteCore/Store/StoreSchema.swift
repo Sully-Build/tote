@@ -26,8 +26,9 @@ enum StoreSchema {
     }
 
     // Every pasteboard type of every item of a copy. `item` is the pasteboard
-    // item index, `position` the type's place inside that item. Exactly one of `data` (small, inline)
-    // and `blob_hash` (large, a file under blobs/) is set.
+    // item index, `position` the type's place inside that item. Exactly one
+    // of `data` (small, inline) and `blob_hash` (large, a file under blobs/)
+    // is set.
     try db.create(table: "clip_types") { t in
       t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
       t.column("item", .integer).notNull()

@@ -86,7 +86,9 @@ import Testing
     .clip.id
     let kept = try store.insert(
       NewClip(
-        items: [[image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))]],
+        items: [
+          [image, .init(type: PasteboardType("public.utf8-plain-text"), data: Data("name".utf8))]
+        ],
         kind: .image, text: "name", sourceApp: nil)
     ).clip.id
     try store.setPinned(true, clipID: kept)
@@ -132,7 +134,9 @@ import Testing
     ).clip.id
     let kept = try store.insert(
       NewClip(
-        items: [[image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))]],
+        items: [
+          [image, .init(type: PasteboardType("public.utf8-plain-text"), data: Data("name".utf8))]
+        ],
         kind: .image, text: "name", sourceApp: nil)
     ).clip.id
 
