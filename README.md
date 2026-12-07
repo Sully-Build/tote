@@ -145,9 +145,10 @@ its own.
 | `maxItemSizeMB` | 1 to 250, or absent | The largest copy that is stored. Absent: no limit. |
 | `ignoredApps` | bundle ids | Copies from these apps are never stored. |
 | `skippedTypes` | pasteboard types (UTIs) | Never stored, on top of the built-in list. |
+| `skipSecrets` | boolean | Tote's own secret checks: a copy, drop or text capture whose text looks like a card number, a private key, an API key or token, or a `.env` password is not stored. Absent or `true`: on. `false`: off. Copies an app marks private (concealed, transient or auto-generated types) and password manager copies are never stored, whatever this says. |
 | `clickAction` | `paste`, `copy` | What a click on a card does. |
 | `screens` | a list of `{ screenId, mode }` | Per screen: `notch`, `pill` or `off`. `screenId` is the display UUID. A screen that is not listed shows the notch if it has one, else a pill. |
-| `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Ctrl+Cmd+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. A shortcut left out of the object is off. Each one must hold Command, Control or Option. |
+| `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Cmd+Shift+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. Your own `openNotch` replaces Cmd+Shift+V. The open shortcut only opens; it never closes the notch. A shortcut left out of the object is off. Each one must hold Command, Control or Option. While Tote runs, Cmd+Shift+V no longer does "Paste and Match Style" in apps that use it (Slack, Google Docs and many web apps). |
 | `screenshotHistory` | boolean | Stores each screenshot that macOS saves to its screenshot folder. Off by default: that folder is often the Desktop, and macOS can ask the user for access to it. |
 | `theme` | `{ accent, fontFamily, cornerRadius }` | Your app's look in the notch: an accent `#rrggbb`, an installed font family, a card radius of 0 to 32 pt. |
 
@@ -260,7 +261,8 @@ history has no record, and your defaults are added again.
   your app. Mark your app's own temporary pasteboard writes with
   `TransientType` to keep them out of the history.
 - Copies that look like secrets (card numbers, API keys, private keys,
-  `.env` content) are not stored.
+  `.env` content) are not stored, unless your app sets `skipSecrets: false`.
+  That setting never reaches the marked types above.
 - Clipboard content never goes to logs, error messages or the network. The
   helper logs ids, types and steps to stderr, which the client passes to
   your app's stderr.
@@ -347,4 +349,4 @@ the code and the commands.
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. Copyright (c) 2026 The Sully team. See `LICENSE`.

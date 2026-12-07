@@ -41,3 +41,10 @@ document.getElementById("toggle-screenshots").addEventListener("click", () => {
     .then((value) => (settings.textContent = JSON.stringify(value, null, 2)))
     .catch(showError);
 });
+
+document.getElementById("toggle-secrets").addEventListener("click", () => {
+  window.tote
+    .toggleSecrets()
+    .then((value) => (settings.textContent = JSON.stringify(value, null, 2)))
+    .catch(showError);
+});

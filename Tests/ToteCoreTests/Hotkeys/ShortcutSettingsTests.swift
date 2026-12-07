@@ -14,22 +14,44 @@ import Testing
       screens: [], shortcuts: shortcuts)
   }
 
-  /// DESIGN.md decision 13 and section 3: Ctrl+Cmd+V opens the notch,
-  /// Ctrl+Cmd+0-9 paste the last 10.
-  @Test func defaultsAreCtrlCmdVAndCtrlCmdDigits() {
+  /// DESIGN.md decision 13 and section 3 (item R9, decisions.md Q3):
+  /// Cmd+Shift+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10.
+  @Test func defaultsAreCmdShiftVAndCtrlCmdDigits() {
     #expect(
       P.Shortcuts.defaults
         == P.Shortcuts(
-          openNotch: P.Hotkey(key: .v, modifiers: [.control, .command]),
+          openNotch: P.Hotkey(key: .v, modifiers: [.command, .shift]),
           pasteRecent: P.DigitHotkeys(modifiers: [.control, .command])))
     #expect(P.Settings.defaults.shortcuts == P.Shortcuts.defaults)
   }
 
-  /// A host that does not know about shortcuts sends none: Tote still has
-  /// its default shortcuts. `{}` is how a host turns both off.
-  @Test func absentShortcutsMeanTheDefaults() {
-    #expect(Self.settings(shortcuts: nil).shortcutsInForce == P.Shortcuts.defaults)
-    #expect(Self.settings(shortcuts: P.Shortcuts()).shortcutsInForce == P.Shortcuts())
+  static let cmdShiftV = P.Hotkey(key: .v, modifiers: [.command, .shift])
+  static let ctrlCmdV = P.Hotkey(key: .v, modifiers: [.control, .command])
+  static let ctrlCmdDigits = P.DigitHotkeys(modifiers: [.control, .command])
+
+  /// What the host sends, and the shortcuts in force. A host that does not
+  /// know about shortcuts sends none and gets the defaults. A host that sends
+  /// its own keeps them, even the old Ctrl+Cmd+V. `{}` turns both off.
+  static let inForceCases: [(String, P.Shortcuts?, P.Hotkey?, P.DigitHotkeys?)] = [
+    ("absent", nil, cmdShiftV, ctrlCmdDigits),
+    (
+      "host sets Ctrl+Cmd+V", P.Shortcuts(openNotch: ctrlCmdV, pasteRecent: ctrlCmdDigits),
+      ctrlCmdV, ctrlCmdDigits
+    ),
+    (
+      "host sets Option+K only", P.Shortcuts(openNotch: P.Hotkey(key: .k, modifiers: [.option])),
+      P.Hotkey(key: .k, modifiers: [.option]), nil
+    ),
+    ("host sends {}", P.Shortcuts(), nil, nil),
+  ]
+
+  @Test(arguments: inForceCases)
+  func theHostsShortcutsWinOverTheDefaults(
+    name: String, sent: P.Shortcuts?, open: P.Hotkey?, recent: P.DigitHotkeys?
+  ) {
+    let inForce = Self.settings(shortcuts: sent).shortcutsInForce
+    #expect(inForce.openNotch == open, "\(name)")
+    #expect(inForce.pasteRecent == recent, "\(name)")
   }
 
   static let modifierCases: [([P.HotkeyModifier], Bool)] = [

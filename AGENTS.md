@@ -47,9 +47,10 @@ example/               dev/test Electron app. Never published.
   ideas. If you are unsure of a licence, do not copy.
 - MIT code you may learn from and adapt with credit in the file header:
   DynamicNotchKit (MrKai77), NotchDrop (Lakr233), Maccy (p0deje).
-- A new dependency must be MIT, BSD, Apache-2.0 or ISC. Name it and its
-  licence in the PR body. Current allowed list: GRDB.swift,
-  swift-snapshot-testing.
+- A new dependency in shipped code (Swift targets, the npm package) must be
+  MIT, BSD, Apache-2.0 or ISC. Name it and its licence in the PR body.
+  Current allowed list: GRDB.swift, swift-snapshot-testing.
+- Dev-only packages (example app, tests, tooling) may also use BlueOak-1.0.0.
 - Do not copy Supaste's visuals, assets, names or text. We copy the
   interaction, not the look.
 

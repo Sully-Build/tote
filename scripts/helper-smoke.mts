@@ -145,7 +145,7 @@ const defaults: Settings = {
   clickAction: "paste",
   screens: [],
   shortcuts: {
-    openNotch: { key: "v", modifiers: ["control", "command"] },
+    openNotch: { key: "v", modifiers: ["command", "shift"] },
     pasteRecent: { modifiers: ["control", "command"] },
   },
   screenshotHistory: false,
