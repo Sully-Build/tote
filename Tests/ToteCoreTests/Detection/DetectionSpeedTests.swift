@@ -8,10 +8,12 @@ import Testing
 /// here is one adversarial line of about 64 Ki characters (the scan limit)
 /// with no spaces in its body, built from the characters the patterns look
 /// for. Measured locally in a debug build: about 70 ms for `detect`, under
-/// 60 ms for each pattern group. The budget is about 15 times that, so a
-/// slow CI runner passes and a backtracking pattern (seconds) fails.
+/// 60 ms for each pattern group, when run alone. In a full parallel
+/// `swift test` run on a loaded machine, up to 0.5 s. The budget is about 10
+/// times that, so a busy runner passes and a backtracking pattern (16 s and
+/// more) fails.
 struct DetectionSpeedTests {
-  static let budget = Duration.seconds(1)
+  static let budget = Duration.seconds(5)
   static let length = ContentDetector.scanCharacterLimit
 
   struct Input: CustomTestStringConvertible, Sendable {

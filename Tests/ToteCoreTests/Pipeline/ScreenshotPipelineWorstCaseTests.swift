@@ -7,7 +7,7 @@ import Testing
 /// The failure these catch: a step that grows faster than its input (a
 /// second copy of the bytes, a per-clip scan for each screenshot) is fine on
 /// one small file and stalls the worker on a 6K screenshot or a burst.
-/// Budgets are about 10 times the time measured locally in a debug build.
+/// Budgets are about 10 times the debug time in a full `swift test` run.
 @MainActor @Suite struct ScreenshotPipelineWorstCaseTests {
   /// A 6K display at 2x as an uncompressed-looking PNG is tens of MB. No
   /// size limit set (the host may set none). Measured: about 0.5 s (debug,
@@ -35,7 +35,8 @@ import Testing
   }
 
   /// One rescan (FSEvents dropped events) can report many screenshots at
-  /// once. 2,000 found together, each stored. Measured: about 0.4 s.
+  /// once. 2,000 found together, each stored. Measured: about 0.4 s alone,
+  /// up to 1.2 s in a full `swift test` run on a loaded machine.
   @Test func twoThousandScreenshotsFoundAtOnceAreAllStoredInTime() throws {
     let rig = try PipelineRig.inMemory(screenshots: true)
     rig.pipeline.apply(rig.settings { $0.screenshotHistory = true })
@@ -45,7 +46,7 @@ import Testing
       rig.shotFiles.set(path, Data("image \(index)".utf8))
     }
 
-    expectWithinBudget(.seconds(5)) {
+    expectWithinBudget(.seconds(10)) {
       rig.shotEvents.send([.rescan])
     }
 
