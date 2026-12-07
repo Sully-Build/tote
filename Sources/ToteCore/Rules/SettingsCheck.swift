@@ -20,7 +20,7 @@ public enum SettingsCheck {
     if let size = settings.maxItemSizeMB, !maxItemSizeMBRange.contains(size) {
       return "$.settings.maxItemSizeMB: must be from 1 to 250, or absent"
     }
-    return nil
+    return shortcutProblem(in: settings)
   }
 
   /// The `event.error` answer to a `settings.set` with bad settings, or

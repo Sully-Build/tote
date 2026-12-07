@@ -29,12 +29,44 @@ import Testing
 
   @Test func defaultsFollowTheDesign() {
     // DESIGN.md decision 16 (30 days), section 0 item 24 (paste on click),
-    // on by default (decision 15), no lists, every screen on its default.
+    // on by default (decision 15), no lists, every screen on its default,
+    // the default shortcuts (decision 13; ShortcutSettingsTests).
     #expect(
       P.Settings.defaults
         == P.Settings(
           paused: false, retention: .days30, maxItemSizeMB: nil, ignoredApps: [], skippedTypes: [],
-          clickAction: .paste, screens: []))
+          clickAction: .paste, screens: [], shortcuts: .defaults))
+  }
+
+  /// Settings that decode but break a rule the decoders cannot check
+  /// (`SettingsCheck`) are refused whole: the helper never runs with a
+  /// shortcut that takes a plain key, or with a size limit of 0.
+  @Test(arguments: [
+    (
+      #""shortcuts":{"openNotch":{"key":"v","modifiers":["shift"]}}"#,
+      "$.settings.shortcuts.openNotch.modifiers: must hold command, control or option"
+    ),
+    (
+      #""shortcuts":{"pasteRecent":{"modifiers":[]}}"#,
+      "$.settings.shortcuts.pasteRecent.modifiers: must hold command, control or option"
+    ),
+    (#""maxItemSizeMB":0"#, "$.settings.maxItemSizeMB: must be from 1 to 250, or absent"),
+  ])
+  func settingsThatFailTheCheckAreRefused(field: String, message: String) {
+    let session = makeSession()
+    var changes = 0
+    session.onSettingsChange = { _ in changes += 1 }
+    let settings =
+      #"{"paused":false,"retention":"days30","ignoredApps":[],"skippedTypes":[],"clickAction":"paste","screens":[],"#
+      + field + "}"
+    let reply = session.receive(
+      line(#"{"type":"settings.set","id":"r4","settings":\#(settings)}"#))
+    #expect(
+      reply == [
+        .eventError(P.ErrorEventMessage(code: .badSettings, message: message, replyTo: "r4"))
+      ])
+    #expect(session.settings == .defaults)
+    #expect(changes == 0)
   }
 
   @Test func startSendsHelloThenStatus() {
