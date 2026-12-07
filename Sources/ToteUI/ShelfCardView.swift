@@ -25,6 +25,8 @@ struct ShelfCardView: View {
   static let surface = Color(white: 0.12)
   /// The hover row's soft left edge on those cards.
   static let rowFade: CGFloat = 12
+  /// The fade under the row's backing on those cards.
+  static let rowBottomFade: CGFloat = 10
 
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
@@ -233,7 +235,8 @@ struct ShelfCardView: View {
 /// Keeps the hover row readable over text (R1 UI review 1). On a card with
 /// the plain surface, the row gets a backing in that same colour, so the
 /// first line no longer shows through the translucent circles and their
-/// gaps, and a 12 pt fade on its left ends the covered word softly. The
+/// gaps; a 12 pt fade on its left ends the covered word softly, and a
+/// 10 pt fade under it lets the next line fade in (UI review 2). The
 /// backing is the card's own colour, so where nothing is under the row the
 /// card does not change by a pixel. Images and colours keep the bare row:
 /// their circles already read on the picture. Both put the buttons 8 pt
@@ -244,7 +247,9 @@ private struct RowBacking: ViewModifier {
   func body(content: Content) -> some View {
     if isOn {
       content
-        .padding(3)
+        // No vertical padding: the backing is as tall as the circles, so it
+        // ends above the second text line instead of slicing through it.
+        .padding(.horizontal, 3)
         .background(alignment: .leading) {
           // Runs from 12 pt left of the row to the end of the capsule's
           // round left end, so the round corners have no gap above or below.
@@ -261,8 +266,31 @@ private struct RowBacking: ViewModifier {
             .offset(x: -ShelfCardView.rowFade)
           }
         }
+        .background(alignment: .topLeading) {
+          // The line under the row fades in below it, not cut at an edge.
+          // It also runs under the left end and the left fade, and fades to
+          // the left as they do: else the opaque left end would stop in a
+          // hard line across the letters below it (UI review 2 check).
+          GeometryReader { geometry in
+            let width = geometry.size.width + ShelfCardView.rowFade
+            LinearGradient(
+              colors: [ShelfCardView.surface, ShelfCardView.surface.opacity(0)],
+              startPoint: .top, endPoint: .bottom
+            )
+            .mask {
+              LinearGradient(
+                stops: [
+                  .init(color: .clear, location: 0),
+                  .init(color: .black, location: ShelfCardView.rowFade / width),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+            .frame(width: width, height: ShelfCardView.rowBottomFade)
+            .offset(x: -ShelfCardView.rowFade, y: geometry.size.height)
+          }
+        }
         .background(ShelfCardView.surface, in: Capsule())
-        .padding(5)
+        .padding(.top, 8)
+        .padding(.trailing, 5)
     } else {
       content.padding(8)
     }
