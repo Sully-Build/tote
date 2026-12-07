@@ -138,6 +138,7 @@ let settings: Settings = {
   skippedTypes: [],
   clickAction: "paste",
   screens: [],
+  screenshotHistory: true,
 };
 const defaultPasteboardAnswer: Omit<PasteboardAccessMessage, "type" | "replyTo"> = {
   result: "alreadyListed",

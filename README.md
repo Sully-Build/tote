@@ -148,7 +148,7 @@ its own.
 | `clickAction` | `paste`, `copy` | What a click on a card does. |
 | `screens` | a list of `{ screenId, mode }` | Per screen: `notch`, `pill` or `off`. `screenId` is the display UUID. A screen that is not listed shows the notch if it has one, else a pill. |
 | `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Ctrl+Cmd+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. A shortcut left out of the object is off. Each one must hold Command, Control or Option. |
-| `screenshotHistory` | boolean | Stores each screenshot that macOS saves to its screenshot folder. Off by default: that folder is often the Desktop, and macOS can ask the user for access to it. |
+| `screenshotHistory` | boolean | Stores each screenshot that macOS saves to its screenshot folder. On by default (absent is on). That folder is often the Desktop, so at its first settings the helper reads the folder once and macOS asks the user for access then, at start. `status().helper.screenshotAccess` gives the answer. `false`: the helper never reads the folder. |
 | `theme` | `{ accent, fontFamily, cornerRadius }` | Your app's look in the notch: an accent `#rrggbb`, an installed font family, a card radius of 0 to 32 pt. |
 
 The client checks settings against the schema before they cross stdio, and
@@ -173,6 +173,16 @@ shortcut with no modifier key). Then it keeps the settings it had.
     so today the state is always `allowed`. If it becomes `needsAccess`,
     show a button that calls `tote.requestPasteboardAccess()`, on the
     user's click only.
+  - `screenshotAccess`: whether macOS lets Tote read the screenshot folder:
+    `{ state, folder }`. `state` is `notNeeded` (screenshot history is off),
+    `notAsked` (no answer yet; the macOS prompt may be open), `granted` or
+    `denied`. `folder` is the folder's path. When it is `denied`, show for
+    example "Screenshot history needs access to Desktop" and send the user
+    to System Settings > Privacy & Security > Files and Folders. Tote does
+    not ask again on its own. It reads the folder again when you send
+    settings again (for example when your settings page opens), when
+    screenshot history is turned off and on, or at its next start; a grant
+    then clears `denied`.
 
 Events:
 

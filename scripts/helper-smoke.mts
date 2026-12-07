@@ -148,7 +148,7 @@ const defaults: Settings = {
     openNotch: { key: "v", modifiers: ["control", "command"] },
     pasteRecent: { modifiers: ["control", "command"] },
   },
-  screenshotHistory: false,
+  screenshotHistory: true,
 };
 
 try {

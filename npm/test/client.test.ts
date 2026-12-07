@@ -243,6 +243,51 @@ test("relays helper status changes", async () => {
   assert.equal(tote.status().helper?.permissions.accessibility, "granted");
 });
 
+test("relays screenshot folder access: denied at start, granted after settings are sent again", async () => {
+  const statusWith = (state: string): string =>
+    JSON.stringify({
+      type: "status",
+      status: {
+        clipCount: 0,
+        permissions: { accessibility: "granted", screenRecording: "notGranted" },
+        screenshotAccess: { state, folder: "/Users/me/Desktop" },
+      },
+    });
+  const tote = start(
+    dataDirWith({ afterHello: [statusWith("denied")], afterSet: [statusWith("granted")] }),
+  );
+  const denied = await next(
+    tote,
+    "status",
+    (value) => value.helper?.screenshotAccess?.state === "denied",
+  );
+  assert.deepEqual(denied.helper?.screenshotAccess, {
+    state: "denied",
+    folder: "/Users/me/Desktop",
+  });
+  const granted = next(
+    tote,
+    "status",
+    (value) => value.helper?.screenshotAccess?.state === "granted",
+  );
+  await tote.setSettings(custom);
+  assert.equal((await granted).helper?.screenshotAccess?.folder, "/Users/me/Desktop");
+});
+
+test("a status with an unknown screenshot access state is a bad helper line", async () => {
+  const bad = JSON.stringify({
+    type: "status",
+    status: {
+      clipCount: 0,
+      permissions: { accessibility: "granted", screenRecording: "granted" },
+      screenshotAccess: { state: "prompting" },
+    },
+  });
+  const tote = start(dataDirWith({ afterHello: [bad] }));
+  assert.equal((await next(tote, "error")).code, "badHelperOutput");
+  assert.equal(tote.status().helper?.screenshotAccess, undefined);
+});
+
 test("relays helper errors that answer no request", async () => {
   const line = JSON.stringify({
     type: "event.error",
