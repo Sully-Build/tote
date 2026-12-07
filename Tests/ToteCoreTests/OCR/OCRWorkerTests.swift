@@ -320,4 +320,16 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
     #expect(recognizer.cancelledReads == 1)
     #expect(try store.clip(id: id)?.ocrText == "warm")
   }
+
+  /// Production passes no `sleep`: the read wins and the real time-limit
+  /// sleep is cancelled. With the old default closure this crashed the
+  /// process on Swift 6.2.3 (W2), and no test used the real clock.
+  @Test func theRealTimeLimitIsCancelledCleanlyWhenTheReadWins() async throws {
+    let store = try store()
+    let id = try store.insert(image("public.png", Data([1]))).clip.id
+
+    let worker = OCRWorker(store: store, recognizer: FakeRecognizer(text: "fast"))
+    #expect(await worker.drain() == 1)
+    #expect(try store.clip(id: id)?.ocrText == "fast")
+  }
 }

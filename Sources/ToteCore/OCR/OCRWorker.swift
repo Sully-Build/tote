@@ -26,14 +26,19 @@ public actor OCRWorker {
   private let store: ClipStore
   private let recognizer: any TextRecognizer
   private let limits: Limits
-  private let sleep: @Sendable (Duration) async throws -> Void
+  /// `nil`: the real clock.
+  private let sleep: (@Sendable (Duration) async throws -> Void)?
   private var isDraining = false
 
   /// - Parameter sleep: waits out the time limit. Tests pass a fake so no
-  ///   test waits for real time.
+  ///   test waits for real time. `nil` (production) calls `Task.sleep`
+  ///   directly: with the old default closure `{ try await Task.sleep(for:
+  ///   $0) }`, Swift 6.2.3 debug builds crashed ("freed pointer was not the
+  ///   last allocation") when the read won and the sleep was cancelled, as
+  ///   soon as the actor had any static stored property (W2).
   public init(
     store: ClipStore, recognizer: any TextRecognizer, limits: Limits = Limits(),
-    sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) {
     self.store = store
     self.recognizer = recognizer
@@ -98,19 +103,31 @@ public actor OCRWorker {
       case .inline(let data): .data(data)
       case .blob(_, let url): .file(url)
       }
-    for _ in 1...Self.attempts {
-      do {
-        switch try await readWithinTimeLimit(image) {
-        case .text(let text): return .read(text)
-        case .timedOut: break
-        }
-      } catch TextRecognitionError.unreadableImage {
-        return .failed
-      } catch {
-        if Task.isCancelled { throw CancellationError() }
-      }
+    var attempt = 1
+    while true {
+      let outcome = try await tryOnce(image)
+      if let outcome { return outcome }
+      if attempt == Self.attempts { return .failed }
+      attempt += 1
     }
-    return .failed
+  }
+
+  /// One read: the outcome, or `nil` for a failure that may pass. Throws
+  /// only `CancellationError`.
+  private func tryOnce(_ image: OCRImage) async throws -> OCROutcome? {
+    let result: TimedRead
+    do {
+      result = try await readWithinTimeLimit(image)
+    } catch TextRecognitionError.unreadableImage {
+      return .failed
+    } catch {
+      if Task.isCancelled { throw CancellationError() }
+      return nil
+    }
+    switch result {
+    case .text(let text): return .read(text)
+    case .timedOut: return nil
+    }
   }
 
   /// Reads per clip. A failure that may pass gets one more read: Vision can
@@ -134,7 +151,11 @@ public actor OCRWorker {
     return try await withThrowingTaskGroup(of: TimedRead.self) { group in
       group.addTask { .text(try await recognizer.recognizeText(in: image)) }
       group.addTask {
-        try await sleep(limit)
+        if let sleep {
+          try await sleep(limit)
+        } else {
+          try await Task.sleep(for: limit)
+        }
         return .timedOut
       }
       // Whichever ends first wins; the other is cancelled. The group waits
