@@ -16,7 +16,7 @@ public struct HotkeyCombo: Hashable, Sendable {
 
 /// What a global shortcut asks Tote to do.
 public enum HotkeyCommand: Hashable, Sendable {
-  /// Ctrl+Cmd+V by default.
+  /// Cmd+Shift+V by default. Opens only; it never closes an open shelf.
   case openNotch
   /// Ctrl+Cmd+digit by default. Index 0 is the newest clip.
   case pasteRecent(index: Int)

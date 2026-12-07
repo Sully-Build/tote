@@ -1043,8 +1043,8 @@ extension ToteProtocol {
     /// the notch if it has one, else the pill.
     public var screens: [ScreenSetting]
 
-    /// Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch,
-    /// Ctrl+Cmd+1 to 0 paste the last 10 clips).
+    /// Tote's global shortcuts. Absent: the defaults (Cmd+Shift+V opens the
+    /// notch, Ctrl+Cmd+1 to 0 paste the last 10 clips).
     public var shortcuts: Shortcuts?
 
     /// Save each screenshot macOS writes to its screenshot folder as a clip.

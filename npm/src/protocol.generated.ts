@@ -774,7 +774,7 @@ export interface Settings {
    */
   screens: ScreenSetting[];
   /**
-   * Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the
+   * Tote's global shortcuts. Absent: the defaults (Cmd+Shift+V opens the
    * notch, Ctrl+Cmd+1 to 0 paste the last 10 clips).
    */
   shortcuts?: Shortcuts;

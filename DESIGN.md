@@ -91,8 +91,10 @@ it in a few lines.
 - Screenshot history: watch the screenshot folder. Clipboard-only
   screenshots come in through the clipboard watcher.
 - Notch shelf (see section 3).
-- Quick paste: Ctrl+Cmd+V opens the shelf from any app. Enter pastes into the
-  app in front.
+- Quick paste: Cmd+Shift+V opens the shelf from any app (the host can set
+  another shortcut). It only opens; it never closes the shelf. Enter pastes
+  into the app in front. While Tote runs, Cmd+Shift+V no longer does "Paste
+  and Match Style" in apps that use it (Slack, Google Docs, Notes).
 - Paste as plain text, uppercase, lowercase, or capitalised.
 - Drag out of the shelf into any app, with the original data types.
 - Categories (user collections) and pinned items.
@@ -113,7 +115,7 @@ it in a few lines.
 
 | Item | Value |
 |---|---|
-| Open | Hover for 0.3 s makes the notch grow a little. A click opens it fully. Ctrl+Cmd+V opens it from anywhere. Dragging a file near it opens it as a drop target. |
+| Open | Hover for 0.3 s makes the notch grow a little. A click opens it fully. Cmd+Shift+V (by default) opens it from anywhere. Dragging a file near it opens it as a drop target. |
 | Close | Mouse leaves (after a short delay), Esc, a click outside, or after a paste. |
 | Size | About half the screen wide and 300 pt high, plus a separate preview panel below. The card size can be changed. |
 | Animation | Open: spring (response 0.42, damping 0.8). Close: spring (0.45, 1.0). Resize: interactive spring (0.38, 0.8). Shape morphs from the notch outline. |
@@ -218,7 +220,7 @@ What Sully adds, and nothing more:
 Rules the package follows so this stays small:
 - No native npm modules, so no rebuild step. The helper is a separate,
   prebuilt `.app`.
-- Tote owns its own hotkeys (Ctrl+Cmd+V, Ctrl+Cmd+0-9) in the helper; the
+- Tote owns its own hotkeys (Cmd+Shift+V, Ctrl+Cmd+0-9) in the helper; the
   host sets them through settings, and Tote reports a clash.
 - Helper skips transient pasteboard writes, so Sully's dictation pastes are
   never recorded.

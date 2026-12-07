@@ -70,6 +70,24 @@ private enum At {
     #expect(notch.acceptsMouse)
   }
 
+  /// decisions.md Q3 (FINAL): the open shortcut only opens, it never
+  /// toggles. Pressed on an open shelf it does nothing, so a second press
+  /// cannot close the shelf the user is about to pick from.
+  static let shortcutFromEveryPhase: [(String, [NotchEvent])] = [
+    ("closed", []),
+    ("peek", [.pointerMoved(At.onNotch), .hoverDelayElapsed]),
+    ("open by click", [.pointerMoved(At.onNotch), .pointerDown(At.onNotch)]),
+    ("open by shortcut", [.openRequested]),
+  ]
+
+  @Test(arguments: shortcutFromEveryPhase)
+  func theShortcutOnlyOpens(from name: String, steps: [NotchEvent]) {
+    var notch = makeInteraction()
+    for step in steps { _ = notch.handle(step) }
+    _ = notch.handle(.openRequested)
+    #expect(notch.phase == .open, "\(name)")
+  }
+
   @Test func openedByShortcutItStaysOpenWhileThePointerIsElsewhere() {
     var notch = makeInteraction()
     _ = notch.handle(.pointerMoved(At.farAway))

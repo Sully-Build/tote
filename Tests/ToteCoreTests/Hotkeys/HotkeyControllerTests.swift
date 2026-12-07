@@ -39,6 +39,8 @@ import Testing
   typealias P = ToteProtocol
   static let ctrlCmd: UInt32 = 0x1100
   static let ctrlCmdV = HotkeyCombo(keyCode: 0x09, carbonModifiers: ctrlCmd)
+  /// The default open shortcut (item R9): cmdKey | shiftKey.
+  static let cmdShiftV = HotkeyCombo(keyCode: 0x09, carbonModifiers: 0x0300)
   static func ctrlCmdDigit(_ code: UInt32) -> HotkeyCombo {
     HotkeyCombo(keyCode: code, carbonModifiers: ctrlCmd)
   }
@@ -66,7 +68,8 @@ import Testing
     #expect(registrar.registered.count == 11)
     #expect(controller.status == P.ShortcutsStatus(openNotch: .on, pasteRecent: .on))
 
-    registrar.press(Self.ctrlCmdV)
+    registrar.press(Self.cmdShiftV)
+    registrar.press(Self.ctrlCmdV)  // not a default: nothing
     registrar.press(Self.ctrlCmdDigit(0x12))  // 1
     registrar.press(Self.ctrlCmdDigit(0x1D))  // 0
     registrar.press(Self.ctrlCmdDigit(0x17))  // 5
@@ -76,16 +79,32 @@ import Testing
       ])
   }
 
-  /// Another app holds Ctrl+Cmd+V: status says clash, the digits still work.
+  /// Another app holds Cmd+Shift+V: status says clash, the digits still work.
   @Test func aTakenComboIsAClashAndTheRestStillWork() {
     let registrar = FakeHotkeyRegistrar()
-    registrar.taken = [Self.ctrlCmdV]
+    registrar.taken = [Self.cmdShiftV]
     let commands = Commands()
     let controller = makeController(registrar, commands)
     controller.apply(.defaults)
     #expect(controller.status == P.ShortcutsStatus(openNotch: .clash, pasteRecent: .on))
     registrar.press(Self.ctrlCmdDigit(0x13))
     #expect(commands.seen == [.pasteRecent(index: 1)])
+  }
+
+  /// A host that sets its own open shortcut wins: Cmd+Shift+V is free
+  /// again, and a clash is judged on the host's combo, not the default.
+  @Test func aHostShortcutReplacesTheDefault() {
+    let registrar = FakeHotkeyRegistrar()
+    registrar.taken = [Self.cmdShiftV]
+    let commands = Commands()
+    let controller = makeController(registrar, commands)
+    controller.apply(.defaults)
+    #expect(controller.status.openNotch == .clash)
+    controller.apply(P.Shortcuts(openNotch: .init(key: .v, modifiers: [.control, .command])))
+    #expect(controller.status.openNotch == .on)
+    #expect(!registrar.registered.values.contains(Self.cmdShiftV))
+    registrar.press(Self.ctrlCmdV)
+    #expect(commands.seen == [.openNotch])
   }
 
   /// One digit taken: pasteRecent reports a clash; the other nine work.
@@ -105,7 +124,7 @@ import Testing
   /// so the host hears about it the same way.
   @Test func anyOtherFailureIsReportedAsAClash() {
     let registrar = FakeHotkeyRegistrar()
-    registrar.failing = [Self.ctrlCmdV]
+    registrar.failing = [Self.cmdShiftV]
     let controller = makeController(registrar, Commands())
     controller.apply(.defaults)
     #expect(controller.status.openNotch == .clash)
@@ -119,7 +138,7 @@ import Testing
     controller.apply(P.Shortcuts())
     #expect(registrar.registered.isEmpty)
     #expect(controller.status == P.ShortcutsStatus(openNotch: .off, pasteRecent: .off))
-    registrar.press(Self.ctrlCmdV)
+    registrar.press(Self.cmdShiftV)
     #expect(commands.seen.isEmpty)
   }
 

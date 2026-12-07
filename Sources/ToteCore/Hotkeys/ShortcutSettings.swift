@@ -1,8 +1,10 @@
 extension ToteProtocol.Shortcuts {
-  /// DESIGN.md decision 13 and section 3: Ctrl+Cmd+V opens the notch,
-  /// Ctrl+Cmd+1 to 0 paste the last 10 clips.
+  /// DESIGN.md decision 13 and section 3: Cmd+Shift+V opens the notch,
+  /// Ctrl+Cmd+1 to 0 paste the last 10 clips. While Tote holds Cmd+Shift+V,
+  /// apps that use it for "Paste and Match Style" lose that shortcut; a host
+  /// that wants it back sets its own `openNotch` (decisions.md Q3).
   public static let defaults = Self(
-    openNotch: ToteProtocol.Hotkey(key: .v, modifiers: [.control, .command]),
+    openNotch: ToteProtocol.Hotkey(key: .v, modifiers: [.command, .shift]),
     pasteRecent: ToteProtocol.DigitHotkeys(modifiers: [.control, .command]))
 }
 
