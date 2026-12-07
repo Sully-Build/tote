@@ -63,25 +63,33 @@ extension ClipStore {
     }
   }
 
-  /// The categories of every clip on a page, in shelf order, in one query
-  /// (not one per card).
+  /// Clip ids per category read. SQLite refuses a statement with more
+  /// bound arguments than its limit (32,766 by default), and a refresh
+  /// reloads every card the user has scrolled to, so the ids go in chunks.
+  static let categoryChunk = 500
+
+  /// The categories of every clip on a page, in shelf order: one query per
+  /// `categoryChunk` cards, never one per card. A clip is in one chunk, so
+  /// ordering inside each chunk keeps its own list in shelf order.
   private static func categoryIDs(_ db: Database, of clipIDs: [Clip.ID]) throws
     -> [Clip.ID: [ClipCategory.ID]]
   {
-    guard !clipIDs.isEmpty else { return [:] }
-    let marks = Array(repeating: "?", count: clipIDs.count).joined(separator: ", ")
-    let rows = try Row.fetchAll(
-      db,
-      sql: """
-        SELECT clip_categories.clip_id, clip_categories.category_id FROM clip_categories
-        JOIN categories ON categories.id = clip_categories.category_id
-        WHERE clip_categories.clip_id IN (\(marks))
-        ORDER BY categories.position, categories.id
-        """,
-      arguments: StatementArguments(clipIDs))
     var result: [Clip.ID: [ClipCategory.ID]] = [:]
-    for row in rows {
-      result[row[0], default: []].append(row[1])
+    for start in stride(from: 0, to: clipIDs.count, by: categoryChunk) {
+      let chunk = clipIDs[start..<min(start + categoryChunk, clipIDs.count)]
+      let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+      let rows = try Row.fetchAll(
+        db,
+        sql: """
+          SELECT clip_categories.clip_id, clip_categories.category_id FROM clip_categories
+          JOIN categories ON categories.id = clip_categories.category_id
+          WHERE clip_categories.clip_id IN (\(marks))
+          ORDER BY categories.position, categories.id
+          """,
+        arguments: StatementArguments(Array(chunk)))
+      for row in rows {
+        result[row[0], default: []].append(row[1])
+      }
     }
     return result
   }

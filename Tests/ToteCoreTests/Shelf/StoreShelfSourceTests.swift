@@ -1,4 +1,6 @@
 import Foundation
+import GRDB
+import SQLite3
 import Testing
 
 @testable import ToteCore
@@ -148,6 +150,51 @@ import Testing
 
     try await source.deleteCategory(id: made.id)
     #expect(try store.categories() == [])
+  }
+
+  /// Worst case (review round 1): a refresh reloads every card loaded so
+  /// far, and long scrolling loads more ids than SQLite takes as arguments
+  /// in one statement. The default limit is 32,766; macOS's SQLite allows
+  /// 500,000, so the test sets the default on its connection, as other
+  /// SQLite builds have it. The category read goes in chunks, and a clip
+  /// on either side of a chunk edge keeps its own categories.
+  @Test func moreCardsThanSQLiteTakesArgumentsStillGetTheirCategories() throws {
+    let limit = store.database.writeWithoutTransaction { db in
+      sqlite3_limit(db.sqliteConnection, SQLITE_LIMIT_VARIABLE_NUMBER, 32_766)
+      return sqlite3_limit(db.sqliteConnection, SQLITE_LIMIT_VARIABLE_NUMBER, -1)
+    }
+    #expect(limit == 32_766)
+    let first = try store.createCategory(name: "First")
+    let second = try store.createCategory(name: "Second")
+    var clips: [Clip] = []
+    for index in 0..<(2 * ClipStore.categoryChunk + 10) {
+      clock.advance(seconds: 1)
+      clips.append(try store.insert(StoreFixtures.text("clip \(index)")).clip)
+    }
+    let edge = ClipStore.categoryChunk
+    for index in [0, edge - 1, edge, 2 * edge, clips.count - 1] {
+      try store.add(clipID: clips[index].id, to: second.id)
+      try store.add(clipID: clips[index].id, to: first.id)
+    }
+    // Ids the store does not hold, past the argument limit in total.
+    let template = clips[0]
+    let missing = (1...40_000).map { offset -> Clip in
+      var clip = template
+      clip.id = 10_000_000 + Int64(offset)
+      return clip
+    }
+
+    let items = try expectWithinBudget(.milliseconds(500)) {
+      try store.shelfItems(for: clips + missing, fileNameLimit: 3)
+    }
+
+    #expect(items.count == clips.count + missing.count)
+    for index in [0, edge - 1, edge, 2 * edge, clips.count - 1] {
+      #expect(items[index].categoryIDs == [first.id, second.id], "clip \(index)")
+    }
+    #expect(items[1].categoryIDs.isEmpty)
+    #expect(items[edge + 1].categoryIDs.isEmpty)
+    #expect(items.suffix(missing.count).allSatisfy { $0.categoryIDs.isEmpty })
   }
 
   /// Worst case: a full page of clips, each in every one of many
