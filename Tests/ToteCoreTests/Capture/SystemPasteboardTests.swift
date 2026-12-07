@@ -115,3 +115,39 @@ import Testing
     #expect(raw.string(forType: .string) == "keep me")
   }
 }
+
+/// Pasteboard privacy in the real adapter. Only a private pasteboard is read
+/// here: macOS reports `.alwaysAllow` for every pasteboard but the general
+/// one, so the general one's state can only be checked by hand (see the S17
+/// probe script).
+@MainActor @Suite struct SystemPasteboardAccessTests {
+  @Test func aPrivatePasteboardIsAlwaysAllowed() {
+    let raw = NSPasteboard(name: .init("build.sully.tote.tests.\(UUID().uuidString)"))
+    defer { raw.releaseGlobally() }
+
+    #expect(SystemPasteboard(raw).accessBehavior == .alwaysAllow)
+  }
+
+  @available(macOS 15.4, *)
+  @Test(arguments: [
+    (NSPasteboard.AccessBehavior.default, PasteboardAccessBehavior.default),
+    (.ask, .ask),
+    (.alwaysAllow, .alwaysAllow),
+    (.alwaysDeny, .alwaysDeny),
+  ])
+  func eachAppKitBehaviorMapsToTheSameState(
+    appKit: NSPasteboard.AccessBehavior, expected: PasteboardAccessBehavior
+  ) {
+    #expect(PasteboardAccessBehavior(appKit) == expected)
+  }
+
+  /// A state a later macOS adds is not known to be safe to read in the
+  /// background, so it is treated like `.default`: nothing is read.
+  @available(macOS 15.4, *)
+  @Test func anUnknownAppKitBehaviorIsNotReadInTheBackground() throws {
+    // An imported C enum accepts any raw value, as a newer macOS could send.
+    let future = try #require(NSPasteboard.AccessBehavior(rawValue: 99))
+    #expect(PasteboardAccessBehavior(future) == .default)
+    #expect(PasteboardAccess(PasteboardAccessBehavior(future)) == .needsAccess)
+  }
+}

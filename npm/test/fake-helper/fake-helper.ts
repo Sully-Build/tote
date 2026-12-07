@@ -21,6 +21,7 @@ import {
   PROTOCOL_VERSION,
   decodeHostMessage,
   type HelperMessage,
+  type PasteboardAccessMessage,
   type Settings,
   type Status,
 } from "../../src/protocol.generated.ts";
@@ -57,6 +58,14 @@ export interface FakeScenario {
   closeStdin?: boolean;
   /** Exit with code 1 when a request arrives, before answering it. */
   exitOnRequest?: boolean;
+  /** The answer to pasteboard.requestAccess. Default: alreadyListed, allowed. */
+  pasteboardAnswer?: Omit<PasteboardAccessMessage, "type" | "replyTo">;
+  /** Wait this long before answering pasteboard.requestAccess (the macOS alert). */
+  pasteboardAnswerDelayMs?: number;
+  /** Answer pasteboard.requestAccess with event.error internal (no capture). */
+  refusePasteboardRequest?: boolean;
+  /** Answer settings.get with a pasteboard.access message (a helper bug). */
+  answerGetWithPasteboardAccess?: boolean;
 }
 
 export interface FakeLogEntry {
@@ -110,6 +119,10 @@ let settings: Settings = {
   skippedTypes: [],
   clickAction: "paste",
   screens: [],
+};
+const defaultPasteboardAnswer: Omit<PasteboardAccessMessage, "type" | "replyTo"> = {
+  result: "alreadyListed",
+  pasteboardAccess: { state: "allowed", copiesNotSaved: 0 },
 };
 const status: Status = {
   clipCount: 0,
@@ -184,6 +197,10 @@ function handle(line: string): void {
   if (scenario.ignoreRequests) return;
   switch (message.type) {
     case "settings.get":
+      if (scenario.answerGetWithPasteboardAccess) {
+        write({ type: "pasteboard.access", replyTo: message.id, ...defaultPasteboardAnswer });
+        break;
+      }
       write({ type: "settings", replyTo: message.id, settings });
       break;
     case "settings.set":
@@ -203,5 +220,23 @@ function handle(line: string): void {
       write({ type: "settings", replyTo: message.id, settings });
       for (const extra of scenario.afterSet ?? []) write(extra);
       break;
+    case "pasteboard.requestAccess": {
+      if (scenario.refusePasteboardRequest) {
+        write({
+          type: "event.error",
+          code: "internal",
+          message: "clipboard capture is not running",
+          replyTo: message.id,
+        });
+        break;
+      }
+      const answer: HelperMessage = {
+        type: "pasteboard.access",
+        replyTo: message.id,
+        ...(scenario.pasteboardAnswer ?? defaultPasteboardAnswer),
+      };
+      setTimeout(() => write(answer), scenario.pasteboardAnswerDelayMs ?? 0);
+      break;
+    }
   }
 }

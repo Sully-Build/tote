@@ -232,5 +232,32 @@
     "name": "event.error without a request",
     "direction": "helper",
     "message": { "type": "event.error", "code": "internal", "message": "store unavailable" }
+  },
+  {
+    "name": "status with pasteboard access",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "notGranted", "screenRecording": "notGranted" },
+        "pasteboardAccess": { "state": "needsAccess", "copiesNotSaved": 3 }
+      }
+    }
+  },
+  {
+    "name": "pasteboard.requestAccess",
+    "direction": "host",
+    "message": { "type": "pasteboard.requestAccess", "id": "r6" }
+  },
+  {
+    "name": "pasteboard.access",
+    "direction": "helper",
+    "message": {
+      "type": "pasteboard.access",
+      "replyTo": "r6",
+      "result": "asked",
+      "pasteboardAccess": { "state": "denied", "copiesNotSaved": 0 }
+    }
   }
 ]

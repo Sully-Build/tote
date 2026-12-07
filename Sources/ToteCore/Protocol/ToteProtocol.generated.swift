@@ -27,6 +27,7 @@ extension ToteProtocol {
   public enum HostMessage: Codable, Equatable, Sendable {
     case settingsGet(SettingsGetMessage)
     case settingsSet(SettingsSetMessage)
+    case pasteboardRequestAccess(PasteboardRequestAccessMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -39,6 +40,8 @@ extension ToteProtocol {
         self = .settingsGet(try SettingsGetMessage(from: decoder))
       case SettingsSetMessage.messageType:
         self = .settingsSet(try SettingsSetMessage(from: decoder))
+      case PasteboardRequestAccessMessage.messageType:
+        self = .pasteboardRequestAccess(try PasteboardRequestAccessMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HostMessage type")
@@ -51,6 +54,8 @@ extension ToteProtocol {
         try message.encode(to: encoder)
       case .settingsSet(let message):
         try message.encode(to: encoder)
+      case .pasteboardRequestAccess(let message):
+        try message.encode(to: encoder)
       }
     }
   }
@@ -62,6 +67,7 @@ extension ToteProtocol {
     case settings(SettingsMessage)
     case eventAction(ActionEventMessage)
     case eventError(ErrorEventMessage)
+    case pasteboardAccess(PasteboardAccessMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -80,6 +86,8 @@ extension ToteProtocol {
         self = .eventAction(try ActionEventMessage(from: decoder))
       case ErrorEventMessage.messageType:
         self = .eventError(try ErrorEventMessage(from: decoder))
+      case PasteboardAccessMessage.messageType:
+        self = .pasteboardAccess(try PasteboardAccessMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HelperMessage type")
@@ -97,6 +105,8 @@ extension ToteProtocol {
       case .eventAction(let message):
         try message.encode(to: encoder)
       case .eventError(let message):
+        try message.encode(to: encoder)
+      case .pasteboardAccess(let message):
         try message.encode(to: encoder)
       }
     }
@@ -398,6 +408,162 @@ extension ToteProtocol {
     }
   }
 
+  /// The user clicked the host's button to give Tote clipboard access (the
+  /// onboarding screen shown when status.pasteboardAccess.state is needsAccess).
+  /// Send it only on that click, never on a timer. If Tote is not yet listed in
+  /// System Settings > Privacy & Security > Paste from Other Apps, the helper
+  /// reads the clipboard once so macOS shows its alert and lists Tote there; the
+  /// read is thrown away. The helper answers with pasteboard.access whose replyTo
+  /// is this id. The answer can take up to about a minute while the macOS alert
+  /// is open.
+  public struct PasteboardRequestAccessMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "pasteboard.requestAccess"
+
+    /// Request id chosen by the host, unique while the request is open.
+    public var id: String
+
+    /// Creates a `PasteboardRequestAccessMessage` from its fields.
+    public init(id: String) {
+      self.id = id
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case id
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type pasteboard.requestAccess")
+      }
+      self.id = try container.decode(String.self, forKey: .id)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(id, forKey: .id)
+    }
+  }
+
+  /// The answer to pasteboard.requestAccess: what the helper did, and the access
+  /// state after it.
+  public struct PasteboardAccessMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "pasteboard.access"
+
+    /// The id of the request this answers.
+    public var replyTo: String
+
+    /// What the helper did.
+    public var result: PasteboardRequestResult
+
+    /// The access state after the request. If it is not allowed, the host sends
+    /// the user to System Settings > Privacy & Security > Paste from Other Apps
+    /// to pick Always Allow.
+    public var pasteboardAccess: PasteboardAccess
+
+    /// Creates a `PasteboardAccessMessage` from its fields.
+    public init(
+      replyTo: String, result: PasteboardRequestResult, pasteboardAccess: PasteboardAccess
+    ) {
+      self.replyTo = replyTo
+      self.result = result
+      self.pasteboardAccess = pasteboardAccess
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case replyTo
+      case result
+      case pasteboardAccess
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type pasteboard.access")
+      }
+      self.replyTo = try container.decode(String.self, forKey: .replyTo)
+      self.result = try container.decode(PasteboardRequestResult.self, forKey: .result)
+      self.pasteboardAccess = try container.decode(PasteboardAccess.self, forKey: .pasteboardAccess)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(replyTo, forKey: .replyTo)
+      try container.encode(result, forKey: .result)
+      try container.encode(pasteboardAccess, forKey: .pasteboardAccess)
+    }
+  }
+
+  /// What pasteboard.requestAccess did. asked: Tote was not listed in System
+  /// Settings, so the helper read the clipboard once (macOS showed its alert and
+  /// now lists Tote). alreadyListed: Tote is already listed, nothing was read;
+  /// the user changes the choice in System Settings. nothingToRead: the clipboard
+  /// is empty or holds only content Tote never reads (for example a password), so
+  /// nothing was read; the host asks the user to copy some plain text and try
+  /// again.
+  public enum PasteboardRequestResult: String, CaseIterable, Codable, Equatable, Sendable {
+    case asked
+    case alreadyListed
+    case nothingToRead
+  }
+
+  /// Whether macOS lets Tote read copies in the background (clipboard privacy),
+  /// and what not reading has cost. No macOS enforces clipboard privacy yet, so
+  /// today the state is always allowed.
+  public struct PasteboardAccess: Codable, Equatable, Sendable {
+    /// The access state now.
+    public var state: PasteboardAccessState
+
+    /// Copies the helper saw but did not read because access was not allowed,
+    /// since it started. Not reset when access comes back, so the host can say
+    /// how many copies were lost.
+    public var copiesNotSaved: Int
+
+    /// Creates a `PasteboardAccess` from its fields.
+    public init(state: PasteboardAccessState, copiesNotSaved: Int) {
+      self.state = state
+      self.copiesNotSaved = copiesNotSaved
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case state
+      case copiesNotSaved
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.state = try container.decode(PasteboardAccessState.self, forKey: .state)
+      self.copiesNotSaved = try container.decode(Int.self, forKey: .copiesNotSaved)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(state, forKey: .state)
+      try container.encode(copiesNotSaved, forKey: .copiesNotSaved)
+    }
+  }
+
+  /// allowed: copies are read and stored (Always Allow, or a macOS that does not
+  /// enforce clipboard privacy). needsAccess: copies are not read; macOS would
+  /// ask on every copy, so the user must pick Always Allow in System Settings >
+  /// Privacy & Security > Paste from Other Apps. denied: the user picked Always
+  /// Deny there; copies are not read.
+  public enum PasteboardAccessState: String, CaseIterable, Codable, Equatable, Sendable {
+    case allowed
+    case needsAccess
+    case denied
+  }
+
   /// The kind of an error event.
   public enum ErrorCode: String, CaseIterable, Codable, Equatable, Sendable {
     case badMessage
@@ -694,15 +860,21 @@ extension ToteProtocol {
     /// The macOS permissions Tote can use.
     public var permissions: Permissions
 
+    /// Clipboard privacy: whether the helper may read copies, and how many it
+    /// could not. Absent when the helper does not watch the clipboard (for
+    /// example --headless).
+    public var pasteboardAccess: PasteboardAccess?
+
     /// Creates a `Status` from its fields.
     public init(
       needsAccessibility: Bool? = nil, shortcuts: ShortcutsStatus? = nil, clipCount: Int,
-      permissions: Permissions
+      permissions: Permissions, pasteboardAccess: PasteboardAccess? = nil
     ) {
       self.needsAccessibility = needsAccessibility
       self.shortcuts = shortcuts
       self.clipCount = clipCount
       self.permissions = permissions
+      self.pasteboardAccess = pasteboardAccess
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -710,6 +882,7 @@ extension ToteProtocol {
       case shortcuts
       case clipCount
       case permissions
+      case pasteboardAccess
     }
 
     public init(from decoder: any Decoder) throws {
@@ -719,6 +892,8 @@ extension ToteProtocol {
       self.shortcuts = try container.decodeIfPresent(ShortcutsStatus.self, forKey: .shortcuts)
       self.clipCount = try container.decode(Int.self, forKey: .clipCount)
       self.permissions = try container.decode(Permissions.self, forKey: .permissions)
+      self.pasteboardAccess = try container.decodeIfPresent(
+        PasteboardAccess.self, forKey: .pasteboardAccess)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -727,6 +902,7 @@ extension ToteProtocol {
       try container.encodeIfPresent(shortcuts, forKey: .shortcuts)
       try container.encode(clipCount, forKey: .clipCount)
       try container.encode(permissions, forKey: .permissions)
+      try container.encodeIfPresent(pasteboardAccess, forKey: .pasteboardAccess)
     }
   }
 

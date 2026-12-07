@@ -174,5 +174,27 @@
     "name": "message is not an object",
     "direction": "host",
     "message": ["settings.get", "r1"]
+  },
+  {
+    "name": "unknown pasteboard access state",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "granted", "screenRecording": "granted" },
+        "pasteboardAccess": { "state": "ask", "copiesNotSaved": 0 }
+      }
+    }
+  },
+  {
+    "name": "pasteboard.access without the access state",
+    "direction": "helper",
+    "message": { "type": "pasteboard.access", "replyTo": "r6", "result": "alreadyListed" }
+  },
+  {
+    "name": "pasteboard.requestAccess without an id",
+    "direction": "host",
+    "message": { "type": "pasteboard.requestAccess" }
   }
 ]

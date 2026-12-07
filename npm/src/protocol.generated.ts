@@ -21,7 +21,10 @@
 export const PROTOCOL_VERSION = 1;
 
 /** A message the host sends to the helper. */
-export type HostMessage = SettingsGetMessage | SettingsSetMessage;
+export type HostMessage =
+  | SettingsGetMessage
+  | SettingsSetMessage
+  | PasteboardRequestAccessMessage;
 
 /**
  * Checks that `value` is a valid HostMessage and returns a copy with only
@@ -34,6 +37,8 @@ export function decodeHostMessage(value: unknown, path = "$"): HostMessage {
       return decodeSettingsGetMessage(object, path);
     case "settings.set":
       return decodeSettingsSetMessage(object, path);
+    case "pasteboard.requestAccess":
+      return decodePasteboardRequestAccessMessage(object, path);
     default:
       return fail(`${path}.type`, "a HostMessage type", object["type"]);
   }
@@ -45,7 +50,8 @@ export type HelperMessage =
   | StatusMessage
   | SettingsMessage
   | ActionEventMessage
-  | ErrorEventMessage;
+  | ErrorEventMessage
+  | PasteboardAccessMessage;
 
 /**
  * Checks that `value` is a valid HelperMessage and returns a copy with only
@@ -64,6 +70,8 @@ export function decodeHelperMessage(value: unknown, path = "$"): HelperMessage {
       return decodeActionEventMessage(object, path);
     case "event.error":
       return decodeErrorEventMessage(object, path);
+    case "pasteboard.access":
+      return decodePasteboardAccessMessage(object, path);
     default:
       return fail(`${path}.type`, "a HelperMessage type", object["type"]);
   }
@@ -253,6 +261,135 @@ export function decodeErrorEventMessage(value: unknown, path = "$"): ErrorEventM
       ? {}
       : { replyTo: readString(object["replyTo"], `${path}.replyTo`) }),
   };
+}
+
+/**
+ * The user clicked the host's button to give Tote clipboard access (the
+ * onboarding screen shown when status.pasteboardAccess.state is
+ * needsAccess). Send it only on that click, never on a timer. If Tote is
+ * not yet listed in System Settings > Privacy & Security > Paste from Other
+ * Apps, the helper reads the clipboard once so macOS shows its alert and
+ * lists Tote there; the read is thrown away. The helper answers with
+ * pasteboard.access whose replyTo is this id. The answer can take up to
+ * about a minute while the macOS alert is open.
+ */
+export interface PasteboardRequestAccessMessage {
+  /** Message type. */
+  type: "pasteboard.requestAccess";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+}
+
+/**
+ * Checks that `value` is a valid PasteboardRequestAccessMessage and returns
+ * a copy with only its known fields.
+ */
+export function decodePasteboardRequestAccessMessage(value: unknown, path = "$"): PasteboardRequestAccessMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "pasteboard.requestAccess"),
+    id: readString(object["id"], `${path}.id`),
+  };
+}
+
+/**
+ * The answer to pasteboard.requestAccess: what the helper did, and the
+ * access state after it.
+ */
+export interface PasteboardAccessMessage {
+  /** Message type. */
+  type: "pasteboard.access";
+  /** The id of the request this answers. */
+  replyTo: string;
+  /** What the helper did. */
+  result: PasteboardRequestResult;
+  /**
+   * The access state after the request. If it is not allowed, the host
+   * sends the user to System Settings > Privacy & Security > Paste from
+   * Other Apps to pick Always Allow.
+   */
+  pasteboardAccess: PasteboardAccess;
+}
+
+/**
+ * Checks that `value` is a valid PasteboardAccessMessage and returns a copy
+ * with only its known fields.
+ */
+export function decodePasteboardAccessMessage(value: unknown, path = "$"): PasteboardAccessMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "pasteboard.access"),
+    replyTo: readString(object["replyTo"], `${path}.replyTo`),
+    result: decodePasteboardRequestResult(object["result"], `${path}.result`),
+    pasteboardAccess: decodePasteboardAccess(object["pasteboardAccess"], `${path}.pasteboardAccess`),
+  };
+}
+
+/**
+ * What pasteboard.requestAccess did. asked: Tote was not listed in System
+ * Settings, so the helper read the clipboard once (macOS showed its alert
+ * and now lists Tote). alreadyListed: Tote is already listed, nothing was
+ * read; the user changes the choice in System Settings. nothingToRead: the
+ * clipboard is empty or holds only content Tote never reads (for example a
+ * password), so nothing was read; the host asks the user to copy some plain
+ * text and try again.
+ */
+export type PasteboardRequestResult =
+  | "asked"
+  | "alreadyListed"
+  | "nothingToRead";
+
+/** Every PasteboardRequestResult, in schema order. */
+export const pasteboardRequestResultValues: readonly PasteboardRequestResult[] = ["asked", "alreadyListed", "nothingToRead"];
+
+/** Checks that `value` is a valid PasteboardRequestResult. */
+export function decodePasteboardRequestResult(value: unknown, path = "$"): PasteboardRequestResult {
+  return readEnum(value, path, pasteboardRequestResultValues);
+}
+
+/**
+ * Whether macOS lets Tote read copies in the background (clipboard
+ * privacy), and what not reading has cost. No macOS enforces clipboard
+ * privacy yet, so today the state is always allowed.
+ */
+export interface PasteboardAccess {
+  /** The access state now. */
+  state: PasteboardAccessState;
+  /**
+   * Copies the helper saw but did not read because access was not allowed,
+   * since it started. Not reset when access comes back, so the host can say
+   * how many copies were lost.
+   */
+  copiesNotSaved: number;
+}
+
+/**
+ * Checks that `value` is a valid PasteboardAccess and returns a copy with
+ * only its known fields.
+ */
+export function decodePasteboardAccess(value: unknown, path = "$"): PasteboardAccess {
+  const object = readObject(value, path);
+  return {
+    state: decodePasteboardAccessState(object["state"], `${path}.state`),
+    copiesNotSaved: readInteger(object["copiesNotSaved"], `${path}.copiesNotSaved`),
+  };
+}
+
+/**
+ * allowed: copies are read and stored (Always Allow, or a macOS that does
+ * not enforce clipboard privacy). needsAccess: copies are not read; macOS
+ * would ask on every copy, so the user must pick Always Allow in System
+ * Settings > Privacy & Security > Paste from Other Apps. denied: the user
+ * picked Always Deny there; copies are not read.
+ */
+export type PasteboardAccessState = "allowed" | "needsAccess" | "denied";
+
+/** Every PasteboardAccessState, in schema order. */
+export const pasteboardAccessStateValues: readonly PasteboardAccessState[] = ["allowed", "needsAccess", "denied"];
+
+/** Checks that `value` is a valid PasteboardAccessState. */
+export function decodePasteboardAccessState(value: unknown, path = "$"): PasteboardAccessState {
+  return readEnum(value, path, pasteboardAccessStateValues);
 }
 
 /** The kind of an error event. */
@@ -526,6 +663,12 @@ export interface Status {
   clipCount: number;
   /** The macOS permissions Tote can use. */
   permissions: Permissions;
+  /**
+   * Clipboard privacy: whether the helper may read copies, and how many it
+   * could not. Absent when the helper does not watch the clipboard (for
+   * example --headless).
+   */
+  pasteboardAccess?: PasteboardAccess;
 }
 
 /**
@@ -543,6 +686,9 @@ export function decodeStatus(value: unknown, path = "$"): Status {
       : { shortcuts: decodeShortcutsStatus(object["shortcuts"], `${path}.shortcuts`) }),
     clipCount: readInteger(object["clipCount"], `${path}.clipCount`),
     permissions: decodePermissions(object["permissions"], `${path}.permissions`),
+    ...(object["pasteboardAccess"] == null
+      ? {}
+      : { pasteboardAccess: decodePasteboardAccess(object["pasteboardAccess"], `${path}.pasteboardAccess`) }),
   };
 }
 
