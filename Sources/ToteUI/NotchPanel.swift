@@ -1,6 +1,7 @@
 // Panel setup learned from DynamicNotchKit (MrKai77) and NotchDrop
 // (Lakr233), both MIT. NotchDrop activates its app on open; Tote must not.
 import AppKit
+import ToteCore
 
 /// The window that holds one screen's notch.
 ///
@@ -11,6 +12,9 @@ import AppKit
 final class NotchPanel: NSPanel {
   /// Esc while the panel is key.
   var onEscape: (() -> Void)?
+  /// Any other key while the panel is key and no text field took it: the
+  /// shelf's card row (`ShelfModel.handle`). Returns whether it used it.
+  var onKey: ((ShelfKeyPress) -> Bool)?
 
   init(frame: CGRect) {
     super.init(
@@ -47,14 +51,42 @@ final class NotchPanel: NSPanel {
     onEscape?()
   }
 
-  /// A borderless window does not turn Esc into `cancelOperation(_:)` on
-  /// its own; only a focused text view does. Until the shelf (S10) has a
-  /// search field, Esc arrives here.
+  /// Keys reach the window when no view takes them: the card row has no
+  /// AppKit view of its own, so its arrows, Space and Enter arrive here. A
+  /// borderless window does not turn Esc into `cancelOperation(_:)` on its
+  /// own (only a focused text view does), so Esc is caught here too.
   override func keyDown(with event: NSEvent) {
     if event.keyCode == Self.escapeKeyCode {
       onEscape?()
+    } else if let press = ShelfKeyPress(event: event), onKey?(press) == true {
+      return
     } else {
       super.keyDown(with: event)
+    }
+  }
+
+  /// Command keys come here before `keyDown`. The shelf gets the first
+  /// look (Command-C copies the selected card). The helper has no Edit menu
+  /// (it is an accessory app), so nothing would give the search field its
+  /// cut, copy, paste, select all and undo; they are sent here instead.
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if let press = ShelfKeyPress(event: event), onKey?(press) == true { return true }
+    if firstResponder is NSText, let action = Self.editAction(for: event) {
+      return NSApp.sendAction(action, to: nil, from: self)
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+
+  private static func editAction(for event: NSEvent) -> Selector? {
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    switch (flags, event.charactersIgnoringModifiers) {
+    case (.command, "x"): return #selector(NSText.cut(_:))
+    case (.command, "c"): return #selector(NSText.copy(_:))
+    case (.command, "v"): return #selector(NSText.paste(_:))
+    case (.command, "a"): return #selector(NSText.selectAll(_:))
+    case (.command, "z"): return Selector(("undo:"))
+    case ([.command, .shift], "z"), ([.command, .shift], "Z"): return Selector(("redo:"))
+    default: return nil
     }
   }
 

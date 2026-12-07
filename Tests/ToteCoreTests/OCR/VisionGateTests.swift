@@ -142,7 +142,7 @@ import os
     let gate = VisionGate()
     let count = OSAllocatedUnfairLock(initialState: 0)
 
-    try await expectWithinAsyncBudget(.seconds(10)) {
+    try await expectWithinBudget(.seconds(10)) {
       try await withThrowingTaskGroup(of: Void.self) { group in
         for _ in 0..<10_000 {
           group.addTask { try await gate.run { count.withLock { $0 += 1 } } }

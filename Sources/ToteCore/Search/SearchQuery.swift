@@ -13,15 +13,23 @@ public struct SearchQuery: Sendable, Equatable {
   public var apps: Set<String>
   /// The category chip. `nil` means every clip.
   public var category: ClipCategory.ID?
+  /// The favourites chip (S10): only clips marked favourite.
+  public var favouritesOnly: Bool
+  /// The screenshots chip (S10): clips S14 marked as screenshots (from the
+  /// screenshot folder), and images that macOS's screenshot tool put on the
+  /// clipboard (`ScreenshotSource.bundleIDs`).
+  public var screenshotsOnly: Bool
 
   public init(
     terms: [String] = [], kinds: Set<ClipKind> = [], apps: Set<String> = [],
-    category: ClipCategory.ID? = nil
+    category: ClipCategory.ID? = nil, favouritesOnly: Bool = false, screenshotsOnly: Bool = false
   ) {
     self.terms = terms
     self.kinds = kinds
     self.apps = apps
     self.category = category
+    self.favouritesOnly = favouritesOnly
+    self.screenshotsOnly = screenshotsOnly
   }
 
   /// Reads the search box text. It never fails: the user types it one key

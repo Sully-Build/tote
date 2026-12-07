@@ -79,8 +79,8 @@ import Testing
 
   @Test func openPillIsHalfTheScreenWideWithAllCornersRound() {
     #expect(pill.outline(for: .open).body == CGRect(x: 2152, y: 1138, width: 1280, height: 300))
-    #expect(pill.outline(for: .open).topCornerRadius == 20)
-    #expect(pill.outline(for: .open).bottomCornerRadius == 20)
+    #expect(pill.outline(for: .open).topCornerRadius == 24)
+    #expect(pill.outline(for: .open).bottomCornerRadius == 24)
   }
 
   @Test func pillWindowReachesTheScreenTop() {

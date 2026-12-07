@@ -35,12 +35,12 @@ func expectWithinBudget<T>(
   return result
 }
 
-/// `expectWithinBudget` for an async body (W2: the Vision gate's queue).
-/// A separate name, so the sync helper's callers in async tests do not
-/// switch to this overload and need an `await`.
+/// `expectWithinBudget` for an async body, such as a call through the
+/// shelf's async `ShelfSource`.
 @discardableResult
-func expectWithinAsyncBudget<T>(
+func expectWithinBudget<T>(
   _ budget: Duration,
+  isolation: isolated (any Actor)? = #isolation,
   sourceLocation: SourceLocation = #_sourceLocation,
   _ body: () async throws -> T
 ) async rethrows -> T {

@@ -1,0 +1,207 @@
+import Foundation
+
+/// Where a card's picture comes from. A blob is a file path (AGENTS.md
+/// rule 4); a small image kept inline in the database is its bytes.
+public enum ShelfImage: Sendable, Equatable, Hashable {
+  case file(URL)
+  case data(Data)
+}
+
+/// A clip plus the few extra things its card needs that are not columns of
+/// `clips` (the picture of an image, the names of copied files). The
+/// `ShelfSource` reads them, so the card itself never touches the store.
+public struct ShelfItem: Sendable, Equatable {
+  public var clip: Clip
+  /// The first image representation, for an image clip.
+  public var image: ShelfImage?
+  /// The first few file names of a file clip, in pasteboard order.
+  public var fileNames: [String]
+  /// How many files the copy holds (can be more than `fileNames`).
+  public var fileCount: Int
+
+  public init(clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0) {
+    self.clip = clip
+    self.image = image
+    self.fileNames = fileNames
+    self.fileCount = fileCount
+  }
+}
+
+/// An sRGB colour, each part 0...1.
+public struct ShelfColor: Sendable, Equatable, Hashable {
+  public var red: Double
+  public var green: Double
+  public var blue: Double
+  public var alpha: Double
+
+  public init(red: Double, green: Double, blue: Double, alpha: Double = 1) {
+    self.red = red
+    self.green = green
+    self.blue = blue
+    self.alpha = alpha
+  }
+
+  /// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`, the `#` optional. Anything
+  /// else is `nil`, and the card shows the text without paint.
+  ///
+  /// S5's `ContentDetector.parseColor` (not merged when S10 was built)
+  /// knows more formats; the shelf should switch to it once S5 lands so a
+  /// colour the detector accepts always gets its paint.
+  public init?(hex text: String) {
+    var digits = Substring(text)
+    if digits.first == "#" { digits = digits.dropFirst() }
+    guard [3, 4, 6, 8].contains(digits.count), digits.allSatisfy(\.isASCIIHexDigit) else {
+      return nil
+    }
+    let short = digits.count <= 4
+    let values: [Double] = stride(from: 0, to: digits.count, by: short ? 1 : 2).map { start in
+      let from = digits.index(digits.startIndex, offsetBy: start)
+      let part = String(digits[from..<digits.index(from, offsetBy: short ? 1 : 2)])
+      let value = Int(part, radix: 16) ?? 0
+      return Double(short ? value * 17 : value) / 255
+    }
+    self.init(
+      red: values[0], green: values[1], blue: values[2], alpha: values.count == 4 ? values[3] : 1)
+  }
+}
+
+extension Character {
+  fileprivate var isASCIIHexDigit: Bool {
+    guard let ascii = asciiValue else { return false }
+    return (48...57).contains(ascii) || (65...70).contains(ascii) || (97...102).contains(ascii)
+  }
+}
+
+/// The body of a card, per kind.
+public enum ShelfCardContent: Sendable, Equatable, Hashable {
+  /// Plain text, trimmed.
+  case text(String)
+  /// Code or JSON, drawn in monospace with its indentation kept.
+  case code(String)
+  /// The whole address of a link.
+  case link(String)
+  /// The colour fills the card. `nil` when the text did not parse.
+  case color(ShelfColor?)
+  case image(ShelfImage?)
+  case files(count: Int)
+}
+
+/// Everything one card draws (DESIGN.md section 3: full-bleed content,
+/// title, age, source-app icon, `^⌘N` badge). Built from a clip by
+/// `init(_:now:slot:)`; the view makes no choice of its own.
+public struct ShelfCard: Sendable, Equatable, Identifiable {
+  public let id: Clip.ID
+  public let kind: ClipKind
+  public let title: String
+  /// "1 min ago".
+  public let age: String
+  public let content: ShelfCardContent
+  /// Bundle id, for the app icon.
+  public let sourceAppID: String?
+  public let sourceAppName: String?
+  /// "^⌘3" for one of the 10 newest clips.
+  public let shortcut: String?
+  public let isFavourite: Bool
+  public let isPinned: Bool
+
+  /// A line under the picture in the body: "12 files" for a copy of
+  /// several files. Fixed digit grouping, so it does not change with the
+  /// Mac's region.
+  public var caption: String? {
+    guard case .files(let count) = content, count > 1 else { return nil }
+    return count.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
+      + " files"
+  }
+
+  /// Whether the footer shows `title`. Text and code cards already show
+  /// their text in the body, so their first line is not repeated below it.
+  public var showsTitle: Bool {
+    switch content {
+    case .text: false
+    case .code: kind == .json
+    default: true
+    }
+  }
+
+  /// The card never reads more of the clip text than this many unicode
+  /// scalars. Without a size limit a clip can hold hundreds of megabytes;
+  /// scanning or drawing all of it would freeze the shelf on every redraw.
+  /// A card shows a few lines, so a prefix is all it needs.
+  public static let scanLimit = 4_096
+  /// Longer titles are cut with "…". The view cuts again to its width.
+  public static let titleLimit = 120
+
+  public init(_ item: ShelfItem, now: Date, slot: QuickPasteSlot?) {
+    let clip = item.clip
+    id = clip.id
+    kind = clip.kind
+    age = RelativeTime.text(for: clip.copiedAt, now: now)
+    sourceAppID = clip.sourceApp
+    sourceAppName = clip.sourceAppName
+    shortcut = slot?.label
+    isFavourite = clip.isFavourite
+    isPinned = clip.isPinned
+
+    let text = clip.text.map(Self.bounded) ?? ""
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch clip.kind {
+    case .text:
+      title = Self.firstLine(of: text) ?? "Text"
+      content = .text(trimmed)
+    case .code:
+      title = Self.firstLine(of: text) ?? "Code"
+      content = .code(Self.trimmingBlankLines(text))
+    case .json:
+      title = "JSON"
+      content = .code(Self.trimmingBlankLines(text))
+    case .link:
+      title = Self.host(of: trimmed) ?? Self.cut(trimmed.isEmpty ? "Link" : trimmed)
+      content = .link(trimmed)
+    case .color:
+      title = trimmed.isEmpty ? "Color" : Self.cut(trimmed)
+      content = .color(ShelfColor(hex: trimmed))
+    case .image:
+      title = Self.firstLine(of: text) ?? "Image"
+      content = .image(item.image)
+    case .file:
+      title = item.fileNames.first.map(Self.cut) ?? "File"
+      content = .files(count: max(item.fileCount, item.fileNames.count))
+    }
+  }
+
+  /// The first `scanLimit` unicode scalars. Counted in scalars, not in
+  /// characters: one character can hold any number of combining marks, so
+  /// a character prefix is not bounded.
+  static func bounded(_ text: String) -> String {
+    var scalars = String.UnicodeScalarView()
+    scalars.append(contentsOf: text.unicodeScalars.prefix(scanLimit))
+    return String(scalars)
+  }
+
+  static func firstLine(of text: String) -> String? {
+    for line in text.split(whereSeparator: \.isNewline) {
+      let trimmed = line.trimmingCharacters(in: .whitespaces)
+      if !trimmed.isEmpty { return cut(trimmed) }
+    }
+    return nil
+  }
+
+  static func cut(_ text: String) -> String {
+    text.count > titleLimit ? text.prefix(titleLimit) + "…" : text
+  }
+
+  /// Leading and trailing blank lines go; indentation stays.
+  static func trimmingBlankLines(_ text: String) -> String {
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    let isBlank: (Substring) -> Bool = { $0.allSatisfy(\.isWhitespace) }
+    guard let first = lines.firstIndex(where: { !isBlank($0) }),
+      let last = lines.lastIndex(where: { !isBlank($0) })
+    else { return "" }
+    return lines[first...last].joined(separator: "\n")
+  }
+
+  static func host(of text: String) -> String? {
+    guard let host = URL(string: text)?.host(), !host.isEmpty else { return nil }
+    return cut(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
+  }
+}

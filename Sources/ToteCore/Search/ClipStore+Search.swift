@@ -103,6 +103,15 @@ extension ClipStore {
     if let category = query.category {
       sql.add("id IN (SELECT clip_id FROM clip_categories WHERE category_id = ?)", category)
     }
+    if query.favouritesOnly {
+      sql.add("is_favourite")
+    }
+    if query.screenshotsOnly {
+      let apps = ScreenshotSource.bundleIDs.sorted()
+      sql.add(
+        "(is_screenshot OR (kind = ? AND source_app IN (\(Array(repeating: "?", count: apps.count).joined(separator: ", ")))))",
+        [ClipKind.image.rawValue] + apps)
+    }
     if let cursor {
       let time = cursor.copiedAt.timeIntervalSince1970
       sql.add("(copied_at < ? OR (copied_at = ? AND id < ?))", time, time, cursor.id)

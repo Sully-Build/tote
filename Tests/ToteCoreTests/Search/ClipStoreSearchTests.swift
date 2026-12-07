@@ -212,7 +212,7 @@ import os
   }
 
   @Test func aCategoryKeepsOnlyItsClips() throws {
-    let colours = try store.createCategory(name: "Colors")
+    let colours = try store.createCategory(name: "Brand")
     let red = try add("#ff0000", kind: .color)
     try add("#00ff00", kind: .color)
     let note = try add("red note")
@@ -233,6 +233,50 @@ import os
   }
 
   // MARK: pages
+
+  /// The favourites chip (S10): only clips marked favourite, with every
+  /// other part of the query still applied.
+  @Test func theFavouritesChipKeepsOnlyFavourites() throws {
+    let plain = try add("invoice one")
+    let starred = try add("invoice two")
+    let starredOther = try add("receipt")
+    try store.setFavourite(true, clipID: starred)
+    try store.setFavourite(true, clipID: starredOther)
+
+    var query = SearchQuery.parse("invoice")
+    query.favouritesOnly = true
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [starred])
+    query.terms = []
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [starredOther, starred])
+    query.favouritesOnly = false
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [starredOther, starred, plain])
+  }
+
+  /// The screenshots chip (S10): image clips that macOS's screenshot tool
+  /// put on the clipboard. An image from another app is not a screenshot,
+  /// and a text clip from the screenshot tool is not one either.
+  @Test func theScreenshotsChipKeepsOnlyScreenshotImages() throws {
+    let shot = try add(
+      nil, kind: .image, app: "com.apple.screencaptureui", appName: "screencaptureui")
+    try add(nil, kind: .image, app: "com.apple.Preview", appName: "Preview")
+    try add(
+      "not an image", kind: .text, app: "com.apple.screencaptureui", appName: "screencaptureui")
+    let launcherShot = try add(
+      nil, kind: .image, app: "com.apple.screenshot.launcher", appName: "Screenshot")
+
+    // A screenshot from the screenshot folder (S14) is marked as one, from
+    // whatever app S14 names.
+    clock.advance(seconds: 1)
+    let folderShot = try store.insert(
+      NewClip(
+        items: [[.init(type: PasteboardType("public.png"), data: Data("folder shot".utf8))]],
+        kind: .image, text: nil, sourceApp: "com.example.other", isScreenshot: true)
+    ).clip.id
+
+    var query = SearchQuery()
+    query.screenshotsOnly = true
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [folderShot, launcherShot, shot])
+  }
 
   @Test func pagesFollowOnWithNoGapAndNoRepeat() throws {
     let ids = try (0..<5).map { try add("clip \($0)") }
