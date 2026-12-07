@@ -141,7 +141,8 @@ public struct ShelfPreview: Sendable, Equatable, Identifiable {
         rows.append(PreviewDetailRow(label: "Text found", value: "Could not read"))
       case .done where found != nil:
         rows.append(
-          PreviewDetailRow(label: "Text found", value: "\(Self.number(detail.ocrLength)) characters"))
+          PreviewDetailRow(
+            label: "Text found", value: "\(Self.number(detail.ocrLength)) characters"))
       default:
         break
       }

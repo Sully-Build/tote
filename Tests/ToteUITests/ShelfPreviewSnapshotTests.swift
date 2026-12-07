@@ -57,7 +57,8 @@ import Testing
         card: card(.text, text), detail: Self.text(text), failed: false, categories: categories)
     },
     Case(name: "long-text") {
-      let shown = String(String.UnicodeScalarView(longText.unicodeScalars.prefix(PreviewLimits.text)))
+      let shown = String(
+        String.UnicodeScalarView(longText.unicodeScalars.prefix(PreviewLimits.text)))
       return ShelfPreview(
         card: card(.text, longText),
         detail: ClipPreviewDetail(text: shown, textLength: longText.unicodeScalars.count),

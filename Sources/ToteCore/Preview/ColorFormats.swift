@@ -31,7 +31,8 @@ public struct ColorFormats: Sendable, Equatable {
     let alphaText = Self.decimal(alpha)
 
     hex =
-      "#" + (bytes + (opaque ? [] : [Int((alpha * 255).rounded())]))
+      "#"
+      + (bytes + (opaque ? [] : [Int((alpha * 255).rounded())]))
       .map { String(format: "%02X", $0) }.joined()
     let channels = bytes.map(String.init).joined(separator: ", ")
     rgb = opaque ? "rgb(\(channels))" : "rgba(\(channels), \(alphaText))"
