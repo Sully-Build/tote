@@ -40,6 +40,8 @@ let package = Package(
     .testTarget(
       name: "ToteCoreTests",
       dependencies: ["ToteCore", .product(name: "GRDB", package: "GRDB.swift")],
+      // Fixture images for the OCR tests (scripts/make-ocr-fixtures.swift).
+      resources: [.copy("Fixtures")],
       swiftSettings: strictSettings
     ),
     .testTarget(
