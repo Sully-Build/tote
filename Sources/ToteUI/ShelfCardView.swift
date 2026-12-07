@@ -349,13 +349,14 @@ struct ShelfCardView: View {
   /// both labels do not fit, the second goes; when one does not fit, both
   /// go. A label is never cut to "sta…": half a word is no use as a filter.
   private var tagLabels: some View {
+    // No gap of its own before the markers and badge: the row's 5 pt
+    // spacing is enough, and every point counts on a 240 pt shelf card.
     ViewThatFits(in: .horizontal) {
-      HStack(spacing: 4) {
+      HStack(spacing: 3) {
         ForEach(card.tagLabels) { tagLabel($0) }
       }
-      .padding(.trailing, 4)
       if let first = card.tagLabels.first {
-        tagLabel(first).padding(.trailing, 4)
+        tagLabel(first)
       }
       Color.clear.frame(width: 0, height: 0)
     }
@@ -485,11 +486,13 @@ private struct TagLabelButton: View {
   var body: some View {
     Button(action: action) {
       Text(label.text)
-        .font(theme.font(size: 10, weight: .medium))
+        // 9.5 pt: "error" and "stack trace" both fit next to "59 min ago"
+        // and the badge on a 240 pt shelf card; at 10 pt the second went.
+        .font(theme.font(size: 9.5, weight: .medium))
         .foregroundStyle(.white.opacity(onFullBleed ? 0.8 : 0.6))
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, 5)
+        .padding(.horizontal, 4)
         .frame(height: 15)
         .background(
           onFullBleed ? Color.black.opacity(0.35) : Color.white.opacity(0.09), in: Capsule())
