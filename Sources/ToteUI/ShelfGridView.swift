@@ -139,34 +139,36 @@ struct ShelfCardCell: View {
   }
 }
 
-/// A card's right-click menu (S12): the host's actions for the card first
-/// (S16, the same ones as the send button), then pin, favourite, and the
-/// categories the clip is in, ticked. Every title and tick comes from
-/// `ShelfCardMenu` and `ShelfModel.actions(for:)`.
+/// A card's right-click menu (S12, S16): draws `ShelfCardMenu.items` in
+/// order and sends each pick to `ShelfModel.choose`. Which entries show,
+/// their order and every title are decided in ToteCore.
 private struct CardMenuContent: View {
   let model: ShelfModel
   let id: Clip.ID
 
   var body: some View {
-    let actions = model.actions(for: id)
-    ForEach(actions) { action in
-      Button(action.label) { model.pick(action.id, on: id) }
-    }
     if let menu = model.menu(for: id) {
-      if !actions.isEmpty { Divider() }
-      Button(menu.pinTitle) { model.togglePin(id) }
-      Button(menu.favouriteTitle) { model.toggleFavourite(id) }
-      Divider()
-      Menu("Categories") {
-        ForEach(menu.categories) { category in
-          Toggle(
-            category.name,
-            isOn: Binding(
-              get: { category.isMember },
-              set: { _ in model.toggle(category: category.id, for: id) }))
+      ForEach(Array(menu.items.enumerated()), id: \.offset) { _, item in
+        switch item {
+        case .host(let action):
+          Button(action.label) { model.choose(item, on: id) }
+        case .pin(let title), .favourite(let title):
+          Button(title) { model.choose(item, on: id) }
+        case .divider:
+          Divider()
+        case .categories:
+          Menu("Categories") {
+            ForEach(menu.categories) { category in
+              Toggle(
+                category.name,
+                isOn: Binding(
+                  get: { category.isMember },
+                  set: { _ in model.toggle(category: category.id, for: id) }))
+            }
+            if !menu.categories.isEmpty { Divider() }
+            Button("New Category…") { model.newCategory(adding: id) }
+          }
         }
-        if !menu.categories.isEmpty { Divider() }
-        Button("New Category…") { model.newCategory(adding: id) }
       }
     }
   }

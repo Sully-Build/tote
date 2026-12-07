@@ -509,9 +509,22 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// the card does not offer now: a menu drawn before the host changed its
   /// list must not send a clip the host did not ask for.
   public func pick(_ actionID: ShelfHostAction.ID, on id: Clip.ID) {
-    guard actions(for: id).contains(where: { $0.id == actionID }) else { return }
+    // Behind the notice no card is shown, so nothing can be sent from one.
+    guard notice == nil, actions(for: id).contains(where: { $0.id == actionID }) else { return }
     select(id)
     onAction?(.host(actionID: actionID, clipID: id))
+  }
+
+  /// An entry of a card's right-click menu (`ShelfCardMenu.items`). A host
+  /// entry goes through `pick`, so its guard holds for menus too; the
+  /// dividers and the Categories submenu do nothing here.
+  public func choose(_ item: ShelfCardMenu.Item, on id: Clip.ID) {
+    switch item {
+    case .host(let action): pick(action.id, on: id)
+    case .pin: togglePin(id)
+    case .favourite: toggleFavourite(id)
+    case .divider, .categories: break
+    }
   }
 
   // MARK: - Notice (S16)

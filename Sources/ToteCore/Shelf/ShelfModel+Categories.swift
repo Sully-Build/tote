@@ -22,6 +22,29 @@ public struct ShelfCardMenu: Sendable, Equatable {
   public var favouriteTitle: String
   /// Every category in shelf order, ticked where the clip is in it.
   public var categories: [Category]
+  /// The host actions this card offers now, in the host's order (S16).
+  public var hostActions: [ShelfHostAction] = []
+
+  /// One entry of the menu, in the order the view draws it (S16 review
+  /// round 3: the composition is decided here, not in the view).
+  public enum Item: Sendable, Equatable {
+    /// Sends the clip to the host, through `ShelfModel.pick` and its guard.
+    case host(ShelfHostAction)
+    case pin(title: String)
+    case favourite(title: String)
+    case divider
+    /// The "Categories" submenu: `categories` plus "New Category…".
+    case categories
+  }
+
+  /// The host's actions for the card first, a divider only when there are
+  /// any, then Pin, Favorite, a divider and Categories.
+  public var items: [Item] {
+    let host = hostActions.map(Item.host)
+    return host + (host.isEmpty ? [] : [.divider]) + [
+      .pin(title: pinTitle), .favourite(title: favouriteTitle), .divider, .categories,
+    ]
+  }
 }
 
 /// Categories, pins and favourites (BUILD_PLAN S12). Every change writes to
@@ -171,7 +194,7 @@ extension ShelfModel {
       categories: categories.map {
         ShelfCardMenu.Category(
           id: $0.id, name: $0.name, color: $0.color, isMember: member.contains($0.id))
-      })
+      }, hostActions: actions(for: id))
   }
 
   /// Puts the clip in the category, or takes it out when it is in it.
