@@ -31,7 +31,9 @@ public enum PasteRequest: Sendable {
 
 /// What a paste or copy did. No case holds content (AGENTS.md rule 7).
 public enum PasteResult: Sendable, Equatable {
-  /// Written, and Cmd+V is on its way to the app in front.
+  /// Written, and Cmd+V is on its way to the app in front: once Tote's
+  /// windows give up key focus, or never if they keep it too long
+  /// (`Paster.keyFocusWaitLimit`).
   case pasted
   /// Written; the user asked for a copy only.
   case copied
@@ -73,20 +75,37 @@ extension PasteResult {
 /// system is behind the three protocols.
 ///
 /// Order for a paste: write the clip (marked as own), return so the caller
-/// closes the notch, then send Cmd+V after `keystrokeDelay`. The notch panel
-/// can be the key window; Cmd+V sent while it is would go to Tote, not to
-/// the app the user wants to paste into.
+/// closes the notch, then send Cmd+V once Tote holds no key focus, plus
+/// `keystrokeDelay`. The open notch panel is the key window after a click
+/// or Enter in the shelf; Cmd+V sent while it is goes to Tote, not to the
+/// app the user wants to paste into, and macOS beeps (B1). The panel lets
+/// go on a later main-actor turn (the notch closes through observation), so
+/// a fixed delay alone cannot promise the order; `keyFocus` can.
 @MainActor public final class Paster {
-  /// Time for the closing notch panel to give key focus back to the app in
-  /// front before Cmd+V is sent.
+  /// Settle time after Tote holds no key focus (at once, when it held none)
+  /// before Cmd+V is sent. Not what makes the order right: the release
+  /// signal is. It gives the window server a moment to move keyboard focus
+  /// back to the app in front, and keeps the Ctrl+Cmd+digit path (no panel)
+  /// as it was.
   public static let keystrokeDelay: Duration = .milliseconds(50)
+  /// The longest a paste waits for Tote to give up key focus. The release
+  /// normally comes on the next main-actor turn; this only bounds a release
+  /// that never comes. After it, no Cmd+V is sent (`onKeystrokeSkipped`).
+  public static let keyFocusWaitLimit: Duration = .milliseconds(500)
+
+  /// Tote's windows. `nil`: Tote has none (headless), so never holds key.
+  public weak var keyFocus: (any KeyFocusHolder)?
+  /// Called when a paste's Cmd+V was not sent because Tote kept key focus
+  /// past `keyFocusWaitLimit`.
+  public var onKeystrokeSkipped: (@MainActor () -> Void)?
 
   private let pasteboard: any PasteboardWriter
   private let keystroke: any PasteKeystroke
   private let accessibility: any AccessibilityAccess
   private let scheduler: any NotchScheduler
 
-  private var pendingKeystroke: (any NotchCancellable)?
+  /// The Cmd+V on its way: the wait for key focus, its limit, the delay.
+  private var pendingKeystroke: [any NotchCancellable] = []
   /// A paste could only copy, and no paste has worked since.
   private var pasteFellBackToCopy = false
   private var askedForAccess = false
@@ -131,8 +150,7 @@ extension PasteResult {
     }
     // A Cmd+V still waiting belongs to the last write; this write replaces
     // what it would paste.
-    pendingKeystroke?.cancel()
-    pendingKeystroke = nil
+    cancelPendingKeystroke()
     guard pasteboard.writeOwn(items) else { return .writeFailed }
     guard request == .paste else { return .copied }
 
@@ -148,10 +166,42 @@ extension PasteResult {
       return .copiedNeedsAccessibility
     }
     pasteFellBackToCopy = false
-    pendingKeystroke = scheduler.schedule(after: Self.keystrokeDelay) { [weak self] in
-      self?.pendingKeystroke = nil
-      self?.keystroke.post()
-    }
+    sendKeystrokeOnceKeyFocusIsFree()
     return .pasted
+  }
+
+  /// B1: Cmd+V only once no Tote window is key. A bounded wait: if Tote
+  /// keeps key focus past `keyFocusWaitLimit`, no Cmd+V is sent at all.
+  /// Posting it anyway would beep in Tote's panel, or paste into the
+  /// shelf's search field; the clip is already on the clipboard, so ⌘V by
+  /// hand still works.
+  private func sendKeystrokeOnceKeyFocusIsFree() {
+    guard let keyFocus, keyFocus.holdsKeyFocus else { return sendKeystrokeAfterDelay() }
+    pendingKeystroke.append(
+      scheduler.schedule(after: Self.keyFocusWaitLimit) { [weak self] in
+        guard let self else { return }
+        self.cancelPendingKeystroke()
+        self.onKeystrokeSkipped?()
+      })
+    pendingKeystroke.append(
+      keyFocus.whenKeyFocusReleased { [weak self] in
+        guard let self else { return }
+        // Stops the limit; this wait is done.
+        self.cancelPendingKeystroke()
+        self.sendKeystrokeAfterDelay()
+      })
+  }
+
+  private func sendKeystrokeAfterDelay() {
+    pendingKeystroke.append(
+      scheduler.schedule(after: Self.keystrokeDelay) { [weak self] in
+        self?.pendingKeystroke.removeAll()
+        self?.keystroke.post()
+      })
+  }
+
+  private func cancelPendingKeystroke() {
+    for pending in pendingKeystroke { pending.cancel() }
+    pendingKeystroke.removeAll()
   }
 }

@@ -8,9 +8,14 @@ import Foundation
   enum Entry: Equatable {
     case write([CapturedCopy.Item])
     case keystroke
+    /// Cmd+V posted while a Tote window was key: it reaches Tote's panel,
+    /// not the app in front, and macOS beeps (B1).
+    case keystrokeIntoTote
     case accessPrompt
   }
   var entries: [Entry] = []
+  /// Whether a Tote window is key now (`FakeKeyFocus`).
+  var toteHoldsKeyFocus = false
 
   var writes: [[CapturedCopy.Item]] {
     entries.compactMap { if case .write(let items) = $0 { items } else { nil } }
@@ -35,7 +40,34 @@ import Foundation
 @MainActor final class FakePasteKeystroke: PasteKeystroke {
   let log: PasteLog
   init(log: PasteLog) { self.log = log }
-  func post() { log.entries.append(.keystroke) }
+  func post() { log.entries.append(log.toteHoldsKeyFocus ? .keystrokeIntoTote : .keystroke) }
+}
+
+/// Stands in for the notch windows' key focus. Never touches a window.
+@MainActor final class FakeKeyFocus: KeyFocusHolder {
+  let log: PasteLog
+  let waiters = KeyFocusWaiters()
+  init(log: PasteLog, holds: Bool = false) {
+    self.log = log
+    log.toteHoldsKeyFocus = holds
+  }
+
+  var holdsKeyFocus: Bool { log.toteHoldsKeyFocus }
+
+  func whenKeyFocusReleased(_ released: @escaping @MainActor () -> Void)
+    -> any NotchCancellable
+  {
+    waiters.add(released)
+  }
+
+  /// The notch panel orders out: no Tote window is key any more.
+  func release() {
+    log.toteHoldsKeyFocus = false
+    waiters.check(holdsKeyFocus: false)
+  }
+
+  /// The shelf opens and its panel takes key.
+  func take() { log.toteHoldsKeyFocus = true }
 }
 
 /// Stands in for the Accessibility permission. Never reads or asks macOS.
@@ -56,13 +88,24 @@ import Foundation
   let keystroke: FakePasteKeystroke
   let access: FakeAccessibility
   let scheduler = FakeScheduler()
+  let focus: FakeKeyFocus
   let paster: Paster
+  /// Times the paster gave up waiting for key focus.
+  let skipped = Counter()
 
-  init(trusted: Bool) {
+  @MainActor final class Counter { var value = 0 }
+
+  /// `toteHoldsKey`: the open notch panel is key when the paste starts, as
+  /// after a click on a card or Enter in the shelf.
+  init(trusted: Bool, toteHoldsKey: Bool = false) {
     writer = FakePasteboardWriter(log: log)
     keystroke = FakePasteKeystroke(log: log)
     access = FakeAccessibility(log: log, trusted: trusted)
+    focus = FakeKeyFocus(log: log, holds: toteHoldsKey)
     paster = Paster(
       pasteboard: writer, keystroke: keystroke, accessibility: access, scheduler: scheduler)
+    paster.keyFocus = focus
+    let skipped = skipped
+    paster.onKeystrokeSkipped = { skipped.value += 1 }
   }
 }
