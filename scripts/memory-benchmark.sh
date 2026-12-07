@@ -7,8 +7,8 @@
 # seeds a temp folder once with 10,000 clips (screenshots, long texts, file
 # copies; see Sources/ToteMemoryBenchmark/Seeder.swift), then measures
 # fresh processes over copies of it and prints, for each state, the median
-# physical footprint (what Activity Monitor shows as "Memory") and the
-# spread (lowest to highest).
+# physical footprint (what Activity Monitor shows as "Memory"), the spread
+# (highest minus lowest) and each run's number.
 #
 # Usage:  scripts/memory-benchmark.sh [--inspect <dir>]
 #   --inspect <dir>  one more run that keeps `footprint`, `vmmap --summary`
@@ -108,7 +108,8 @@ const runs = process.argv.slice(2).map((file) =>
   fs.readFileSync(file, "utf8").split("\n").filter((line) => line.startsWith("RESULT|"))
     .map((line) => {
       const [, id, label, ...fields] = line.split("|");
-      return { id, label, ...Object.fromEntries(fields.map((f) => f.split("=")).map(([k, v]) => [k, Number(v)])) };
+      const values = Object.fromEntries(fields.map((field) => field.split("=")).map(([k, v]) => [k, Number(v)]));
+      return { id, label, ...values };
     }));
 const mb = (bytes) => (bytes / 1048576).toFixed(1);
 const median = (values) => {
@@ -116,17 +117,21 @@ const median = (values) => {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
-console.log(`\nPhysical footprint, ${runs.length} runs (MB; median, then lowest to highest)\n`);
-console.log("| state | footprint | spread | malloc in use | cards | card text | pictures in cache |");
-console.log("|---|---|---|---|---|---|---|");
+const runHeads = runs.map((_, index) => `run ${index + 1}`);
+console.log(`\nPhysical footprint in MB (Activity Monitor's "Memory"), ${runs.length} runs\n`);
+console.log(`| state | median | spread | ${runHeads.join(" | ")} | malloc in use | cards | card text | thumbnails | file pictures |`);
+console.log(`|---|---|---|${runHeads.map(() => "---").join("|")}|---|---|---|---|---|`);
 for (const state of runs[0]) {
-  const rows = runs.map((run) => run.find((row) => row.id === state.id)).filter(Boolean);
+  const rows = runs.map((run) => run.find((row) => row.id === state.id));
+  if (rows.some((row) => !row)) continue;
   const all = (key) => rows.map((row) => row[key]);
   const foot = all("footprint");
+  const pictures = (count, bytes) => `${median(all(count))} (${mb(median(all(bytes)))} MB)`;
   console.log(
-    `| ${state.id} ${state.label} | ${mb(median(foot))} | ${mb(Math.min(...foot))} to ${mb(Math.max(...foot))} ` +
-      `| ${mb(median(all("malloc")))} | ${median(all("cards"))} | ${mb(median(all("cardText")))} ` +
-      `| ${median(all("pictures"))} (${mb(median(all("pictureBytes")))} MB) |`);
+    `| ${state.id} ${state.label} | ${mb(median(foot))} | ${mb(Math.max(...foot) - Math.min(...foot))} ` +
+      `| ${foot.map(mb).join(" | ")} | ${mb(median(all("malloc")))} | ${median(all("cards"))} ` +
+      `| ${mb(median(all("cardText")))} | ${pictures("thumbnails", "thumbnailBytes")} ` +
+      `| ${pictures("filePictures", "filePictureBytes")} |`);
 }
 NODE
 
