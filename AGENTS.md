@@ -97,9 +97,11 @@ example/               dev/test Electron app. Never published.
   `expectWithinBudget` (`Tests/ToteCoreTests/Support/TimeBudget.swift`) with
   a budget about 10 times the body's time in a full `swift test` run, and
   never under 250 ms (the helper fails a lower one). A budget catches a
-  blow-up (seconds, or 10 times slower), not load noise. A regex over clip
-  text must run in linear time, or only on input with a small fixed size
-  limit.
+  blow-up (seconds, or 10 times slower), not load noise. Budgets count the
+  body's CPU time, never wall time, so machine load cannot fail them. Check
+  "reads too much" with a read-size check (`StoreWorkMeter`, prefix sizes),
+  not a time. A regex over clip text must run in linear time, or only on
+  input with a small fixed size limit.
 - npm client tests run against the fake helper, never the real one.
 - Things a test cannot check (real paste into another app, hotkeys, notch
   position on real hardware, drag-out) get a short manual checklist in the PR.
