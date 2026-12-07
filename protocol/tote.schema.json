@@ -279,6 +279,10 @@
           "$ref": "#/$defs/Shortcuts",
           "description": "Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10 clips)."
         },
+        "screenshotHistory": {
+          "type": "boolean",
+          "description": "Save each screenshot macOS writes to its screenshot folder as a clip. Absent or false: off, and the helper never reads that folder (it is often the Desktop, which macOS guards with a permission prompt). Screenshots copied to the clipboard are captured either way."
+        },
         "theme": {
           "$ref": "#/$defs/Theme",
           "description": "The host's look for the notch (DESIGN.md decision 25). Absent: Tote's own look."

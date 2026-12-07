@@ -148,6 +148,27 @@ import Testing
     assertShelf(model, named: "actions-no-quick-note")
   }
 
+  /// The preview panel offers the clip's host actions right of the type
+  /// chip: two as labelled buttons, the rest behind "more" (S16 after S11).
+  @Test func previewWithHostActions() {
+    let text = "Ship the shelf on Friday.\nThen the preview panel, then drag-out."
+    let preview = ShelfPreview(
+      card: ShelfPreviewSnapshotTests.card(.text, text),
+      detail: ShelfPreviewSnapshotTests.text(text), failed: false,
+      categories: ShelfPreviewSnapshotTests.categories)
+    let attach = ShelfHostAction(id: "attach", label: "Attach to ticket", kinds: nil)
+    for (name, theme, actions) in [
+      ("preview-actions", HostTheme.tote, [Self.sendToChat, Self.quickNote, attach]),
+      ("preview-actions-coral", Self.coral, [Self.sendToChat]),
+    ] {
+      let view = ShelfPreviewView(
+        preview: preview, theme: ShelfTheme(host: theme), actions: actions)
+      assertSnapshot(
+        of: SnapshotRenderer.image(of: view, size: ShelfPreviewSnapshotTests.size),
+        as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "host")
+    }
+  }
+
   @Test func cardsWithAndWithoutActions() {
     let resources = ShelfFixtures.resources
     let size = CGSize(

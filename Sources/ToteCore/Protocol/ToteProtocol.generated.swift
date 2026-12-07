@@ -759,6 +759,12 @@ extension ToteProtocol {
     /// Ctrl+Cmd+1 to 0 paste the last 10 clips).
     public var shortcuts: Shortcuts?
 
+    /// Save each screenshot macOS writes to its screenshot folder as a clip.
+    /// Absent or false: off, and the helper never reads that folder (it is often
+    /// the Desktop, which macOS guards with a permission prompt). Screenshots
+    /// copied to the clipboard are captured either way.
+    public var screenshotHistory: Bool?
+
     /// The host's look for the notch (DESIGN.md decision 25). Absent: Tote's own
     /// look.
     public var theme: Theme?
@@ -767,7 +773,7 @@ extension ToteProtocol {
     public init(
       paused: Bool, retention: Retention, maxItemSizeMB: Int? = nil, ignoredApps: [String],
       skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting],
-      shortcuts: Shortcuts? = nil, theme: Theme? = nil
+      shortcuts: Shortcuts? = nil, screenshotHistory: Bool? = nil, theme: Theme? = nil
     ) {
       self.paused = paused
       self.retention = retention
@@ -777,6 +783,7 @@ extension ToteProtocol {
       self.clickAction = clickAction
       self.screens = screens
       self.shortcuts = shortcuts
+      self.screenshotHistory = screenshotHistory
       self.theme = theme
     }
 
@@ -789,6 +796,7 @@ extension ToteProtocol {
       case clickAction
       case screens
       case shortcuts
+      case screenshotHistory
       case theme
     }
 
@@ -802,6 +810,7 @@ extension ToteProtocol {
       self.clickAction = try container.decode(ClickAction.self, forKey: .clickAction)
       self.screens = try container.decode([ScreenSetting].self, forKey: .screens)
       self.shortcuts = try container.decodeIfPresent(Shortcuts.self, forKey: .shortcuts)
+      self.screenshotHistory = try container.decodeIfPresent(Bool.self, forKey: .screenshotHistory)
       self.theme = try container.decodeIfPresent(Theme.self, forKey: .theme)
     }
 
@@ -815,6 +824,7 @@ extension ToteProtocol {
       try container.encode(clickAction, forKey: .clickAction)
       try container.encode(screens, forKey: .screens)
       try container.encodeIfPresent(shortcuts, forKey: .shortcuts)
+      try container.encodeIfPresent(screenshotHistory, forKey: .screenshotHistory)
       try container.encodeIfPresent(theme, forKey: .theme)
     }
   }

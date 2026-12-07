@@ -560,6 +560,13 @@ export interface Settings {
    */
   shortcuts?: Shortcuts;
   /**
+   * Save each screenshot macOS writes to its screenshot folder as a clip.
+   * Absent or false: off, and the helper never reads that folder (it is
+   * often the Desktop, which macOS guards with a permission prompt).
+   * Screenshots copied to the clipboard are captured either way.
+   */
+  screenshotHistory?: boolean;
+  /**
    * The host's look for the notch (DESIGN.md decision 25). Absent: Tote's
    * own look.
    */
@@ -585,6 +592,9 @@ export function decodeSettings(value: unknown, path = "$"): Settings {
     ...(object["shortcuts"] == null
       ? {}
       : { shortcuts: decodeShortcuts(object["shortcuts"], `${path}.shortcuts`) }),
+    ...(object["screenshotHistory"] == null
+      ? {}
+      : { screenshotHistory: readBoolean(object["screenshotHistory"], `${path}.screenshotHistory`) }),
     ...(object["theme"] == null
       ? {}
       : { theme: decodeTheme(object["theme"], `${path}.theme`) }),
