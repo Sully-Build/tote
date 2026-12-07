@@ -29,7 +29,7 @@ let minimumTimeBudget = Duration.milliseconds(250)
 /// thread's CPU time is the body's work. Work the body hands to another
 /// thread and waits for is not counted; every body checked today does its
 /// work on the calling thread (SQLite through GRDB's `DatabaseQueue` runs
-/// there too), and the mutations in `run/items/ENV-4.md` prove each one.
+/// there too); ENV-4 compared thread and process CPU time per site.
 ///
 /// The body runs once, with no retry: many bodies write to a store, and a
 /// second run of those would be fast for the wrong reason and hide a real
