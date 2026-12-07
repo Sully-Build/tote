@@ -35,6 +35,9 @@ final class FakeShelfSource: ShelfSource {
     /// `items`), and ids handed out alone (`ids`).
     var itemsRead = 0
     var idsRead = 0
+    /// R14d review 1: `items` calls wait until `releaseItems()`.
+    var holdingItems = false
+    var heldItems: [CheckedContinuation<Void, Never>] = []
   }
 
   /// A write the shelf asked for, in order (S12).
@@ -207,8 +210,36 @@ final class FakeShelfSource: ShelfSource {
     }
   }
 
+  /// From now on, `items` calls wait until `releaseItems()`.
+  func holdItems() { state.withLock { $0.holdingItems = true } }
+
+  func waitForHeldItems(_ count: Int) async {
+    while state.withLock({ $0.heldItems.count }) < count {
+      await Task.yield()
+    }
+  }
+
+  func releaseItems() {
+    let held = state.withLock { state in
+      defer {
+        state.heldItems.removeAll()
+        state.holdingItems = false
+      }
+      return state.heldItems
+    }
+    for continuation in held { continuation.resume() }
+  }
+
   func items(_ ids: [Clip.ID]) async throws -> [ShelfItem] {
-    try state.withLockUnchecked { state in
+    await withCheckedContinuation { continuation in
+      let parked = state.withLock { state -> Bool in
+        guard state.holdingItems else { return false }
+        state.heldItems.append(continuation)
+        return true
+      }
+      if !parked { continuation.resume() }
+    }
+    return try state.withLockUnchecked { state in
       if state.failing { throw Failure() }
       let wanted = Set(ids)
       let clips = state.clips.filter { wanted.contains($0.id) }

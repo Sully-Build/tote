@@ -341,6 +341,29 @@ import Testing
     #expect(card(200) == nil)
   }
 
+  /// The same race, later: the delete lands while a refresh is reading a
+  /// card the shelf had starred. The store (its delete still running)
+  /// hands the clip back; the merge must leave it out (mutation K1).
+  @Test func aCardDeletedWhileItIsReadAgainDoesNotComeBack() async {
+    await open(Self.clips(300), loaded: 240)
+    source.changeClips { clips in
+      if let index = clips.firstIndex(where: { $0.id == 200 }) { clips[index].isFavourite = true }
+      clips.append(Self.clip(301, age: 0))
+    }
+    source.holdItems()
+    model.refresh(changed: [200])
+    await source.waitForHeldItems(1)
+    source.holdDeletes()
+    model.delete(200)
+    await source.waitForHeldDeletes(1)
+    source.releaseItems()
+    await untilObserved { model.cards.first?.id == 301 }
+    #expect(card(200) == nil)
+    source.releaseDeletes()
+    await model.settle()
+    #expect(card(200) == nil)
+  }
+
   /// R6: Undo after the same content was copied again in the window puts
   /// the star back on the new copy (another id, at the top), and the old
   /// card stays away.
