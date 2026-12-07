@@ -34,3 +34,25 @@ func expectWithinBudget<T>(
   }
   return result
 }
+
+/// `expectWithinBudget` for an async body (W2: the Vision gate's queue).
+/// A separate name, so the sync helper's callers in async tests do not
+/// switch to this overload and need an `await`.
+@discardableResult
+func expectWithinAsyncBudget<T>(
+  _ budget: Duration,
+  sourceLocation: SourceLocation = #_sourceLocation,
+  _ body: () async throws -> T
+) async rethrows -> T {
+  let clock = ContinuousClock()
+  let start = clock.now
+  let result = try await body()
+  let elapsed = clock.now - start
+  if elapsed > budget {
+    Issue.record(
+      "took \(elapsed), over the budget of \(budget)",
+      sourceLocation: sourceLocation
+    )
+  }
+  return result
+}
