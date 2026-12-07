@@ -160,9 +160,14 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// "invoice" that the user typed after it.
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var loadingMore = false
+  /// Between `opened()` and `closed()`. A refresh while closed reads
+  /// nothing: the next `opened()` loads the newest clips anyway.
+  @ObservationIgnored private var isOpen = false
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
   @ObservationIgnored private var noticeLedger: (any NoticeLedger)?
+  /// Cards built since start, so tests can see what a reload costs.
+  @ObservationIgnored private(set) var cardsBuilt = 0
 
   /// `preview` reads the preview panel's details; without one, a source
   /// that is also a `ClipPreviewSource` (the store's) serves both.
@@ -182,6 +187,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    isOpen = true
     noticeHiddenThisOpen = false
     focus = .cards
     size = .shelf
@@ -196,9 +202,28 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
   }
 
+  /// The notch closed. Keeps only the first page, so the cards the user
+  /// scrolled to do not stay in memory, and stops any load still running,
+  /// which would put the dropped pages back. Without this, every later copy
+  /// in any app reloaded and rebuilt all those cards on the main actor
+  /// (audit finding 4: about 177 ms at 10,000 cards). The first page stays,
+  /// so the next open shows cards at once while it loads again.
+  public func closed() {
+    isOpen = false
+    generation += 1
+    loadingMore = false
+    next = nil
+    guard items.count > Self.pageSize else { return }
+    items.removeSubrange(Self.pageSize...)
+    entries.removeSubrange(Self.pageSize...)
+    followEntries(keepSelection: true)
+  }
+
   /// Loads again and keeps the selected card if it is still there. Call it
   /// when the history changes under the shelf (a new copy, a deletion).
+  /// While the notch is closed it does nothing: `opened()` loads again.
   public func refresh() {
+    guard isOpen else { return }
     reload(keepSelection: true)
   }
 
@@ -288,10 +313,31 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
   }
 
+  /// A refresh (`keepSelection`) reuses the card of every item that did not
+  /// change: a copy made with the shelf open must not rebuild the thousands
+  /// of cards the user scrolled to.
   private func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
+    var known: [Clip.ID: (item: ShelfItem, card: ShelfCard)] = [:]
+    if keepSelection {
+      known.reserveCapacity(self.items.count)
+      for (item, entry) in zip(self.items, entries) { known[item.clip.id] = (item, entry.card) }
+    }
     self.items = items
     self.next = next
-    let entries = Self.entries(for: items, slots: slots, now: now(), calendar: calendar)
+    var built = 0
+    let entries = Self.entries(
+      for: items, slots: slots, now: now(), calendar: calendar,
+      reusing: { item, now, slot in
+        guard let old = known[item.clip.id], old.item == item,
+          old.card.shortcut == slot?.label,
+          old.card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
+        else {
+          built += 1
+          return nil
+        }
+        return old.card
+      })
+    cardsBuilt += built
     self.entries = entries
     followEntries(keepSelection: keepSelection)
   }
@@ -308,6 +354,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
     items += added
     self.next = next
+    cardsBuilt += added.count
     entries += Self.entries(
       for: added, after: lastDay, slots: slots, now: now, calendar: calendar)
     followEntries(keepSelection: true)
@@ -337,17 +384,20 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The cards of `items` in order, with a day header on the first card of
   /// each day. Plain and synchronous, so its cost can be measured alone.
   /// `after` is the day of the card before the first item, so a page that
-  /// goes on with that day gets no second header.
+  /// goes on with that day gets no second header. `reusing` returns a card
+  /// already built for the item, or `nil` to build one.
   nonisolated static func entries(
     for items: [ShelfItem], after previousDay: ShelfSectionDay? = nil,
-    slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar
+    slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar,
+    reusing: (ShelfItem, Date, QuickPasteSlot?) -> ShelfCard? = { _, _, _ in nil }
   ) -> [ShelfEntry] {
     var entries: [ShelfEntry] = []
     entries.reserveCapacity(items.count)
     var day = previousDay
     for item in items {
       let itemDay = ShelfSectionDay(for: item.clip.copiedAt, now: now, calendar: calendar)
-      let card = ShelfCard(item, now: now, slot: slots[item.clip.id])
+      let slot = slots[item.clip.id]
+      let card = reusing(item, now, slot) ?? ShelfCard(item, now: now, slot: slot)
       entries.append(ShelfEntry(card: card, sectionTitle: itemDay == day ? nil : itemDay.title))
       day = itemDay
     }
