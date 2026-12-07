@@ -1,0 +1,15 @@
+{
+  "name": "tote-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Dev and test Electron app that embeds Tote. Never published.",
+  "license": "MIT",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  }
+}
