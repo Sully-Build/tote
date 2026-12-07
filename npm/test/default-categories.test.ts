@@ -191,6 +191,23 @@ test("default categories the helper refuses are reported as an error event", asy
   assert.equal(tote.status().state, "running");
 });
 
+/**
+ * Starts Tote with a list it must refuse. If `startTote` takes it (a
+ * broken check), the client it returns is stopped at once, so the test
+ * fails in a second instead of leaving a helper that keeps the run alive.
+ */
+function startRefused(categories: unknown): void {
+  const tote = startToteWith(
+    {
+      helperPath: fakeHelper,
+      dataDir: dataDirWith(),
+      defaultCategories: categories as DefaultCategory[],
+    },
+    fast,
+  );
+  void tote.stop();
+}
+
 const tooMany = Array.from({ length: 13 }, (_, index) => ({
   id: `d${index}`,
   name: `Name ${index}`,
@@ -257,18 +274,11 @@ for (const [name, categories, message] of [
   ],
 ] as const) {
   test(`startTote refuses default categories with ${name}, naming the field`, () => {
-    assert.throws(
-      () =>
-        startToteWith(
-          {
-            helperPath: fakeHelper,
-            dataDir: root,
-            defaultCategories: categories as unknown as DefaultCategory[],
-          },
-          fast,
-        ),
-      { name: "ToteError", code: "badOptions", message },
-    );
+    assert.throws(() => startRefused(categories), {
+      name: "ToteError",
+      code: "badOptions",
+      message,
+    });
   });
 }
 
@@ -299,15 +309,7 @@ test("a refusal never repeats the host's id or name", () => {
     ],
   ]) {
     assert.throws(
-      () =>
-        startToteWith(
-          {
-            helperPath: fakeHelper,
-            dataDir: root,
-            defaultCategories: categories as DefaultCategory[],
-          },
-          fast,
-        ),
+      () => startRefused(categories),
       (error: Error) => !error.message.toLowerCase().includes("secret"),
     );
   }

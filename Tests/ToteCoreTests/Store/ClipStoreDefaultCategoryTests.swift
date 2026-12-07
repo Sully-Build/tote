@@ -150,7 +150,8 @@ import Testing
   }
 
   /// A history from before R5 gets an empty record and keeps its
-  /// categories; a default named like one of them is not added twice.
+  /// categories and their clips; a default named like one of them is not
+  /// added twice.
   @Test func aHistoryFromBeforeDefaultsKeepsItsCategories() throws {
     try StoreFixtures.withTemporaryFolder { folder in
       do {
@@ -160,10 +161,18 @@ import Testing
         try old.write { db in
           try db.execute(
             sql: "INSERT INTO categories (name, position, color) VALUES ('Prompts', 0, 'red')")
+          try db.execute(
+            sql: """
+              INSERT INTO clips (content_hash, kind, text, copied_at)
+              VALUES ('hash-kept', 'text', 'kept across the upgrade', 1800000000)
+              """)
+          try db.execute(sql: "INSERT INTO clip_categories (clip_id, category_id) VALUES (1, 1)")
         }
       }
 
       let store = try ClipStore(dataDir: folder)
+      #expect(try store.clipCount() == 1)
+      #expect(try store.clipIDs(in: 1) == [1])
 
       #expect(try store.seenDefaultCategoryIDs().isEmpty)
       #expect(try store.addDefaultCategories([Self.prompts, Self.snippets]) == ["snippets"])
@@ -171,6 +180,8 @@ import Testing
         try store.categories().map { "\($0.name) \($0.color?.rawValue ?? "-")" } == [
           "Prompts red", "Snippets teal",
         ])
+      #expect(try store.clipIDs(in: 1) == [1])
+      #expect(try store.categoryIDs(of: 1) == [1])
     }
   }
 }
