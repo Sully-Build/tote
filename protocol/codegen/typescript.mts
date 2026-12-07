@@ -5,7 +5,7 @@
 // optional field, unknown keys are dropped, and anything else that does not
 // match the schema throws a ProtocolDecodeError.
 
-import { type Def, type EnumDef, type FieldType, type Model, type ObjectDef, type UnionDef, wrap } from "./model.mts";
+import { type Def, type EnumDef, type FieldType, type Model, type ObjectDef, type UnionDef, versionDoc, wrap } from "./model.mts";
 
 const docWidth = 76;
 /** Prettier's default print width; long lines are broken the way it would. */
@@ -45,7 +45,9 @@ function tsType(type: FieldType): string {
 function reader(type: FieldType, value: string, path: string): string {
   switch (type.kind) {
     case "string":
-      return `readString(${value}, ${path})`;
+      return type.maxLength === undefined
+        ? `readString(${value}, ${path})`
+        : `readString(${value}, ${path}, ${type.maxLength})`;
     case "integer":
       return `readInteger(${value}, ${path})`;
     case "boolean":
@@ -180,8 +182,9 @@ export class ProtocolDecodeError extends Error {
   /** Where the bad field is, for example "$.status.clipCount". */
   readonly path: string;
 
-  constructor(path: string, expected: string, found: unknown) {
-    super(\`\${path}: expected \${expected}, found \${kindOf(found)}\`);
+  /** \`found\` describes the kind of value found, never the value itself. */
+  constructor(path: string, expected: string, found: string) {
+    super(\`\${path}: expected \${expected}, found \${found}\`);
     this.path = path;
   }
 }
@@ -195,7 +198,7 @@ function kindOf(value: unknown): string {
 }
 
 function fail(path: string, expected: string, found: unknown): never {
-  throw new ProtocolDecodeError(path, expected, found);
+  throw new ProtocolDecodeError(path, expected, kindOf(found));
 }
 
 function readObject(value: unknown, path: string): Record<string, unknown> {
@@ -205,8 +208,13 @@ function readObject(value: unknown, path: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function readString(value: unknown, path: string): string {
-  return typeof value === "string" ? value : fail(path, "a string", value);
+/** maxLength counts UTF-16 code units (\`length\`), the same unit Swift's \`utf16.count\` checks. */
+function readString(value: unknown, path: string, maxLength?: number): string {
+  if (typeof value !== "string") return fail(path, "a string", value);
+  if (maxLength !== undefined && value.length > maxLength) {
+    throw new ProtocolDecodeError(path, \`at most \${maxLength} UTF-16 code units\`, "a longer string");
+  }
+  return value;
 }
 
 /** Integers beyond 2^53 cannot cross JSON into JavaScript exactly, so they are refused. */
@@ -244,10 +252,7 @@ export function typescriptSource(model: Model, schemaPath: string): string {
       ...wrap(`${model.title}. ${model.description}`, docWidth).map((line) => `// ${line}`),
     ],
     [
-      ...doc(
-        "The protocol version (`x-protocol-version` in the schema). The helper sends it in `hello`; the host stops a helper whose version differs.",
-        "",
-      ),
+      ...doc(versionDoc, ""),
       `export const PROTOCOL_VERSION = ${model.version};`,
     ],
     ...model.defs.map((def) => definition(def, objects)),

@@ -158,6 +158,14 @@ describe("readModel", () => {
     assert.equal(readModel(minimal()).defs.length, 2);
   });
 
+  test("keeps maxLength on a string field", () => {
+    const schema = minimal();
+    schema.$defs.Ping.properties.id.maxLength = 64;
+    const ping = readModel(schema).defs.find((def) => def.name === "Ping");
+    assert.ok(ping?.kind === "object");
+    assert.deepEqual(ping.fields[0]?.type, { kind: "string", maxLength: 64 });
+  });
+
   // One row per rule. Each mutation breaks exactly one rule of the subset.
   const rejected: [name: string, mutate: (schema: Record<string, any>) => void, error: RegExp][] = [
     ["unknown root keyword", (s) => (s["oneOf"] = []), /keyword "oneOf" is not supported/],
@@ -169,7 +177,19 @@ describe("readModel", () => {
       (s) => delete s.$defs.Ping.properties.id.description,
       /properties\.id: needs a non-empty "description"/,
     ],
-    ["unsupported keyword on a property", (s) => (s.$defs.Ping.properties.id.maxLength = 9), /"maxLength"/],
+    ["unsupported keyword on a property", (s) => (s.$defs.Ping.properties.id.minLength = 9), /"minLength"/],
+    [
+      "maxLength on a non-string",
+      (s) => (s.$defs.Ping.properties.n = { type: "integer", maxLength: 9, description: "x" }),
+      /"maxLength"/,
+    ],
+    ["maxLength of zero", (s) => (s.$defs.Ping.properties.id.maxLength = 0), /maxLength must be a whole number from 1/],
+    ["fractional maxLength", (s) => (s.$defs.Ping.properties.id.maxLength = 1.5), /maxLength must be a whole number from 1/],
+    [
+      "maxLength on array items",
+      (s) => (s.$defs.Ping.properties.ids = { type: "array", items: { type: "string", maxLength: 9 }, description: "x" }),
+      /"maxLength"/,
+    ],
     ["number type", (s) => (s.$defs.Ping.properties.id.type = "number"), /type must be string, integer/],
     ["nullable type list", (s) => (s.$defs.Ping.properties.id.type = ["string", "null"]), /type must be/],
     ["array without items", (s) => (s.$defs.Ping.properties.id = { type: "array", description: "x" }), /"items"/],

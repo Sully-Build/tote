@@ -2,12 +2,13 @@
 // `swift format` afterwards (see generate.mts), so this file only has to emit
 // valid Swift; the gate's `swift format lint --strict` then holds for it.
 //
-// Plain objects use synthesized Codable: optional fields decode `null` or a
-// missing key as nil and encode nil by leaving the key out, and unknown keys
-// are ignored. The TypeScript decoders follow the same three rules, so both
-// sides accept and produce the same JSON.
+// Every generated type is nested in `enum ToteProtocol` (ToteProtocol.Clip,
+// ToteProtocol.Settings, ...). ToteCore's own models (the stored clip, the
+// rules) live in the same module, and wire types must not take their names:
+// a wire type changes only with a protocol version, a domain model whenever
+// the logic needs it. The helper maps one to the other at the edge.
 
-import { type Def, type EnumDef, type FieldType, type Model, type ObjectDef, type UnionDef, caseName, swiftKeywords, wrap } from "./model.mts";
+import { type Def, type EnumDef, type FieldType, type Model, type ObjectDef, type UnionDef, caseName, swiftKeywords, versionDoc, wrap } from "./model.mts";
 
 const docWidth = 76;
 
@@ -60,27 +61,62 @@ function properties(def: ObjectDef): string[] {
   ]);
 }
 
-function plainObject(def: ObjectDef): string[] {
-  return [
-    ...doc(def.description, ""),
-    `public struct ${def.name}: ${conformances} {`,
-    ...properties(def),
-    ...initializer(def),
-    "}",
-  ];
+/** 16384 -> "16_384", the form swift-format's GroupNumericLiterals wants. */
+function swiftInteger(value: number): string {
+  return String(value).replace(/\B(?=(\d{3})+$)/g, "_");
+}
+
+/** Fields with a maxLength, and the Swift expression for their length. */
+function lengthChecks(def: ObjectDef, prefix: string): { name: string; max: number; length: string }[] {
+  return def.fields.flatMap((f) =>
+    f.type.kind === "string" && f.type.maxLength !== undefined
+      ? [
+          {
+            name: f.name,
+            max: f.type.maxLength,
+            length: f.required ? `${prefix}${f.name}.utf16.count` : `(${prefix}${f.name}?.utf16.count ?? 0)`,
+          },
+        ]
+      : [],
+  );
 }
 
 /**
- * A message struct writes and checks its own `type` key, so a struct decoded
- * on its own (not through its union) still refuses a line of another type.
+ * Every struct has hand-made Codable (not synthesized) so it can check what
+ * synthesized code cannot:
+ * - a message writes and checks its own `type` key, so a struct decoded on
+ *   its own (not through its union) still refuses a line of another type;
+ * - a string with maxLength is checked in UTF-16 code units, the unit
+ *   JavaScript's `length` counts, so both sides draw the line at the same
+ *   place. Encoding checks it too: sending longer text is a helper bug that
+ *   must not reach the host. The error carries the length, never the text.
+ * Optional fields decode `null` or a missing key as nil and encode nil by
+ * leaving the key out; unknown keys are ignored. The TypeScript decoders
+ * follow the same rules.
  */
-function messageObject(def: ObjectDef): string[] {
-  const type = def.messageType!;
+function struct(def: ObjectDef): string[] {
+  const type = def.messageType;
+  const keys = [...(type === undefined ? [] : ["type"]), ...def.fields.map((f) => f.name)];
   const decodeLines = def.fields.map((f) =>
     f.required
       ? `    self.${f.name} = try container.decode(${swiftType(f.type)}.self, forKey: .${f.name})`
       : `    self.${f.name} = try container.decodeIfPresent(${swiftType(f.type)}.self, forKey: .${f.name})`,
   );
+  const decodeChecks = lengthChecks(def, "self.").flatMap((c) => [
+    `    guard ${c.length} <= ${swiftInteger(c.max)} else {`,
+    "      throw DecodingError.dataCorruptedError(",
+    `        forKey: .${c.name}, in: container, debugDescription: "longer than ${c.max} UTF-16 code units")`,
+    "    }",
+  ]);
+  const encodeChecks = lengthChecks(def, "").flatMap((c) => [
+    `    guard ${c.length} <= ${swiftInteger(c.max)} else {`,
+    "      throw EncodingError.invalidValue(",
+    `        ${c.length},`,
+    "        EncodingError.Context(",
+    `          codingPath: encoder.codingPath + [CodingKeys.${c.name}],`,
+    `          debugDescription: "longer than ${c.max} UTF-16 code units"))`,
+    "    }",
+  ]);
   const encodeLines = def.fields.map((f) =>
     f.required
       ? `    try container.encode(${f.name}, forKey: .${f.name})`
@@ -89,30 +125,35 @@ function messageObject(def: ObjectDef): string[] {
   return [
     ...doc(def.description, ""),
     `public struct ${def.name}: ${conformances} {`,
-    "  /// The value of this message's `type` key on the wire.",
-    `  public static let messageType = ${quote(type)}`,
-    "",
+    ...(type === undefined
+      ? []
+      : ["  /// The value of this message's `type` key on the wire.", `  public static let messageType = ${quote(type)}`, ""]),
     ...properties(def),
     ...initializer(def),
     "",
     "  private enum CodingKeys: String, CodingKey {",
-    "    case type",
-    ...def.fields.map((f) => `    case ${f.name}`),
+    ...keys.map((key) => `    case ${key}`),
     "  }",
     "",
     "  public init(from decoder: any Decoder) throws {",
     "    let container = try decoder.container(keyedBy: CodingKeys.self)",
-    "    let type = try container.decode(String.self, forKey: .type)",
-    "    guard type == Self.messageType else {",
-    "      throw DecodingError.dataCorruptedError(",
-    `        forKey: .type, in: container, debugDescription: "expected type ${type.replaceAll('"', '\\"')}")`,
-    "    }",
+    ...(type === undefined
+      ? []
+      : [
+          "    let type = try container.decode(String.self, forKey: .type)",
+          "    guard type == Self.messageType else {",
+          "      throw DecodingError.dataCorruptedError(",
+          `        forKey: .type, in: container, debugDescription: "expected type ${type}")`,
+          "    }",
+        ]),
     ...decodeLines,
+    ...decodeChecks,
     "  }",
     "",
     "  public func encode(to encoder: any Encoder) throws {",
+    ...encodeChecks,
     "    var container = encoder.container(keyedBy: CodingKeys.self)",
-    "    try container.encode(Self.messageType, forKey: .type)",
+    ...(type === undefined ? [] : ["    try container.encode(Self.messageType, forKey: .type)"]),
     ...encodeLines,
     "  }",
     "}",
@@ -171,7 +212,7 @@ function union(def: UnionDef, objects: Map<string, ObjectDef>): string[] {
 function definition(def: Def, objects: Map<string, ObjectDef>): string[] {
   switch (def.kind) {
     case "object":
-      return def.messageType === undefined ? plainObject(def) : messageObject(def);
+      return struct(def);
     case "enum":
       return enumeration(def);
     case "union":
@@ -191,16 +232,14 @@ export function swiftSource(model: Model, schemaPath: string): string {
       ...wrap(`${model.title}. ${model.description}`, docWidth).map((line) => `// ${line}`),
     ],
     [
-      "/// Constants of the stdio protocol.",
+      "/// The stdio protocol: its version and every message type, as generated",
+      "/// from the schema.",
       "public enum ToteProtocol {",
-      ...doc(
-        "The protocol version (`x-protocol-version` in the schema). The helper sends it in `hello`; the host stops a helper whose version differs. Bump it on every change that an older peer cannot read.",
-        "  ",
-      ),
+      ...doc(versionDoc, "  "),
       `  public static let version = ${model.version}`,
       "}",
     ],
-    ...model.defs.map((def) => definition(def, objects)),
+    ["extension ToteProtocol {", model.defs.map((def) => definition(def, objects).join("\n")).join("\n\n"), "}"],
   ];
   return blocks.map((block) => block.join("\n")).join("\n\n") + "\n";
 }

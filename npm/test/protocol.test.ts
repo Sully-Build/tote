@@ -120,6 +120,11 @@ const helperExpected: Record<string, HelperMessage> = {
     actionId: "quick-note",
     clip: { id: "c8", kind: "text", text: 'naïve café "quoted" line one\nline two 東京 🧳 / \\', paths: [] },
   },
+  "event.action with text at the limit": {
+    type: "event.action",
+    actionId: "quick-note",
+    clip: { id: "c9", kind: "text", text: "a".repeat(16382) + "🧳", paths: [] },
+  },
   "event.error": {
     type: "event.error",
     code: "badSettings",

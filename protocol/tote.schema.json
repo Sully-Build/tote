@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Sully-Build/tote/blob/main/protocol/tote.schema.json",
   "title": "Tote stdio protocol",
-  "description": "Every message between the host (the npm client) and the Tote helper. Each message is one line of UTF-8 JSON: the host writes HostMessage lines to the helper's stdin, the helper writes HelperMessage lines to its stdout. Large data (images, files) never crosses stdio; messages carry ids, short text and file paths. Swift and TypeScript types are generated from this file by protocol/codegen; it uses only the JSON Schema subset that generator accepts.",
+  "description": "Every message between the host (the npm client) and the Tote helper. Each message is one line of UTF-8 JSON: the host writes HostMessage lines to the helper's stdin, the helper writes HelperMessage lines to its stdout. Large data (images, files) never crosses stdio; messages carry ids, short text and file paths. Swift and TypeScript types are generated from this file by protocol/codegen; it uses only the JSON Schema subset that generator accepts. Both sides refuse a message type, an enum value or a required field they do not know, so adding any of them bumps x-protocol-version. An optional field that an older peer can ignore does not.",
   "x-protocol-version": 1,
   "$defs": {
     "HostMessage": {
@@ -228,7 +228,8 @@
         "kind": { "$ref": "#/$defs/ClipKind", "description": "What the clip holds." },
         "text": {
           "type": "string",
-          "description": "The clip's plain text, if it has any. Long text is cut short; the helper sets the limit."
+          "maxLength": 16384,
+          "description": "The clip's plain text, if it has any, at most 16384 UTF-16 code units (AGENTS.md rule 4). The helper cuts longer text before it sends the clip."
         },
         "paths": {
           "type": "array",

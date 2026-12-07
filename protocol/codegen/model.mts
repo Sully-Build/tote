@@ -5,7 +5,8 @@
 // neither side makes.
 
 export type FieldType =
-  | { kind: "string" }
+  /** maxLength counts UTF-16 code units, as JavaScript's `length` does. */
+  | { kind: "string"; maxLength?: number }
   | { kind: "integer" }
   | { kind: "boolean" }
   | { kind: "ref"; name: string }
@@ -186,7 +187,17 @@ function fieldType(node: JSONObject, where: string, allowDescription: boolean): 
     return { kind: "ref", name: refName(node["$ref"], where) };
   }
   switch (node["type"]) {
-    case "string":
+    case "string": {
+      // Only a field's own string may carry maxLength, not array items, so
+      // the Swift emitter has one simple place to check it.
+      allowOnly(node, ["type", ...extra, ...(allowDescription ? ["maxLength"] : [])], where);
+      if (!("maxLength" in node)) return { kind: "string" };
+      const maxLength = node["maxLength"];
+      if (typeof maxLength !== "number" || !Number.isSafeInteger(maxLength) || maxLength < 1) {
+        throw new SchemaError(`${where}: maxLength must be a whole number from 1`);
+      }
+      return { kind: "string", maxLength };
+    }
     case "integer":
     case "boolean":
       allowOnly(node, ["type", ...extra], where);
@@ -360,6 +371,10 @@ export function caseName(messageType: string): string {
     .map((part, index) => (index === 0 ? part : part[0]!.toUpperCase() + part.slice(1)))
     .join("");
 }
+
+/** The doc comment of the version constant in both languages. */
+export const versionDoc =
+  "The protocol version (`x-protocol-version` in the schema). The helper sends it in `hello`; the host stops a helper whose version differs. Adding a message type, an enum value or a required field is a breaking change and bumps it, because both decoders refuse what they do not know.";
 
 /** Splits prose into lines of at most `width` characters. */
 export function wrap(text: string, width: number): string[] {

@@ -7,11 +7,16 @@
 // lines to its stdout. Large data (images, files) never crosses stdio;
 // messages carry ids, short text and file paths. Swift and TypeScript types
 // are generated from this file by protocol/codegen; it uses only the JSON
-// Schema subset that generator accepts.
+// Schema subset that generator accepts. Both sides refuse a message type, an
+// enum value or a required field they do not know, so adding any of them bumps
+// x-protocol-version. An optional field that an older peer can ignore does
+// not.
 
 /**
  * The protocol version (`x-protocol-version` in the schema). The helper
  * sends it in `hello`; the host stops a helper whose version differs.
+ * Adding a message type, an enum value or a required field is a breaking
+ * change and bumps it, because both decoders refuse what they do not know.
  */
 export const PROTOCOL_VERSION = 1;
 
@@ -433,8 +438,9 @@ export interface Clip {
   /** What the clip holds. */
   kind: ClipKind;
   /**
-   * The clip's plain text, if it has any. Long text is cut short; the
-   * helper sets the limit.
+   * The clip's plain text, if it has any, at most 16384 UTF-16 code units
+   * (AGENTS.md rule 4). The helper cuts longer text before it sends the
+   * clip.
    */
   text?: string;
   /** Absolute paths of the clip's image or files. Empty for text-only clips. */
@@ -454,7 +460,7 @@ export function decodeClip(value: unknown, path = "$"): Clip {
     kind: decodeClipKind(object["kind"], `${path}.kind`),
     ...(object["text"] == null
       ? {}
-      : { text: readString(object["text"], `${path}.text`) }),
+      : { text: readString(object["text"], `${path}.text`, 16384) }),
     paths: readArray(object["paths"], `${path}.paths`, readString),
     ...(object["sourceApp"] == null
       ? {}
@@ -491,8 +497,9 @@ export class ProtocolDecodeError extends Error {
   /** Where the bad field is, for example "$.status.clipCount". */
   readonly path: string;
 
-  constructor(path: string, expected: string, found: unknown) {
-    super(`${path}: expected ${expected}, found ${kindOf(found)}`);
+  /** `found` describes the kind of value found, never the value itself. */
+  constructor(path: string, expected: string, found: string) {
+    super(`${path}: expected ${expected}, found ${found}`);
     this.path = path;
   }
 }
@@ -506,7 +513,7 @@ function kindOf(value: unknown): string {
 }
 
 function fail(path: string, expected: string, found: unknown): never {
-  throw new ProtocolDecodeError(path, expected, found);
+  throw new ProtocolDecodeError(path, expected, kindOf(found));
 }
 
 function readObject(value: unknown, path: string): Record<string, unknown> {
@@ -516,8 +523,13 @@ function readObject(value: unknown, path: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function readString(value: unknown, path: string): string {
-  return typeof value === "string" ? value : fail(path, "a string", value);
+/** maxLength counts UTF-16 code units (`length`), the same unit Swift's `utf16.count` checks. */
+function readString(value: unknown, path: string, maxLength?: number): string {
+  if (typeof value !== "string") return fail(path, "a string", value);
+  if (maxLength !== undefined && value.length > maxLength) {
+    throw new ProtocolDecodeError(path, `at most ${maxLength} UTF-16 code units`, "a longer string");
+  }
+  return value;
 }
 
 /** Integers beyond 2^53 cannot cross JSON into JavaScript exactly, so they are refused. */

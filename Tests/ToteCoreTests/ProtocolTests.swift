@@ -12,8 +12,8 @@ import Testing
 
 /// A message of either direction, so one table can hold both.
 enum AnyMessage: Equatable, Sendable {
-  case host(HostMessage)
-  case helper(HelperMessage)
+  case host(ToteProtocol.HostMessage)
+  case helper(ToteProtocol.HelperMessage)
 }
 
 struct ProtocolFixture: Sendable, CustomTestStringConvertible {
@@ -28,8 +28,9 @@ struct ProtocolFixture: Sendable, CustomTestStringConvertible {
   func decode() throws -> AnyMessage {
     let decoder = JSONDecoder()
     switch direction {
-    case "host": return .host(try decoder.decode(HostMessage.self, from: message))
-    case "helper": return .helper(try decoder.decode(HelperMessage.self, from: message))
+    case "host": return .host(try decoder.decode(ToteProtocol.HostMessage.self, from: message))
+    case "helper":
+      return .helper(try decoder.decode(ToteProtocol.HelperMessage.self, from: message))
     default: throw CocoaError(.coderInvalidValue)
     }
   }
@@ -82,23 +83,24 @@ enum ProtocolFixtures {
 /// The value each valid fixture must decode to. Kept in step with
 /// `hostExpected` and `helperExpected` in npm/test/protocol.test.ts.
 let expectedMessages: [String: AnyMessage] = [
-  "hello": .helper(.hello(HelloMessage(protocolVersion: 1, toteVersion: "0.0.0"))),
+  "hello": .helper(.hello(ToteProtocol.HelloMessage(protocolVersion: 1, toteVersion: "0.0.0"))),
   "status": .helper(
     .status(
-      StatusMessage(
-        status: Status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
           clipCount: 42,
-          permissions: Permissions(accessibility: .granted, screenRecording: .notGranted)
+          permissions: ToteProtocol.Permissions(
+            accessibility: .granted, screenRecording: .notGranted)
         )
       )
     )
   ),
-  "settings.get": .host(.settingsGet(SettingsGetMessage(id: "r1"))),
+  "settings.get": .host(.settingsGet(ToteProtocol.SettingsGetMessage(id: "r1"))),
   "settings.set": .host(
     .settingsSet(
-      SettingsSetMessage(
+      ToteProtocol.SettingsSetMessage(
         id: "r2",
-        settings: Settings(
+        settings: ToteProtocol.Settings(
           paused: false,
           retention: .days30,
           maxItemSizeMB: 250,
@@ -106,8 +108,10 @@ let expectedMessages: [String: AnyMessage] = [
           skippedTypes: ["com.example.secret"],
           clickAction: .paste,
           screens: [
-            ScreenSetting(screenId: "37D8832A-2D66-02CA-B9F7-8F30A301B230", mode: .off),
-            ScreenSetting(screenId: "0E6F2B9C-41A1-4C2B-9E55-1D7C3A0F8B11", mode: .pill),
+            ToteProtocol.ScreenSetting(
+              screenId: "37D8832A-2D66-02CA-B9F7-8F30A301B230", mode: .off),
+            ToteProtocol.ScreenSetting(
+              screenId: "0E6F2B9C-41A1-4C2B-9E55-1D7C3A0F8B11", mode: .pill),
           ]
         )
       )
@@ -115,9 +119,9 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "settings.set without a size limit": .host(
     .settingsSet(
-      SettingsSetMessage(
+      ToteProtocol.SettingsSetMessage(
         id: "r3",
-        settings: Settings(
+        settings: ToteProtocol.Settings(
           paused: true, retention: .forever, ignoredApps: [], skippedTypes: [], clickAction: .copy,
           screens: [])
       )
@@ -125,9 +129,9 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "settings.set with a null size limit": .host(
     .settingsSet(
-      SettingsSetMessage(
+      ToteProtocol.SettingsSetMessage(
         id: "r4",
-        settings: Settings(
+        settings: ToteProtocol.Settings(
           paused: true, retention: .days7, ignoredApps: [], skippedTypes: [], clickAction: .copy,
           screens: [])
       )
@@ -135,9 +139,9 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "settings.set with an unknown field": .host(
     .settingsSet(
-      SettingsSetMessage(
+      ToteProtocol.SettingsSetMessage(
         id: "r5",
-        settings: Settings(
+        settings: ToteProtocol.Settings(
           paused: false, retention: .days90, ignoredApps: [], skippedTypes: [],
           clickAction: .paste, screens: [])
       )
@@ -145,9 +149,9 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "settings": .helper(
     .settings(
-      SettingsMessage(
+      ToteProtocol.SettingsMessage(
         replyTo: "r1",
-        settings: Settings(
+        settings: ToteProtocol.Settings(
           paused: false, retention: .days15, maxItemSizeMB: 1, ignoredApps: [],
           skippedTypes: [], clickAction: .paste, screens: [])
       )
@@ -155,9 +159,9 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "event.action": .helper(
     .eventAction(
-      ActionEventMessage(
+      ToteProtocol.ActionEventMessage(
         actionId: "send-to-chat",
-        clip: Clip(
+        clip: ToteProtocol.Clip(
           id: "c7",
           kind: .image,
           paths: ["/Users/me/Library/Application Support/Sully/tote/blobs/ab12.png"],
@@ -168,9 +172,9 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "event.action with text": .helper(
     .eventAction(
-      ActionEventMessage(
+      ToteProtocol.ActionEventMessage(
         actionId: "quick-note",
-        clip: Clip(
+        clip: ToteProtocol.Clip(
           id: "c8",
           kind: .text,
           text: "naïve café \"quoted\" line one\nline two 東京 🧳 / \\",
@@ -179,9 +183,18 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "event.action with text at the limit": .helper(
+    .eventAction(
+      ToteProtocol.ActionEventMessage(
+        actionId: "quick-note",
+        clip: ToteProtocol.Clip(
+          id: "c9", kind: .text, text: String(repeating: "a", count: 16382) + "🧳", paths: [])
+      )
+    )
+  ),
   "event.error": .helper(
     .eventError(
-      ErrorEventMessage(
+      ToteProtocol.ErrorEventMessage(
         code: .badSettings,
         message: "maxItemSizeMB must be from 1 to 250",
         replyTo: "r2"
@@ -189,7 +202,7 @@ let expectedMessages: [String: AnyMessage] = [
     )
   ),
   "event.error without a request": .helper(
-    .eventError(ErrorEventMessage(code: .internal, message: "store unavailable"))
+    .eventError(ToteProtocol.ErrorEventMessage(code: .internal, message: "store unavailable"))
   ),
 ]
 
@@ -242,13 +255,21 @@ let expectedMessages: [String: AnyMessage] = [
   @Test func messageStructRefusesAnotherType() {
     let line = Data(#"{"type":"settings.set","id":"r1"}"#.utf8)
     #expect(throws: DecodingError.self) {
-      try JSONDecoder().decode(SettingsGetMessage.self, from: line)
+      try JSONDecoder().decode(ToteProtocol.SettingsGetMessage.self, from: line)
     }
   }
 
+  /// The helper must cut long text before it sends a clip (AGENTS.md rule
+  /// 4), so encoding a longer one is a bug that must not reach the host.
+  @Test func encodingRefusesClipTextOverTheLimit() {
+    let clip = ToteProtocol.Clip(
+      id: "c1", kind: .text, text: String(repeating: "a", count: 16385), paths: [])
+    #expect(throws: EncodingError.self) { try JSONEncoder().encode(clip) }
+  }
+
   @Test func messageTypeNamesMatchTheWire() {
-    #expect(HelloMessage.messageType == "hello")
-    #expect(SettingsGetMessage.messageType == "settings.get")
-    #expect(ActionEventMessage.messageType == "event.action")
+    #expect(ToteProtocol.HelloMessage.messageType == "hello")
+    #expect(ToteProtocol.SettingsGetMessage.messageType == "settings.get")
+    #expect(ToteProtocol.ActionEventMessage.messageType == "event.action")
   }
 }
