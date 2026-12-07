@@ -21,9 +21,21 @@ enum DemoShelf {
       let clip = try store.insert(sample.clip)
       if sample.favourite { try store.setFavourite(true, clipID: clip.clip.id) }
     }
-    _ = try store.createCategory(name: "Brand")
+    _ = try store.createCategory(name: "Brand", color: .teal)
     _ = try store.createCategory(name: "Snippets")
     return store
+  }
+
+  /// Host actions as DESIGN.md section 5 lists Sully's.
+  static let hostActions = [
+    ShelfHostAction(id: "send-to-chat", label: "Send to chat", kinds: nil),
+    ShelfHostAction(id: "quick-note", label: "Quick note", kinds: [.text, .image]),
+  ]
+
+  /// Never remembers "Got it", so every demo run shows the notice.
+  struct UnseenLedger: NoticeLedger {
+    func hasSeenFirstRunNotice() -> Bool { false }
+    func markFirstRunNoticeSeen() {}
   }
 
   private struct Sample {

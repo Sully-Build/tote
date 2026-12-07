@@ -6,8 +6,10 @@ import ToteCore
 ///
 /// Row 1: the search field left of the camera, the tool buttons right of
 /// it. Row 2: the chips. Then one horizontal row of cards with a day header
-/// over the first card of each day, faded at both edges. It draws
-/// `ShelfModel` and sends every click, hover and key there.
+/// over the first card of each day, faded at both edges. In the expanded
+/// size (S12) the cards are a grid instead (`ShelfGridView`), and the
+/// category editor floats over both. It draws `ShelfModel` and sends every
+/// click, hover and key there.
 public struct ShelfView: View {
   let model: ShelfModel
   /// Width of the camera housing, kept clear in row 1. Zero for the pill.
@@ -31,11 +33,21 @@ public struct ShelfView: View {
     static let edgeFade: CGFloat = 20
   }
 
+  /// The caller's readers with the host's look (S16). The card size stays
+  /// the caller's; accent, font and radius come from `ShelfModel.theme`, so
+  /// a new `settings.theme` redraws the open shelf.
+  private var themed: ShelfResources {
+    var themed = resources
+    themed.theme = ShelfTheme(host: model.theme, cardSize: resources.theme.cardSize)
+    return themed
+  }
+
   public var body: some View {
+    let theme = themed.theme
     VStack(alignment: .leading, spacing: 0) {
       topRow
         .frame(height: Layout.topRow)
-      ChipRow(model: model)
+      ChipRow(model: model, theme: theme)
         .frame(height: Layout.chipRow)
         .padding(.top, 4)
       cardArea
@@ -44,7 +56,20 @@ public struct ShelfView: View {
     }
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
+    .overlay { editorOverlay }
     .environment(\.colorScheme, .dark)
+  }
+
+  @ViewBuilder private var editorOverlay: some View {
+    if let editor = model.editor {
+      ZStack {
+        // Dims the shelf; a click on it closes the editor like Esc.
+        Color.black.opacity(0.6)
+          .contentShape(Rectangle())
+          .onTapGesture { model.cancelEditor() }
+        CategoryEditorView(model: model, editor: editor, theme: themed.theme)
+      }
+    }
   }
 
   // MARK: row 1
@@ -61,10 +86,16 @@ public struct ShelfView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       Color.clear.frame(width: cameraWidth > 0 ? cameraWidth + 24 : 24)
       HStack(spacing: 8) {
-        ToolButton(symbol: "square.and.pencil", help: "Quick note") { model.use(.quickNote) }
+        if let quickNote = model.hostActions.quickNote {
+          ToolButton(symbol: "square.and.pencil", help: quickNote.label) { model.use(.quickNote) }
+        }
         ToolButton(symbol: "text.viewfinder", help: "Capture text") { model.use(.textCapture) }
         ToolButton(symbol: "eyedropper", help: "Pick a color") { model.use(.colorPicker) }
-        ToolButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Expand") {
+        ToolButton(
+          symbol: model.size == .expanded
+            ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+          help: model.size == .expanded ? "Collapse" : "Expand"
+        ) {
           model.use(.expand)
         }
       }
@@ -75,23 +106,33 @@ public struct ShelfView: View {
   // MARK: cards
 
   @ViewBuilder private var cardArea: some View {
-    switch model.display {
-    case .cards:
-      cardRow
-    case .loading:
-      LoadingRow(theme: resources.theme)
-    case .empty:
-      Message(
-        symbol: "doc.on.clipboard", title: "Nothing copied yet",
-        detail: "Copy text, a link or an image and it shows up here.")
-    case .noResults:
-      Message(
-        symbol: "magnifyingglass", title: "No matches",
-        detail: "Try other words, or pick another chip.")
-    case .failed:
-      Message(
-        symbol: "exclamationmark.triangle", title: "Could not load your clips",
-        detail: "Close the shelf and open it again.")
+    let theme = themed.theme
+    if let notice = model.notice {
+      // S16: the one-time notice, in the shelf and the expanded view alike.
+      NoticeView(notice: notice, theme: theme) { model.dismissNotice() }
+    } else {
+      switch (model.display, model.size) {
+      case (.cards, .shelf):
+        cardRow
+      case (.cards, .expanded):
+        ShelfGridView(model: model, resources: themed)
+      case (.loading, .shelf):
+        LoadingRow(theme: theme)
+      case (.loading, .expanded):
+        LoadingGrid(theme: theme)
+      case (.empty, _):
+        Message(
+          symbol: "doc.on.clipboard", title: "Nothing copied yet",
+          detail: "Copy text, a link or an image and it shows up here.", theme: theme)
+      case (.noResults, _):
+        Message(
+          symbol: "magnifyingglass", title: "No matches",
+          detail: "Try other words, or pick another chip.", theme: theme)
+      case (.failed, _):
+        Message(
+          symbol: "exclamationmark.triangle", title: "Could not load your clips",
+          detail: "Close the shelf and open it again.", theme: theme)
+      }
     }
   }
 
@@ -102,7 +143,7 @@ public struct ShelfView: View {
           ForEach(model.entries) { entry in
             VStack(alignment: .leading, spacing: 6) {
               Text(entry.sectionTitle ?? " ")
-                .font(.system(size: 12, weight: .semibold))
+                .font(themed.theme.font(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.6))
                 .frame(height: Layout.header)
                 .accessibilityHidden(entry.sectionTitle == nil)
@@ -125,17 +166,7 @@ public struct ShelfView: View {
   }
 
   private func card(_ card: ShelfCard) -> some View {
-    ShelfCardView(
-      card: card, isSelected: model.isSelected(card.id),
-      showsButtons: model.showsButtons(on: card.id), resources: resources,
-      onPreview: { model.togglePreview(of: card.id) },
-      onFavourite: { model.toggleFavourite(card.id) }
-    )
-    .onTapGesture { model.click(card.id) }
-    .onHover { inside in model.hover(card.id, inside: inside) }
-    .onAppear { model.cardAppeared(card.id) }
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
+    ShelfCardCell(model: model, card: card, resources: themed)
   }
 }
 
@@ -143,6 +174,7 @@ public struct ShelfView: View {
 
 private struct ChipRow: View {
   let model: ShelfModel
+  let theme: ShelfTheme
 
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
@@ -150,6 +182,15 @@ private struct ChipRow: View {
         ForEach(model.chips) { chip in
           chipView(chip)
         }
+      }
+    }
+    // Many or long category chips run past the right edge: fade them there
+    // like the cards, instead of a hard cut through a letter.
+    .mask {
+      HStack(spacing: 0) {
+        Color.black
+        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+          .frame(width: ShelfGridView.edgeFade)
       }
     }
   }
@@ -167,18 +208,32 @@ private struct ChipRow: View {
       } label: {
         ChipLabel(
           symbol: "square.grid.2x2", title: selectedKind?.menuTitle, selected: selected,
-          isMenu: selectedKind != nil)
+          theme: theme, isMenu: selectedKind != nil)
       }
       .menuStyle(.button)
       .buttonStyle(.plain)
       .menuIndicator(.hidden)
       .fixedSize()
       .help("Types")
+    case .category(let id, _):
+      Button {
+        model.tap(chip)
+      } label: {
+        ChipLabel(
+          symbol: nil, title: chip.title, selected: selected, theme: theme,
+          dot: model.categories.first { $0.id == id }?.color.map { Color($0.rgb) })
+      }
+      .buttonStyle(.plain)
+      .help(chip.help)
+      .contextMenu {
+        Button("Edit…") { model.editCategory(id) }
+        Button("Delete…") { model.deleteCategory(id) }
+      }
     default:
       Button {
         model.tap(chip)
       } label: {
-        ChipLabel(symbol: chip.symbol, title: chip.title, selected: selected)
+        ChipLabel(symbol: chip.symbol, title: chip.title, selected: selected, theme: theme)
       }
       .buttonStyle(.plain)
       .help(chip.help)
@@ -225,20 +280,34 @@ private struct ChipLabel: View {
   let symbol: String?
   let title: String?
   let selected: Bool
+  let theme: ShelfTheme
   /// A small chevron after the title, so a picked kind reads as a menu
   /// choice and not as a category chip with the same name.
   var isMenu = false
+  /// A category's colour (S12), as a dot before its name.
+  var dot: Color? = nil
 
   var body: some View {
     HStack(spacing: 5) {
+      if let dot {
+        Circle()
+          .fill(dot)
+          .frame(width: 8, height: 8)
+          .padding(.trailing, 1)
+      }
       if let symbol {
         Image(systemName: symbol)
           .font(.system(size: 12, weight: .semibold))
       }
       if let title {
         Text(title)
-          .font(.system(size: 13, weight: .semibold))
+          .font(theme.font(size: 13, weight: .semibold))
           .lineLimit(1)
+          .truncationMode(.tail)
+          // A long category name ends in "…" instead of a chip as wide as
+          // the shelf.
+          .frame(maxWidth: 180)
+          .fixedSize(horizontal: true, vertical: false)
       }
       if isMenu {
         Image(systemName: "chevron.down")
@@ -328,6 +397,7 @@ private struct Message: View {
   let symbol: String
   let title: String
   let detail: String
+  let theme: ShelfTheme
 
   var body: some View {
     VStack(spacing: 8) {
@@ -335,13 +405,66 @@ private struct Message: View {
         .font(.system(size: 26, weight: .light))
         .foregroundStyle(.white.opacity(0.45))
       Text(title)
-        .font(.system(size: 14, weight: .semibold))
+        .font(theme.font(size: 14, weight: .semibold))
         .foregroundStyle(.white.opacity(0.85))
       Text(detail)
-        .font(.system(size: 12))
+        .font(theme.font(size: 12))
         .foregroundStyle(.white.opacity(0.5))
     }
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+/// The one-time notice (S16, DESIGN.md decision 15), in the card area until
+/// the user presses "Got it" (or Enter). Every word comes from
+/// `ShelfNotice`.
+private struct NoticeView: View {
+  let notice: ShelfNotice
+  let theme: ShelfTheme
+  let dismiss: () -> Void
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 14) {
+      Image(systemName: "doc.on.clipboard")
+        .font(.system(size: 22, weight: .regular))
+        .foregroundStyle(theme.outline)
+        .frame(width: 28)
+      VStack(alignment: .leading, spacing: 5) {
+        Text(notice.title)
+          .font(theme.font(size: 15, weight: .semibold))
+          .foregroundStyle(.white)
+        ForEach(notice.lines, id: \.self) { line in
+          Text(line)
+            .font(theme.font(size: 12.5))
+            .foregroundStyle(.white.opacity(0.72))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Button(action: dismiss) {
+          Text(notice.button)
+            .font(theme.font(size: 13, weight: .semibold))
+            .foregroundStyle(theme.onAccent)
+            .padding(.horizontal, 16)
+            .frame(height: 28)
+            .background(theme.accent, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+      }
+      .frame(maxWidth: 560, alignment: .leading)
+    }
+    .padding(.horizontal, 18)
+    .padding(.vertical, 14)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(
+      Color.white.opacity(0.07),
+      in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+    )
+    // Starts where the day header would: in the pill (shorter than the
+    // notch) a long host name or a wide font still leaves room below.
+    .padding(.top, ShelfView.Layout.header)
+    .frame(maxHeight: .infinity, alignment: .top)
+    .accessibilityElement(children: .contain)
   }
 }

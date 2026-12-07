@@ -37,7 +37,11 @@ app.whenReady().then(() => {
   tote = startTote({
     helperPath,
     dataDir: path.join(app.getPath("userData"), "tote"),
-    actions: [{ id: "log", label: "Log in example", types: ["any"] }],
+    // "quick-note" also drives the notch's quick note button (S16).
+    actions: [
+      { id: "log", label: "Log in example", types: ["any"] },
+      { id: "quick-note", label: "Quick note", types: ["text", "image"] },
+    ],
   });
   // The helper captures nothing until the host's first settings arrive (a
   // real host passes its saved settings to startTote). This example has none
@@ -49,7 +53,10 @@ app.whenReady().then(() => {
   tote.on("status", (status) => show("status", status));
   tote.on("error", (error) => show("error", error));
   // Shows the clip's id and kind only: clip text stays out of logs (AGENTS.md rule 7).
-  tote.on("action", ({ id, clip }) => show("action", { id, clipId: clip.id, kind: clip.kind }));
+  // Paths are shown (files and exported images), never text.
+  tote.on("action", ({ id, clip }) =>
+    show("action", { id, clipId: clip.id, kind: clip.kind, paths: clip.paths }),
+  );
   window.webContents.on("did-finish-load", () => show("status", tote?.status()));
 });
 
@@ -70,3 +77,16 @@ app.on("before-quit", (event) => {
 });
 
 app.on("window-all-closed", () => app.quit());
+
+// S16: switches between a sample host theme and Tote's own look, so the
+// notch can be checked by eye with both.
+ipcMain.handle("tote:toggle-theme", async () => {
+  if (tote === undefined) return undefined;
+  const settings = await tote.getSettings();
+  const { theme, ...rest } = settings;
+  return tote.setSettings(
+    theme === undefined
+      ? { ...rest, theme: { accent: "#2a9d8f", fontFamily: "Georgia", cornerRadius: 6 } }
+      : rest,
+  );
+});

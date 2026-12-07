@@ -27,4 +27,9 @@ public struct NotchSpring: Equatable, Sendable {
     case .peek: .resize
     }
   }
+
+  /// Switching between the shelf and the expanded view is a resize
+  /// (DESIGN.md section 3), so it blends if the button is clicked again
+  /// before the shape settles.
+  public static let betweenSizes = resize
 }

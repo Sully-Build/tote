@@ -95,7 +95,9 @@ example/               dev/test Electron app. Never published.
   worst-case test: the largest input the code allows, plus adversarial
   shapes (one long line, no separators, a full store). Wrap it in
   `expectWithinBudget` (`Tests/ToteCoreTests/Support/TimeBudget.swift`) with
-  a budget a debug build on CI passes with a wide margin. A regex over clip
+  a budget about 10 times the body's time in a full `swift test` run, and
+  never under 250 ms (the helper fails a lower one). A budget catches a
+  blow-up (seconds, or 10 times slower), not load noise. A regex over clip
   text must run in linear time, or only on input with a small fixed size
   limit.
 - npm client tests run against the fake helper, never the real one.

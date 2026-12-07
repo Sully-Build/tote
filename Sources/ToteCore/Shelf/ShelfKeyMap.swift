@@ -38,6 +38,8 @@ public struct ShelfKeyPress: Sendable, Hashable {
 
 public enum ShelfMove: Sendable, Hashable {
   case previous, next, first, last
+  /// A row up or down in the expanded view's grid (S12).
+  case up, down
 }
 
 /// What a key asks the shelf to do.
@@ -64,11 +66,28 @@ public enum ShelfCommand: Sendable, Hashable {
 /// character. In the search field, keys edit text (arrows move the caret,
 /// Space types a space), and only Enter, Down and Tab reach the shelf.
 /// `nil` means "not ours": the key goes on to the text field or to macOS.
+///
+/// In the expanded view's grid (S12), Up and Down move a row (Command: to
+/// the first or last card); the model sends Up on the top row to search.
 public enum ShelfKeyMap {
-  public static func command(for press: ShelfKeyPress, focus: ShelfFocus) -> ShelfCommand? {
+  public static func command(
+    for press: ShelfKeyPress, focus: ShelfFocus, size: NotchSize = .shelf
+  ) -> ShelfCommand? {
     switch focus {
-    case .cards: cardCommand(press)
+    case .cards: size == .expanded ? gridCommand(press) : cardCommand(press)
     case .search: searchCommand(press)
+    }
+  }
+
+  private static func gridCommand(_ press: ShelfKeyPress) -> ShelfCommand? {
+    let mods = press.modifiers
+    switch press.key {
+    case .up where !mods.contains(.control):
+      return .move(mods.contains(.command) ? .first : .up)
+    case .down where !mods.contains(.control):
+      return .move(mods.contains(.command) ? .last : .down)
+    default:
+      return cardCommand(press)
     }
   }
 

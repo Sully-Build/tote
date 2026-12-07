@@ -11,6 +11,14 @@ public enum NotchPhase: Sendable, Hashable, CaseIterable {
   case open
 }
 
+/// The two sizes of the open notch (DESIGN.md decision 19): the shelf (one
+/// row of cards) and the expanded view (taller, a grid). The top-right
+/// button of the shelf switches between them.
+public enum NotchSize: Sendable, Hashable, CaseIterable {
+  case shelf
+  case expanded
+}
+
 /// Sizes that DESIGN.md section 3 gives in words ("about half the screen
 /// wide and 300 pt high", "grows a little"), pinned to numbers here so the
 /// UI, the hit test and the tests agree.
@@ -26,6 +34,13 @@ public enum NotchMetrics {
   public static let minimumOpenWidth: CGFloat = 640
   /// Kept clear at each side edge when the minimum does not fit.
   public static let screenMargin: CGFloat = 16
+  /// Expanded height (S12): about two and a half rows of grid cards under
+  /// the search and chip rows. DESIGN.md only says "taller".
+  public static let expandedHeight: CGFloat = 560
+  /// On a short screen the expanded view takes at most this share of the
+  /// screen height, so the app below stays in sight. Never shorter than
+  /// the shelf.
+  public static let expandedHeightShare: CGFloat = 0.7
 
   /// Outward curve at each top corner of the notch shape, closed / peek and
   /// open. This is what makes the shape read as one piece with the menu bar.
@@ -86,7 +101,8 @@ public struct NotchOutline: Equatable, Sendable {
 /// window ignores the mouse while closed (see `NotchInteraction`).
 public struct NotchGeometry: Equatable, Sendable {
   public let style: NotchStyle
-  /// The panel's frame in screen coordinates.
+  /// The panel's frame in screen coordinates. It holds the expanded shape,
+  /// the largest one, so switching sizes never resizes the window either.
   public let windowFrame: CGRect
   /// The preview panel's window frame (and shape) in screen coordinates,
   /// under the open shelf. `nil` on a screen too short for one.
@@ -94,12 +110,18 @@ public struct NotchGeometry: Equatable, Sendable {
   private let closed: NotchOutline
   private let peek: NotchOutline
   private let open: NotchOutline
+  private let expanded: NotchOutline
+  /// The shelf's canvas: the window top down to the open shelf's bottom.
+  private let shelfCanvas: CGRect
 
   public static func make(for screen: ScreenInfo, style: NotchStyle) -> NotchGeometry {
     let frame = screen.frame
     let openWidth = min(
       max((frame.width * NotchMetrics.openWidthShare).rounded(), NotchMetrics.minimumOpenWidth),
       frame.width - 2 * NotchMetrics.screenMargin)
+    let expandedHeight = max(
+      NotchMetrics.openHeight,
+      min(NotchMetrics.expandedHeight, (frame.height * NotchMetrics.expandedHeightShare).rounded()))
 
     switch (style, screen.notchSize) {
     case (.notch, let notch?):
@@ -122,8 +144,12 @@ public struct NotchGeometry: Equatable, Sendable {
         flare: NotchMetrics.openNotchFlare,
         topCornerRadius: 0,
         bottomCornerRadius: NotchMetrics.openNotchBottomRadius)
+      var expanded = open
+      expanded.body = rect(
+        centerX: centerX, top: top, size: CGSize(width: openWidth, height: expandedHeight))
       return NotchGeometry(
-        style: .notch, top: top, screenBottom: frame.minY, closed: closed, peek: peek, open: open)
+        style: .notch, top: top, screenBottom: frame.minY, closed: closed, peek: peek, open: open,
+        expanded: expanded)
 
     case (.notch, nil), (.pill, _):
       // Under the camera housing when there is one, so the pill is visible.
@@ -145,23 +171,30 @@ public struct NotchGeometry: Equatable, Sendable {
         flare: 0,
         topCornerRadius: NotchMetrics.openPillRadius,
         bottomCornerRadius: NotchMetrics.openPillRadius)
+      var expanded = open
+      expanded.body = rect(
+        centerX: centerX, top: top, size: CGSize(width: openWidth, height: expandedHeight))
       return NotchGeometry(
         style: .pill, top: windowTop, screenBottom: frame.minY, closed: closed, peek: peek,
-        open: open)
+        open: open, expanded: expanded)
     }
   }
 
   private init(
     style: NotchStyle, top: CGFloat, screenBottom: CGFloat, closed: NotchOutline,
-    peek: NotchOutline, open: NotchOutline
+    peek: NotchOutline, open: NotchOutline, expanded: NotchOutline
   ) {
     self.style = style
-    let bounds = open.bounds
-    self.windowFrame = CGRect(
-      x: bounds.minX, y: bounds.minY, width: bounds.width, height: top - bounds.minY)
+    func canvas(_ outline: NotchOutline) -> CGRect {
+      let bounds = outline.bounds
+      return CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: top - bounds.minY)
+    }
+    self.shelfCanvas = canvas(open)
+    self.windowFrame = canvas(expanded).union(shelfCanvas)
     self.closed = closed
     self.peek = peek
     self.open = open
+    self.expanded = expanded
 
     let previewTop = open.body.minY - NotchMetrics.previewGap
     let height = min(
@@ -174,11 +207,23 @@ public struct NotchGeometry: Equatable, Sendable {
         width: open.body.width - 2 * NotchMetrics.previewInset, height: height)
   }
 
-  public func outline(for phase: NotchPhase) -> NotchOutline {
-    switch phase {
-    case .closed: closed
-    case .peek: peek
-    case .open: open
+  /// The outline in `phase`. Only the open shape has two sizes.
+  public func outline(for phase: NotchPhase, size: NotchSize = .shelf) -> NotchOutline {
+    switch (phase, size) {
+    case (.closed, _): closed
+    case (.peek, _): peek
+    case (.open, .shelf): open
+    case (.open, .expanded): expanded
+    }
+  }
+
+  /// Where the view for `size` lays out, in screen coordinates: from the
+  /// window top down to the bottom of that size's open shape. The shelf's
+  /// canvas is the window S9 and S10 used, so the shelf draws as before.
+  public func canvas(for size: NotchSize) -> CGRect {
+    switch size {
+    case .shelf: shelfCanvas
+    case .expanded: windowFrame
     }
   }
 
@@ -187,8 +232,8 @@ public struct NotchGeometry: Equatable, Sendable {
   /// The top edge counts as inside: a pointer pushed against the top of the
   /// screen reports `y == frame.maxY`, which `CGRect.contains` would miss,
   /// and that is exactly where people aim for a notch.
-  public func contains(_ point: CGPoint, in phase: NotchPhase) -> Bool {
-    let body = outline(for: phase).body
+  public func contains(_ point: CGPoint, in phase: NotchPhase, size: NotchSize = .shelf) -> Bool {
+    let body = outline(for: phase, size: size).body
     return point.x >= body.minX && point.x < body.maxX
       && point.y >= body.minY && point.y <= body.maxY
   }

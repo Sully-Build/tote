@@ -4,22 +4,82 @@ import SwiftUI
 import ToteCore
 
 /// The shelf's look. Our own style (DESIGN.md decision 25): a pure black
-/// panel plus an accent colour. Fixed values, not `Color.accentColor`: the
-/// system accent changes with the user's setting, so snapshots would change
-/// from Mac to Mac. S16 passes the host's accent, font and radius here.
+/// panel plus the host's accent colour, font and corner radius. Fixed
+/// values, not `Color.accentColor`: the system accent changes with the
+/// user's setting, so snapshots would change from Mac to Mac. The host's
+/// values arrive as `ShelfModel.theme` (`HostTheme`, S16); `ShelfView`
+/// draws with `ShelfTheme(host:cardSize:)` built from it.
 public struct ShelfTheme: Sendable {
   public var accent: Color
   public var cardRadius: CGFloat
   public var cardSize: CGSize
+  /// An installed font family, or `nil` for the system font.
+  public var fontFamily: String?
+  /// Text on the accent (`HostTheme.onAccent`).
+  public var onAccent: Color
+  /// The selection outline and notice icon on the black panel
+  /// (`HostTheme.outline`).
+  public var outline: Color
 
   public init(
     accent: Color = Color(.sRGB, red: 0.26, green: 0.56, blue: 1, opacity: 1),
     cardRadius: CGFloat = 16,
-    cardSize: CGSize = CGSize(width: 240, height: 172)
+    cardSize: CGSize = CGSize(width: 240, height: 172),
+    fontFamily: String? = nil,
+    onAccent: Color = .white,
+    outline: Color? = nil
   ) {
     self.accent = accent
     self.cardRadius = cardRadius
     self.cardSize = cardSize
+    self.fontFamily = fontFamily
+    self.onAccent = onAccent
+    self.outline = outline ?? accent
+  }
+
+  /// The host's theme. A family that is not installed on this Mac becomes
+  /// the system font here, so every text has one known fallback instead of
+  /// whatever SwiftUI picks for a missing name.
+  @MainActor public init(host: HostTheme, cardSize: CGSize = CGSize(width: 240, height: 172)) {
+    self.init(
+      accent: Color(host.accent), cardRadius: CGFloat(host.cornerRadius), cardSize: cardSize,
+      fontFamily: host.fontFamily.flatMap { Self.isUsable($0) ? $0 : nil },
+      onAccent: Color(host.onAccent), outline: Color(host.outline))
+  }
+
+  /// Whether a font family can draw the shelf's text, asked once per
+  /// family: the views build a theme on every redraw, for every card.
+  @MainActor private static var usable: [String: Bool] = [:]
+
+  /// Installed, and its regular face has Latin letters and digits. A
+  /// symbol font (Zapf Dingbats, Webdings) is installed but would turn
+  /// every label into pictures.
+  @MainActor static func isUsable(_ family: String) -> Bool {
+    if let known = usable[family] { return known }
+    var found = false
+    if NSFontManager.shared.availableMembers(ofFontFamily: family) != nil,
+      let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: 12)
+    {
+      let sample = Array("Aa1".utf16)
+      var glyphs = [CGGlyph](repeating: 0, count: sample.count)
+      found = CTFontGetGlyphsForCharacters(font as CTFont, sample, &glyphs, sample.count)
+    }
+    usable[family] = found
+    return found
+  }
+
+  /// Text in the host's font. Code keeps the system monospaced font (its
+  /// columns must line up); symbols are not text and keep theirs.
+  public func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+    guard let fontFamily else { return .system(size: size, weight: weight) }
+    return .custom(fontFamily, size: size).weight(weight)
+  }
+
+  /// The same font for AppKit views (the search field).
+  @MainActor public func nsFont(size: CGFloat) -> NSFont {
+    fontFamily.flatMap {
+      NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: size)
+    } ?? .systemFont(ofSize: size)
   }
 }
 
@@ -36,24 +96,32 @@ public struct ShelfTheme: Sendable {
   func thumbnail(for image: ShelfImage) -> NSImage?
 }
 
-/// What the shelf views need from outside: the look and the two readers.
+/// What the shelf views need from outside: the look, the two readers, and
+/// drag-out.
 public struct ShelfResources {
   public var theme: ShelfTheme
   public var icons: any ShelfAppIcons
   public var thumbnails: any ShelfThumbnails
+  /// Drags cards into other apps (S13). `nil`: cards do not drag.
+  public var drag: ShelfDrag?
 
   public init(
     theme: ShelfTheme = ShelfTheme(), icons: any ShelfAppIcons,
-    thumbnails: any ShelfThumbnails
+    thumbnails: any ShelfThumbnails, drag: ShelfDrag? = nil
   ) {
     self.theme = theme
     self.icons = icons
     self.thumbnails = thumbnails
+    self.drag = drag
   }
 
-  /// The real readers.
-  @MainActor public static func live(theme: ShelfTheme = ShelfTheme()) -> ShelfResources {
-    ShelfResources(theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails())
+  /// The real readers, and drag-out when a drag source is given.
+  @MainActor public static func live(
+    theme: ShelfTheme = ShelfTheme(), dragSource: (any DragSource)? = nil
+  ) -> ShelfResources {
+    ShelfResources(
+      theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails(),
+      drag: dragSource.map { ShelfDrag(source: $0) })
   }
 }
 

@@ -9,6 +9,7 @@ enum StoreSchema {
     migrator.registerMigration("v1", migrate: v1)
     migrator.registerMigration("v2-ocr-and-screenshots", migrate: v2OCRAndScreenshots)
     migrator.registerMigration("v3-clip-tags", migrate: v3ClipTags)
+    migrator.registerMigration("v4-category-colors", migrate: v4CategoryColors)
     return migrator
   }
 
@@ -100,6 +101,14 @@ enum StoreSchema {
       t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
       t.column("tag", .text).notNull().indexed()
       t.primaryKey(["clip_id", "tag"])
+    }
+  }
+
+  /// S12: a category's colour, by `CategoryColor` raw value. NULL is no
+  /// colour, which is what every category made before this had.
+  private static func v4CategoryColors(_ db: Database) throws {
+    try db.alter(table: "categories") { t in
+      t.add(column: "color", .text)
     }
   }
 }

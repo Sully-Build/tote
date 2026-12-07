@@ -17,8 +17,18 @@ import Testing
     ClipCategory(id: 3, name: "Snippets", position: 2),
   ]
 
+  /// A host with a quick note action, as DESIGN.md section 5 lists it, so
+  /// the quick note button shows (S16 hides it for a host without one).
+  /// It takes text and images; the hovered link card offers no action.
+  static let hostActions = [
+    ShelfHostAction(id: "quick-note", label: "Quick note", kinds: [.text, .image])
+  ]
+
   private func model(_ source: StaticShelfSource) -> ShelfModel {
-    ShelfModel(source: source, now: { ShelfFixtures.now }, calendar: ShelfFixtures.calendar)
+    let model = ShelfModel(
+      source: source, now: { ShelfFixtures.now }, calendar: ShelfFixtures.calendar)
+    model.hostActions = Self.hostActions
+    return model
   }
 
   private func loaded(
@@ -42,7 +52,7 @@ import Testing
     }
     .background(Color(white: 0.82))
     assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: geometry.windowFrame.size),
+      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: .shelf).size),
       as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "shelf")
   }
 

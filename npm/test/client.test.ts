@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { ToteError, startToteWith, type Timing } from "../src/client.ts";
 import type { Tote, ToteEvents, ToteStatus } from "../src/index.ts";
-import type { Settings } from "../src/protocol.generated.ts";
+import type { HostAction, Settings } from "../src/protocol.generated.ts";
 import type { FakeLogEntry, FakeScenario } from "./fake-helper/fake-helper.ts";
 
 // The client against the fake helper (BUILD_PLAN.md S7): a real child
@@ -76,6 +76,7 @@ function start(
   dataDir: string,
   extra: {
     settings?: Settings;
+    actions?: HostAction[];
     helperPath?: string;
     timing?: Partial<Timing>;
   } = {},
@@ -85,6 +86,7 @@ function start(
       helperPath: extra.helperPath ?? fakeHelper,
       dataDir,
       ...(extra.settings ? { settings: extra.settings } : {}),
+      ...(extra.actions ? { actions: extra.actions } : {}),
     },
     { ...fast, ...extra.timing },
   );
@@ -647,4 +649,161 @@ test("an answer of the wrong kind rejects the request and is reported", async ()
   const error = next(tote, "error", (event) => event.code === "badHelperOutput");
   await assert.rejects(tote.getSettings(), { code: "badHelperOutput" });
   assert.match((await error).message, /pasteboard\.access/);
+});
+
+// Host actions (BUILD_PLAN.md S16): the client sends the host's list after
+// every start and relays the user's picks. It decides nothing about clips.
+
+const hostActions: HostAction[] = [
+  { id: "send-to-chat", label: "Send to chat", types: ["any"] },
+  { id: "quick-note", label: "Quick note", types: ["text", "image"] },
+];
+
+function received(dataDir: string, run = 1): FakeLogEntry[] {
+  return readLog(dataDir).filter(
+    (entry) => entry.run === run && entry.event === "received",
+  );
+}
+
+test("sends the host actions after hello, before the settings", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { settings: custom, actions: hostActions });
+  // The fake answers in order, so once this is answered both are logged.
+  await tote.getSettings();
+  const log = received(dataDir);
+  assert.deepEqual(
+    log.map((entry) => entry.type),
+    ["actions.set", "settings.set", "settings.get"],
+  );
+  assert.deepEqual(log[0]?.actions, hostActions);
+});
+
+test("a host with no actions sends no actions.set", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { settings: custom });
+  await tote.getSettings();
+  assert.equal(
+    readLog(dataDir).some((entry) => entry.type === "actions.set"),
+    false,
+  );
+});
+
+test("an empty action list is sent, so the helper offers none", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { actions: [] });
+  await tote.getSettings();
+  assert.deepEqual(received(dataDir)[0]?.actions, []);
+});
+
+test("a restarted helper gets the actions again, before the settings", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { settings: custom, actions: hostActions });
+  await running(tote);
+  await restartFirstRun(tote, dataDir);
+  await tote.getSettings();
+  const log = received(dataDir, 2);
+  assert.deepEqual(
+    log.map((entry) => entry.type),
+    ["actions.set", "settings.set", "settings.get"],
+  );
+  assert.deepEqual(log[0]?.actions, hostActions);
+});
+
+test("startTote refuses actions that do not match the schema, naming the field", () => {
+  for (const [actions, message] of [
+    [
+      [{ id: "a", label: "A", types: ["sticker"] }],
+      "$.actions[0].types[0]: expected one of any, text, link, image, file, color, code, json, found a string",
+    ],
+    [
+      [hostActions[0], { id: "b", types: ["any"] }],
+      "$.actions[1].label: expected a string, found nothing",
+    ],
+    ["send-to-chat", "$.actions: expected an array"],
+  ] as const) {
+    assert.throws(
+      () =>
+        startToteWith(
+          {
+            helperPath: fakeHelper,
+            dataDir: root,
+            actions: actions as unknown as HostAction[],
+          },
+          fast,
+        ),
+      { name: "ToteError", code: "badOptions", message },
+    );
+  }
+});
+
+test("actions the helper refuses are reported as an error event", async () => {
+  const tote = start(dataDirWith({ refuseActions: true }), {
+    actions: hostActions,
+  });
+  assert.deepEqual(await next(tote, "error"), {
+    code: "badMessage",
+    message: "fake: actions refused",
+  });
+  assert.equal(tote.status().state, "running");
+});
+
+test("relays a picked action with the clip's file paths as sent", async () => {
+  const clip = {
+    id: "12",
+    kind: "file",
+    text: "Report.pdf",
+    paths: ["/Users/example/Report.pdf", "/Users/example/Notes.txt"],
+    sourceApp: "com.apple.finder",
+  };
+  const line = JSON.stringify({
+    type: "event.action",
+    actionId: "send-to-chat",
+    clip,
+  });
+  const tote = start(dataDirWith({ afterActions: [line] }), {
+    actions: hostActions,
+  });
+  assert.deepEqual(await next(tote, "action"), { id: "send-to-chat", clip });
+});
+
+test("relays a picked image as its exported path", async () => {
+  const clip = {
+    id: "7",
+    kind: "image",
+    paths: ["/data/exports/clip-7.png"],
+  };
+  const line = JSON.stringify({ type: "event.action", actionId: "quick-note", clip });
+  const tote = start(dataDirWith({ afterActions: [line] }), {
+    actions: hostActions,
+  });
+  assert.deepEqual(await next(tote, "action"), { id: "quick-note", clip });
+});
+
+/** Clip text over the wire limit is a helper bug (AGENTS.md rule 4): the
+ * client reports it and never passes the text on. */
+test("an action whose clip text is over the limit is reported, not relayed", async () => {
+  const line = JSON.stringify({
+    type: "event.action",
+    actionId: "send-to-chat",
+    clip: { id: "1", kind: "text", text: "x".repeat(16385), paths: [] },
+  });
+  const tote = start(dataDirWith({ afterActions: [line] }), {
+    actions: hostActions,
+  });
+  const actions: ToteEvents["action"][] = [];
+  tote.on("action", (event) => actions.push(event));
+  const error = await next(tote, "error");
+  assert.equal(error.code, "badHelperOutput");
+  assert.match(error.message, /\$\.clip\.text/);
+  assert.equal(error.message.includes("xxxx"), false);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(actions, []);
+});
+
+test("an actions answer to a settings request is a helper bug", async () => {
+  const tote = start(dataDirWith({ answerGetWithActions: true }));
+  await assert.rejects(tote.getSettings(), {
+    name: "ToteError",
+    code: "badHelperOutput",
+  });
 });

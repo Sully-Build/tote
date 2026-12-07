@@ -196,5 +196,36 @@
     "name": "pasteboard.requestAccess without an id",
     "direction": "host",
     "message": { "type": "pasteboard.requestAccess" }
+  },
+  {
+    "name": "host action with an unknown type",
+    "direction": "host",
+    "message": {
+      "type": "actions.set",
+      "id": "r8",
+      "actions": [{ "id": "a", "label": "A", "types": ["screenshot"] }]
+    }
+  },
+  {
+    "name": "host action without a label",
+    "direction": "host",
+    "message": { "type": "actions.set", "id": "r8", "actions": [{ "id": "a", "types": ["any"] }] }
+  },
+  {
+    "name": "theme with a fractional corner radius",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r10",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": [],
+        "theme": { "cornerRadius": 8.5 }
+      }
+    }
   }
 ]

@@ -49,12 +49,34 @@ final class FakeBlobStore: BlobStore {
 }
 
 enum StoreFixtures {
-  /// A fresh folder under the system temp folder. Tests delete it at the end.
+  /// A fresh folder under the system temp folder. The caller must delete
+  /// it (`defer`, or a suite's `deinit`); prefer `withTemporaryFolder`,
+  /// which cannot forget. A folder left behind stays on disk for good.
   static func temporaryFolder() throws -> URL {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("tote-store-tests-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
+  }
+
+  /// Runs `body` with a fresh temp folder and deletes the folder after it,
+  /// also when `body` throws.
+  static func withTemporaryFolder<T, Failure: Error>(
+    _ body: (URL) throws(Failure) -> T
+  ) throws -> T {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    return try body(folder)
+  }
+
+  /// `withTemporaryFolder` for an async body.
+  static func withTemporaryFolder<T, Failure: Error>(
+    isolation: isolated (any Actor)? = #isolation,
+    _ body: (URL) async throws(Failure) -> T
+  ) async throws -> T {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    return try await body(folder)
   }
 
   static func inMemoryStore(

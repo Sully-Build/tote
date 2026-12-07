@@ -10,15 +10,26 @@ import ToteCore
 public struct ShelfPreviewView: View {
   let preview: ShelfPreview
   let theme: ShelfTheme
+  /// The host actions this clip offers (S16), right of the type chip.
+  var actions: [ShelfHostAction] = []
   var onToggleCategory: (ClipCategory.ID) -> Void = { _ in }
+  var onPick: (ShelfHostAction.ID) -> Void = { _ in }
+
+  /// The host actions shown as labelled buttons; any more go in a menu
+  /// behind the send button, so a long list never pushes the row wider
+  /// than the panel.
+  static let actionButtonLimit = 2
 
   public init(
-    preview: ShelfPreview, theme: ShelfTheme,
-    onToggleCategory: @escaping (ClipCategory.ID) -> Void = { _ in }
+    preview: ShelfPreview, theme: ShelfTheme, actions: [ShelfHostAction] = [],
+    onToggleCategory: @escaping (ClipCategory.ID) -> Void = { _ in },
+    onPick: @escaping (ShelfHostAction.ID) -> Void = { _ in }
   ) {
     self.preview = preview
     self.theme = theme
+    self.actions = actions
     self.onToggleCategory = onToggleCategory
+    self.onPick = onPick
   }
 
   enum Layout {
@@ -55,7 +66,7 @@ public struct ShelfPreviewView: View {
         Image(systemName: Self.symbol(for: preview.kind))
           .font(.system(size: 11, weight: .semibold))
         Text(preview.typeTitle)
-          .font(.system(size: 12, weight: .semibold))
+          .font(theme.font(size: 12, weight: .semibold))
       }
       .foregroundStyle(.white.opacity(0.85))
       .padding(.horizontal, 11)
@@ -63,6 +74,42 @@ public struct ShelfPreviewView: View {
       .background(Color.white.opacity(0.12), in: Capsule())
       .accessibilityElement(children: .combine)
       Spacer(minLength: 0)
+      hostActions
+    }
+  }
+
+  /// S16: the host's actions for this clip (DESIGN.md section 5).
+  @ViewBuilder private var hostActions: some View {
+    ForEach(actions.prefix(Self.actionButtonLimit)) { action in
+      Button {
+        onPick(action.id)
+      } label: {
+        Text(action.label)
+          .font(theme.font(size: 12, weight: .semibold))
+          .foregroundStyle(.white.opacity(0.9))
+          .lineLimit(1)
+          .padding(.horizontal, 12)
+          .frame(height: 28)
+          .background(Color.white.opacity(0.12), in: Capsule())
+          .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+    }
+    let more = Array(actions.dropFirst(Self.actionButtonLimit))
+    if !more.isEmpty {
+      Button {
+        ActionsMenu.show(more, onPick: onPick)
+      } label: {
+        Image(systemName: "ellipsis")
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(.white.opacity(0.9))
+          .frame(width: 28, height: 28)
+          .background(Color.white.opacity(0.12), in: Circle())
+          .contentShape(Circle())
+      }
+      .buttonStyle(.plain)
+      .help("More actions")
+      .accessibilityLabel("More actions")
     }
   }
 
@@ -105,11 +152,13 @@ public struct ShelfPreviewView: View {
       ForEach(Array(preview.details.enumerated()), id: \.offset) { _, row in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
           Text(row.label)
-            .font(.system(size: 12, weight: .medium))
+            .font(theme.font(size: 12, weight: .medium))
             .foregroundStyle(.white.opacity(0.45))
             .frame(width: Layout.labelWidth, alignment: .leading)
           Text(row.value)
-            .font(.system(size: 12.5, design: row.monospaced ? .monospaced : .default))
+            .font(
+              row.monospaced ? .system(size: 12.5, design: .monospaced) : theme.font(size: 12.5)
+            )
             .foregroundStyle(.white.opacity(0.9))
             .lineLimit(1)
             .truncationMode(.middle)
@@ -120,7 +169,7 @@ public struct ShelfPreviewView: View {
       }
       if let note = preview.note {
         Text(note)
-          .font(.system(size: 11))
+          .font(theme.font(size: 11))
           .foregroundStyle(.white.opacity(0.45))
           .lineLimit(1)
           .padding(.top, 2)
@@ -169,12 +218,12 @@ private struct PreviewBodyView: View {
             .foregroundStyle(.white.opacity(0.7))
           if let domain {
             Text(domain)
-              .font(.system(size: 20, weight: .semibold))
+              .font(theme.font(size: 20, weight: .semibold))
               .foregroundStyle(.white)
               .lineLimit(1)
           }
           Text(address)
-            .font(.system(size: 13))
+            .font(theme.font(size: 13))
             .foregroundStyle(.white.opacity(0.65))
             .lineLimit(4)
             .textSelection(.enabled)
@@ -209,7 +258,7 @@ private struct PreviewBodyView: View {
                   .foregroundStyle(.white.opacity(0.55))
                   .frame(width: 16)
                 Text(name)
-                  .font(.system(size: 13))
+                  .font(theme.font(size: 13))
                   .foregroundStyle(.white.opacity(0.9))
                   .lineLimit(1)
                   .truncationMode(.middle)
@@ -217,7 +266,7 @@ private struct PreviewBodyView: View {
             }
             if let more {
               Text(more)
-                .font(.system(size: 12))
+                .font(theme.font(size: 12))
                 .foregroundStyle(.white.opacity(0.5))
                 .padding(.leading, 24)
             }
@@ -240,7 +289,7 @@ private struct PreviewBodyView: View {
     panel {
       ScrollView(.vertical) {
         Text(text)
-          .font(monospaced ? .system(size: 12, design: .monospaced) : .system(size: 13))
+          .font(monospaced ? .system(size: 12, design: .monospaced) : theme.font(size: 13))
           .foregroundStyle(.white.opacity(0.9))
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -268,7 +317,7 @@ private struct PreviewBodyView: View {
           .font(.system(size: 26, weight: .light))
           .foregroundStyle(.white.opacity(0.45))
         Text(text)
-          .font(.system(size: 13))
+          .font(theme.font(size: 13))
           .foregroundStyle(.white.opacity(0.6))
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)

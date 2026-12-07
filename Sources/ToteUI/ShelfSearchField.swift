@@ -29,11 +29,7 @@ struct ShelfSearchField: NSViewRepresentable {
     field.lineBreakMode = .byTruncatingTail
     field.cell?.isScrollable = true
     field.cell?.wraps = false
-    field.placeholderAttributedString = NSAttributedString(
-      string: "Search",
-      attributes: [
-        .foregroundColor: NSColor(white: 1, alpha: 0.45), .font: NSFont.systemFont(ofSize: 15),
-      ])
+    field.placeholderAttributedString = Self.placeholder(font: .systemFont(ofSize: 15))
     field.delegate = context.coordinator
     field.setAccessibilityLabel("Search clips")
     field.stringValue = model.searchText
@@ -42,6 +38,12 @@ struct ShelfSearchField: NSViewRepresentable {
 
   func updateNSView(_ field: NSTextField, context: Context) {
     context.coordinator.model = model
+    // The host's font (S16); read here so a new theme reaches an open field.
+    let font = ShelfTheme(host: model.theme).nsFont(size: 15)
+    if field.font != font {
+      field.font = font
+      field.placeholderAttributedString = Self.placeholder(font: font)
+    }
     let editor = field.currentEditor() as? NSTextView
     // Never overwrite text while an input method is composing in it.
     if field.stringValue != model.searchText, editor?.hasMarkedText() != true {
@@ -67,6 +69,12 @@ struct ShelfSearchField: NSViewRepresentable {
     default:
       break
     }
+  }
+
+  static func placeholder(font: NSFont) -> NSAttributedString {
+    NSAttributedString(
+      string: "Search",
+      attributes: [.foregroundColor: NSColor(white: 1, alpha: 0.45), .font: font])
   }
 
   @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {

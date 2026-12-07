@@ -3,6 +3,9 @@ import Testing
 
 /// Proves `expectWithinBudget` can fail. A budget check that never fails
 /// would let a quadratic search or a backtracking regex land green.
+///
+/// The three `withKnownIssue` tests here are the expected known issues in
+/// every `swift test` run; the run's summary line counts them.
 @Suite struct TimeBudgetTests {
   @Test func bodyUnderTheBudgetRecordsNoIssue() {
     expectWithinBudget(.seconds(5)) {}
@@ -15,12 +18,62 @@ import Testing
 
   @Test func bodyOverTheBudgetRecordsAnIssue() {
     withKnownIssue {
-      expectWithinBudget(.milliseconds(1)) {
-        Thread.sleep(forTimeInterval: 0.05)
+      expectWithinBudget(minimumTimeBudget) {
+        Thread.sleep(forTimeInterval: 0.3)
       }
     } matching: { issue in
       issue.comments.contains { $0.rawValue.contains("over the budget") }
     }
+  }
+
+  @Test func anAsyncBodyOverTheBudgetRecordsAnIssue() async {
+    await withKnownIssue {
+      await expectWithinBudget(minimumTimeBudget) {
+        try? await Task.sleep(for: .milliseconds(300))
+      }
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains("over the budget") }
+    }
+  }
+
+  /// Swift Testing runs tests on Swift's shared pool of threads, one thread
+  /// per core. CPU-heavy sync tests can hold all of them for seconds, and
+  /// an async body that suspends then waits for a free thread: a 300 ms
+  /// sleep was measured at 12 s. That is queueing, not the body's work, so
+  /// the helper runs async bodies on a thread of their own. This test fills
+  /// the pool for over a second and expects a short async body to stay fast.
+  @Test func anAsyncBodyIsNotSlowedByABusyThreadPool() async {
+    let priority = Task.currentPriority
+    for _ in 0..<(2 * ProcessInfo.processInfo.activeProcessorCount) {
+      Task.detached(priority: priority) { Self.holdThisThread(seconds: 0.75) }
+    }
+    await expectWithinBudget(.milliseconds(500)) {
+      await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<100 {
+          group.addTask { await Task.yield() }
+        }
+      }
+    }
+  }
+
+  /// Blocks the calling thread, as a CPU-heavy sync test does.
+  static func holdThisThread(seconds: Double) {
+    Thread.sleep(forTimeInterval: seconds)
+  }
+
+  /// A budget close to the body's real time fails on load noise, not on a
+  /// real slowdown. The floor makes such a budget fail on every run, so it
+  /// is fixed when it is written and not on a busy night.
+  @Test func aBudgetUnderTheFloorRecordsAnIssue() {
+    withKnownIssue {
+      expectWithinBudget(minimumTimeBudget - .milliseconds(1)) {}
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains("under the floor") }
+    }
+  }
+
+  @Test func aBudgetAtTheFloorIsAllowed() {
+    expectWithinBudget(minimumTimeBudget) {}
   }
 
   @Test func errorFromTheBodyPassesThrough() {
