@@ -628,7 +628,7 @@ test("requestPasteboardAccess sends the request and resolves with the helper's a
 
 test("requestPasteboardAccess waits past the usual request limit while the macOS alert is open", async () => {
   const tote = start(dataDirWith({ pasteboardAnswerDelayMs: 400 }), {
-    timing: { requestTimeoutMs: 100, pasteboardRequestTimeoutMs: 3000 },
+    timing: { requestTimeoutMs: 100, pasteboardRequestTimeoutMs: 10000 },
   });
   await running(tote);
   const answer = await tote.requestPasteboardAccess();
@@ -636,11 +636,15 @@ test("requestPasteboardAccess waits past the usual request limit while the macOS
 });
 
 test("a pasteboard request the helper never answers times out after its own limit", async () => {
+  // 200 ms against 30 s: far apart, so load cannot blur which limit ran.
   const tote = start(dataDirWith({ ignoreRequests: true }), {
-    timing: { requestTimeoutMs: 5000, pasteboardRequestTimeoutMs: 200 },
+    timing: { requestTimeoutMs: 30000, pasteboardRequestTimeoutMs: 200 },
   });
   await running(tote);
+  const asked = Date.now();
   await assert.rejects(tote.requestPasteboardAccess(), { code: "timedOut" });
+  const waited = Date.now() - asked;
+  assert.ok(waited < 10000, `timed out after ${waited} ms, not its own 200 ms`);
 });
 
 test("a pasteboard request the helper refuses rejects with its code", async () => {
