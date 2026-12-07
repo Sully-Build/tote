@@ -28,7 +28,8 @@ public enum ShelfTool: Sendable, Hashable, CaseIterable {
   case textCapture
   /// S15.
   case colorPicker
-  /// Switch to the expanded view (S12).
+  /// Switch between the shelf and the expanded view (S12). The shelf
+  /// handles it itself (`ShelfModel.size`); it never reaches `onAction`.
   case expand
 }
 
@@ -84,6 +85,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
   public private(set) var selection: Clip.ID?
   public var focus: ShelfFocus = .cards
+  /// Shelf (one row) or expanded (a grid). The expand button switches it;
+  /// `NotchWindowController` makes the notch follow. Opening resets it.
+  public private(set) var size: NotchSize = .shelf
+  /// Columns of the expanded grid, as the view lays it out
+  /// (`ShelfGridMetrics`). Up and Down in the grid move by this many.
+  @ObservationIgnored public var gridColumns = 1
   public private(set) var hovered: Clip.ID?
   /// The card shown in the preview panel (S11 draws it).
   public private(set) var previewed: Clip.ID?
@@ -109,6 +116,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private var query: SearchQuery?
   private var slots: [Clip.ID: QuickPasteSlot] = [:]
   private var items: [ShelfItem] = []
+  /// Where each day section starts in `entries`, for the grid's arrows.
+  @ObservationIgnored private var sectionStarts: [Int] = []
 
   @ObservationIgnored private let source: any ShelfSource
   @ObservationIgnored private let now: @Sendable () -> Date
@@ -136,6 +145,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
     focus = .cards
+    size = .shelf
     hovered = nil
     previewed = nil
     loaded = false
@@ -238,6 +248,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     self.next = next
     let entries = Self.entries(for: items, slots: slots, now: now(), calendar: calendar)
     self.entries = entries
+    sectionStarts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
 
     let ids = Set(entries.map(\.id))
     if !(keepSelection && selection.map(ids.contains) == true) {
@@ -271,7 +282,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// not use, so they go on to the text field or to macOS.
   @discardableResult
   public func handle(_ press: ShelfKeyPress) -> Bool {
-    guard let command = ShelfKeyMap.command(for: press, focus: focus) else { return false }
+    guard let command = ShelfKeyMap.command(for: press, focus: focus, size: size) else {
+      return false
+    }
     perform(command)
     return true
   }
@@ -302,13 +315,20 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   private func move(_ move: ShelfMove) {
     guard !entries.isEmpty else { return }
-    let current = selection.flatMap { id in entries.firstIndex { $0.id == id } }
-    let index: Int
-    switch (move, current) {
-    case (.first, _), (_, nil): index = 0
-    case (.last, _): index = entries.count - 1
-    case (.previous, let current?): index = max(current - 1, 0)
-    case (.next, let current?): index = min(current + 1, entries.count - 1)
+    guard let current = selection.flatMap({ id in entries.firstIndex { $0.id == id } }) else {
+      select(entries[0].id)
+      return
+    }
+    let grid =
+      size == .expanded
+      ? ShelfGrid(
+        sectionStarts: sectionStarts, count: entries.count, columns: gridColumns)
+      // The shelf is one row: one section, as many columns as cards.
+      : ShelfGrid(sectionStarts: [0], count: entries.count, columns: entries.count)
+    guard let index = grid.index(moving: move, from: current) else {
+      // Up from the top row of the grid.
+      focus = .search
+      return
     }
     select(entries[index].id)
   }
@@ -387,6 +407,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
 
   public func use(_ tool: ShelfTool) {
-    onAction?(.tool(tool))
+    if tool == .expand {
+      size = size == .shelf ? .expanded : .shelf
+    } else {
+      onAction?(.tool(tool))
+    }
   }
 }
