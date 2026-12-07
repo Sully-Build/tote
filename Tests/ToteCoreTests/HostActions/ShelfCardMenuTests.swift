@@ -107,6 +107,25 @@ import Testing
     #expect(recorder.actions.isEmpty)
   }
 
+  /// The other side of the rule above (S16 review round 4): once the user
+  /// clicked "Got it", a host entry sends again, also after the shelf opens
+  /// again.
+  @Test func aHostEntryAfterGotItSends() async {
+    model.offerFirstRunNotice(ledger: ShelfNoticeTests.FakeLedger(), hostName: nil)
+    await open(with: [Self.sendToChat])
+    model.dismissNotice()
+    model.choose(.host(Self.sendToChat), on: 1)
+    model.opened()
+    await model.settle()
+    model.choose(.host(Self.sendToChat), on: 2)
+
+    #expect(model.notice == nil)
+    #expect(
+      recorder.actions == [
+        .host(actionID: "send-to-chat", clipID: 1), .host(actionID: "send-to-chat", clipID: 2),
+      ])
+  }
+
   @Test func pinAndFavouriteEntriesWriteAndSendNothingToTheHost() async {
     await open(with: [Self.sendToChat])
     model.choose(.pin(title: "Pin"), on: 1)

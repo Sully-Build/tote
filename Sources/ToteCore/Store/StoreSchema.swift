@@ -10,6 +10,7 @@ enum StoreSchema {
     migrator.registerMigration("v2-ocr-and-screenshots", migrate: v2OCRAndScreenshots)
     migrator.registerMigration("v3-clip-tags", migrate: v3ClipTags)
     migrator.registerMigration("v4-category-colors", migrate: v4CategoryColors)
+    migrator.registerMigration("v5-ocr-retry", migrate: v5OCRRetry)
     return migrator
   }
 
@@ -110,5 +111,18 @@ enum StoreSchema {
     try db.alter(table: "categories") { t in
       t.add(column: "color", .text)
     }
+  }
+
+  /// S18: one more OCR read at the next launch for a clip whose read failed
+  /// for a reason that may pass (`OCRRetry` raw value). Clips that failed
+  /// before this version may have failed that way too; the store cannot
+  /// tell, so each is owed its one more read.
+  private static func v5OCRRetry(_ db: Database) throws {
+    try db.alter(table: "clips") { t in
+      t.add(column: "ocr_retry", .integer).notNull().defaults(to: OCRRetry.none.rawValue)
+    }
+    try db.execute(
+      sql: "UPDATE clips SET ocr_retry = ? WHERE ocr_state = ?",
+      arguments: [OCRRetry.owed.rawValue, OCRState.failed.rawValue])
   }
 }

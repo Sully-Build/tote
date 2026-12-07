@@ -274,7 +274,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       guard let page else { return }
       let known = Set(self.items.map(\.clip.id))
       let added = page.items.filter { !known.contains($0.clip.id) }
-      self.show(self.items + added, next: page.next, keepSelection: true)
+      self.append(added, next: page.next)
     }
   }
 
@@ -293,6 +293,28 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     self.next = next
     let entries = Self.entries(for: items, slots: slots, now: now(), calendar: calendar)
     self.entries = entries
+    followEntries(keepSelection: keepSelection)
+  }
+
+  /// Adds a loaded page after the cards already shown, building only the
+  /// new cards. Rebuilding every card made a page at card 9,900 cost
+  /// 10,000 card builds on the main actor, and scrolling to the end of a
+  /// 10,000-clip history took 15 s (S18 benchmark). The cards already
+  /// shown keep what they were built with.
+  private func append(_ added: [ShelfItem], next: SearchCursor?) {
+    let now = now()
+    let lastDay = items.last.map {
+      ShelfSectionDay(for: $0.clip.copiedAt, now: now, calendar: calendar)
+    }
+    items += added
+    self.next = next
+    entries += Self.entries(
+      for: added, after: lastDay, slots: slots, now: now, calendar: calendar)
+    followEntries(keepSelection: true)
+  }
+
+  /// Selection, preview and hover after the cards changed.
+  private func followEntries(keepSelection: Bool) {
     sectionStarts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
 
     let ids = Set(entries.map(\.id))
@@ -314,12 +336,15 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   /// The cards of `items` in order, with a day header on the first card of
   /// each day. Plain and synchronous, so its cost can be measured alone.
+  /// `after` is the day of the card before the first item, so a page that
+  /// goes on with that day gets no second header.
   nonisolated static func entries(
-    for items: [ShelfItem], slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar
+    for items: [ShelfItem], after previousDay: ShelfSectionDay? = nil,
+    slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar
   ) -> [ShelfEntry] {
     var entries: [ShelfEntry] = []
     entries.reserveCapacity(items.count)
-    var day: ShelfSectionDay?
+    var day = previousDay
     for item in items {
       let itemDay = ShelfSectionDay(for: item.clip.copiedAt, now: now, calendar: calendar)
       let card = ShelfCard(item, now: now, slot: slots[item.clip.id])

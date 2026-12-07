@@ -37,15 +37,21 @@ extension ClipStore {
   /// then newest id). Free-text terms must all match (text or OCR text,
   /// ignoring case); `@type` kinds, `@app` names and the category narrow
   /// the result. An empty query lists every clip.
-  public func search(_ query: SearchQuery, limit: Int, after cursor: SearchCursor? = nil) throws
-    -> SearchPage
-  {
-    try search(query, limit: limit, after: cursor, shortTermWindow: Self.shortTermWindow)
+  ///
+  /// `textPrefix` cuts `text` and `ocrText` of each result to that many
+  /// unicode scalars, in SQLite, so a page of huge clips never loads their
+  /// whole text (the shelf passes `ShelfCard.scanLimit`). `nil`: whole.
+  public func search(
+    _ query: SearchQuery, limit: Int, after cursor: SearchCursor? = nil, textPrefix: Int? = nil
+  ) throws -> SearchPage {
+    try search(
+      query, limit: limit, after: cursor, textPrefix: textPrefix,
+      shortTermWindow: Self.shortTermWindow)
   }
 
   func search(
-    _ query: SearchQuery, limit: Int, after cursor: SearchCursor? = nil, shortTermWindow: Int,
-    lowercaseFunction lower: String = DatabaseFunction.lowercase.name
+    _ query: SearchQuery, limit: Int, after cursor: SearchCursor? = nil, textPrefix: Int? = nil,
+    shortTermWindow: Int, lowercaseFunction lower: String = DatabaseFunction.lowercase.name
   ) throws -> SearchPage {
     guard limit > 0 else { return SearchPage(clips: [], next: nil) }
     var sql = SearchSQL()
@@ -119,7 +125,7 @@ extension ClipStore {
 
     // One extra row says whether another page exists.
     let statement = """
-      SELECT \(Self.clipColumns) FROM clips
+      SELECT \(Self.clipColumns(textPrefix: textPrefix)) FROM clips
       WHERE \(sql.conditions.isEmpty ? "1" : sql.conditions.joined(separator: " AND "))
       ORDER BY copied_at DESC, id DESC LIMIT ?
       """

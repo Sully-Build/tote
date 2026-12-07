@@ -86,11 +86,14 @@ enum TagPatterns {
     #"^make(?:\[\d+\])?: \*\*\* "#,
     // Log levels only in log-line shapes, so "Priority: CRITICAL" in a
     // ticket is not an error: `[ERROR]`, `ERROR:` at the start, the level
-    // right after a timestamp, or between pipes. The timestamp tokens use
-    // `[^\s\d]*\d` so the split is unique and the match stays linear.
+    // right after a timestamp, or between pipes. The first token must hold
+    // a real date (2026-12-07) or time (10:00, 10:00:01), so "3 ERROR codes
+    // were found" is prose (S5 review round 2). The atomic group keeps the
+    // first date or time it finds and the possessive `\S*+` the rest of the
+    // token, so a long token is scanned once: the match stays linear.
     #"\[(?:ERROR|FATAL|CRITICAL)\]"#,
     #"^(?:ERROR|FATAL|CRITICAL):"#,
-    #"^[^\s\d]*\d\S*+(?:[ \t]+[^\s\d]*\d\S*+)?[ \t]+(?:ERROR|FATAL|CRITICAL)\b"#,
+    #"^(?>\S*?(?:\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}))\S*+(?:[ \t]+[^\s\d]*\d\S*+)?[ \t]+(?:ERROR|FATAL|CRITICAL)\b"#,
     #"\|[ \t]*(?:ERROR|FATAL|CRITICAL)[ \t]*\|"#,
     #"\blevel=(?:error|fatal|crit|critical)\b"#,
     #": (?:command not found|No such file or directory|Permission denied)"#,

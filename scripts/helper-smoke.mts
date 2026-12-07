@@ -80,6 +80,51 @@ function runHelper(
   });
 }
 
+interface SignalResult {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  sawHello: boolean;
+}
+
+/**
+ * Starts the helper, waits for its hello, then sends `signal` with stdin
+ * still open (the client's fallback when a helper does not exit after its
+ * stdin closes), and waits for it to exit (at most `ms`).
+ */
+function signalHelper(
+  executable: string,
+  args: string[],
+  signal: NodeJS.Signals,
+  ms = 10000,
+): Promise<SignalResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    let sawHello = false;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      if (!sawHello && chunk.includes('"hello"')) {
+        sawHello = true;
+        child.kill(signal);
+      }
+    });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`helper did not exit within ${ms} ms of ${signal}`));
+    }, ms);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("exit", (code, exitSignal) => {
+      clearTimeout(timer);
+      resolve({ code, signal: exitSignal, sawHello });
+    });
+    child.stdin.on("error", () => {});
+  });
+}
+
 const line = (message: HostMessage): string => JSON.stringify(message);
 
 const custom: Settings = {
@@ -199,6 +244,21 @@ try {
   );
   check(result.code === 0, "stdio: exits 0 when stdin closes");
   check(existsSync(dataDir), "data dir: created with its parents");
+
+  // S18: SIGTERM (and SIGINT) take the same clean exit as a closed stdin,
+  // so a running text capture ends with the helper (onExit) instead of
+  // the process dying under it.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    const ended = await signalHelper(
+      executable,
+      ["--headless", "--data-dir", dataDir],
+      signal,
+    );
+    check(
+      ended.sawHello && ended.code === 0 && ended.signal === null,
+      `${signal} with stdin open: exits 0 on its own (got ${ended.signal ?? `code ${ended.code}`})`,
+    );
+  }
 
   console.log(
     "(the next stderr line is expected: the helper refuses no arguments)",

@@ -29,6 +29,9 @@ public actor OCRWorker {
   /// `nil`: the real clock.
   private let sleep: (@Sendable (Duration) async throws -> Void)?
   private var isDraining = false
+  /// The first drain of this worker (one per helper launch) gives failed
+  /// reads that may pass their one more try.
+  private var requeuedRetries = false
 
   /// - Parameter sleep: waits out the time limit. Tests pass a fake so no
   ///   test waits for real time. `nil` (production) calls `Task.sleep`
@@ -52,7 +55,9 @@ public actor OCRWorker {
   /// also reads images stored after it began.
   ///
   /// A failed read is tried once more (`attempts`); then the clip is
-  /// `failed` and never read again.
+  /// `failed`. If the failure may pass (`OCROutcome.failedForNow`), the
+  /// first drain of the next launch's worker reads it once more; never
+  /// again after that.
   ///
   /// Cancelling the task stops the drain and leaves the current clip
   /// waiting, so the next drain reads it. A store error stops the drain; the
@@ -62,6 +67,11 @@ public actor OCRWorker {
     guard !isDraining else { return 0 }
     isDraining = true
     defer { isDraining = false }
+    if !requeuedRetries {
+      requeuedRetries = true
+      // A store error only loses the retry for this launch.
+      _ = try? store.requeueOCRRetries()
+    }
 
     var recorded = 0
     while !Task.isCancelled {
@@ -92,7 +102,7 @@ public actor OCRWorker {
     do {
       representations = try store.representations(clipID: clipID)
     } catch {
-      return .failed
+      return .failedForNow  // a store read can pass
     }
     guard let picked = OCRImagePicker.pick(representations),
       picked.byteCount <= limits.maxImageBytes
@@ -107,7 +117,7 @@ public actor OCRWorker {
     while true {
       let outcome = try await tryOnce(image)
       if let outcome { return outcome }
-      if attempt == Self.attempts { return .failed }
+      if attempt == Self.attempts { return .failedForNow }
       attempt += 1
     }
   }

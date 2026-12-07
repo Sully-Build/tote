@@ -151,12 +151,25 @@ public struct ShelfResources {
 @MainActor public final class ImageIOThumbnails: ShelfThumbnails {
   /// Twice the card width, for Retina screens.
   public static let maxPixelSize = 520
+  /// Bitmap bytes the cache keeps (S18). By count alone, 200 screenshot
+  /// thumbnails were about 135 MB, most of the helper's memory, kept while
+  /// the shelf is closed. 48 MB is about 70 of them: more than the expanded
+  /// grid shows at once.
+  public static let cacheByteLimit = 48 * 1_024 * 1_024
   /// Keyed by `NSURL` or by `NSData`, whose equality compares every byte,
   /// so two small inline images never share a picture.
   private let cache = NSCache<NSObject, NSImage>()
 
   public init() {
     cache.countLimit = 200
+    cache.totalCostLimit = Self.cacheByteLimit
+  }
+
+  var cacheByteLimitInForce: Int { cache.totalCostLimit }
+
+  /// What one picture costs the cache: its decoded bytes.
+  static func cost(of image: CGImage) -> Int {
+    image.bytesPerRow * image.height
   }
 
   public func thumbnail(for image: ShelfImage) -> NSImage? {
@@ -182,7 +195,7 @@ public struct ShelfResources {
     else { return nil }
     let thumbnail = NSImage(
       cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
-    cache.setObject(thumbnail, forKey: key)
+    cache.setObject(thumbnail, forKey: key, cost: Self.cost(of: cgImage))
     return thumbnail
   }
 }

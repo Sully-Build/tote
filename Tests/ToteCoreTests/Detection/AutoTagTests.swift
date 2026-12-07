@@ -317,6 +317,10 @@ struct AutoTagTests {
     "Status: ERROR in invoice 42, please fix",
     "Meeting notes\n- ERROR budget is 5%\n- ok",
     "I said FATAL ERROR loudly",
+    // A number before a level word is not a timestamp (S5 review round 2).
+    "3 ERROR codes were found",
+    "2024 FATAL accidents fell",
+    "Q3 2024 CRITICAL items",
     // Shell names and prompt signs in ordinary text.
     "milk: 2\nfish: salmon",
     "sh: short for shell\nzsh: the Z shell",

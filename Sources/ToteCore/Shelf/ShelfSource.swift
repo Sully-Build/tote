@@ -50,7 +50,9 @@ public struct StoreShelfSource: ShelfSource {
   public func page(_ query: SearchQuery, limit: Int, after cursor: SearchCursor?) async throws
     -> ShelfPage
   {
-    let page = try store.search(query, limit: limit, after: cursor)
+    // The card reads no more of the text than this (ENV-3 open point 1).
+    let page = try store.search(
+      query, limit: limit, after: cursor, textPrefix: ShelfCard.scanLimit)
     let items = try store.shelfItems(for: page.clips, fileNameLimit: Self.fileNameLimit)
     return ShelfPage(items: items, next: page.next)
   }

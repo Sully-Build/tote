@@ -72,9 +72,16 @@ case .run(let dataDir, let headless):
   app.setActivationPolicy(.accessory)
   // The clip history, opened here for Ctrl+Cmd+digit (S8). The slice that
   // wires capture into the helper should store into this same instance.
-  let store = try? ClipStore(dataDir: URL(fileURLWithPath: dataDir, isDirectory: true))
+  // A damaged database file is moved aside and a new history starts (S18);
+  // the host hears of it once, after hello.
+  let opened = try? ClipStore.openRecoveringDamage(
+    dataDir: URL(fileURLWithPath: dataDir, isDirectory: true))
+  let store = opened?.store
   if store == nil {
     FileHandle.standardError.write(Data("ToteHelper: cannot open the store in \(dataDir)\n".utf8))
+  } else if opened?.recoveredFromDamage == true {
+    FileHandle.standardError.write(
+      Data("ToteHelper: the store was damaged; moved it to \(dataDir)/damaged\n".utf8))
   }
 
   // MARK: W2 OCR and screenshot history (begin)
@@ -265,6 +272,7 @@ case .run(let dataDir, let headless):
   // S15: a crosshair still on screen ends with the helper.
   host.onExit = { areaCapture.stop() }
   host.start()
+  if let event = opened?.errorEvent { host.send([.eventError(event)]) }
   notch.start()
   // Permissions change outside the helper (the user grants one in System
   // Settings) and nothing tells us, so the status is read again every 2 s and

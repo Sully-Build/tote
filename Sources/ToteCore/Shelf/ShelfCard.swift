@@ -118,9 +118,15 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   /// Mac's region.
   public var caption: String? {
     guard case .files(let count) = content, count > 1 else { return nil }
-    return count.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
-      + " files"
+    let shown = min(count, Self.fileCountCap)
+    return shown.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
+      + (count > Self.fileCountCap ? "+" : "") + " files"
   }
+
+  /// Files a card counts at most; the store reads one more row to know
+  /// there are more ("10,000+ files"). The same cap as the preview panel,
+  /// so the two never disagree.
+  public static let fileCountCap = PreviewLimits.fileCountCap
 
   /// Whether the footer shows `title`. Text and code cards already show
   /// their text in the body, so their first line is not repeated below it.

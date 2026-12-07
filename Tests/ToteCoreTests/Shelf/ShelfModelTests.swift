@@ -422,6 +422,60 @@ import Testing
     #expect(model.cards.map(\.id) == (1...Int64(ShelfModel.pageSize + 5)).map { $0 })
   }
 
+  /// S18: a page load builds only the new page's cards. Rebuilding every
+  /// card before it made each page at card 9,900 cost 10,000 card builds
+  /// on the main actor (177 ms measured), and scrolling to the end of a
+  /// 10,000-clip history took 15 s. The cards already shown stay as they
+  /// were built (their age text too), so a rebuild shows here at once.
+  @Test func aPageLoadBuildsOnlyTheNewCards() async {
+    let times = TimeBox(Self.now)
+    let model = ShelfModel(source: source, now: { times.now }, calendar: Self.calendar)
+    source.set(clips: Self.clips(ShelfModel.pageSize + 5))
+    model.opened()
+    await model.settle()
+    let before = model.entries
+
+    let later = Self.now.addingTimeInterval(3 * 3_600)
+    times.now = later
+    model.cardAppeared(model.cards[ShelfModel.pageSize - 1].id)
+    await model.settle()
+
+    #expect(model.entries.count == ShelfModel.pageSize + 5)
+    #expect(Array(model.entries.prefix(ShelfModel.pageSize)) == before)
+    // The new cards are built at the new time, in the same day section.
+    #expect(
+      model.entries.last?.card.age
+        == ShelfCard(
+          ShelfItem(clip: Self.clip(Int64(ShelfModel.pageSize + 5))), now: later, slot: nil
+        ).age)
+    #expect(model.entries.dropFirst().allSatisfy { $0.sectionTitle == nil })
+  }
+
+  /// A clock a test sets by hand.
+  final class TimeBox: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+  }
+
+  /// A page that starts a new day gets that day's header; one that goes on
+  /// with the last day of the cards before it does not.
+  @Test func aLoadedPageContinuesOrStartsADaySection() async {
+    let page = ShelfModel.pageSize
+    // The first page and 2 more are today; the last 3 are older.
+    source.set(
+      clips: (1...Int64(page + 5)).map { id in
+        Self.clip(id, age: id <= Int64(page + 2) ? TimeInterval(id) : 3 * 86_400 + TimeInterval(id))
+      })
+    await open()
+    model.cardAppeared(model.cards[page - 1].id)
+    await model.settle()
+
+    let titles = model.entries.map(\.sectionTitle)
+    #expect(titles.compactMap { $0 }.count == 2)
+    #expect(titles[page] == nil && titles[page + 1] == nil)
+    #expect(titles[page + 2] != nil)
+  }
+
   /// 130 clips, two pages (120 cards) loaded.
   private func openWithTwoPages() async {
     source.set(clips: Self.clips(130))

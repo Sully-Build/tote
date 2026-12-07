@@ -16,11 +16,14 @@ public final class ClipStore: Sendable {
   let blobs: any BlobStore
   let now: @Sendable () -> Date
 
+  /// The database file in the data folder.
+  public static let databaseFileName = "tote.sqlite"
+
   /// Opens (and creates or migrates) the store in `dataDir`: the database
   /// is `dataDir/tote.sqlite`, blobs are under `dataDir/blobs/`.
   public convenience init(dataDir: URL, now: @escaping @Sendable () -> Date = Date.init) throws {
     try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
-    let pool = try DatabasePool(path: dataDir.appendingPathComponent("tote.sqlite").path)
+    let pool = try DatabasePool(path: dataDir.appendingPathComponent(Self.databaseFileName).path)
     let blobs = try DiskBlobStore(
       folder: dataDir.appendingPathComponent("blobs", isDirectory: true))
     try self.init(database: pool, blobs: blobs, now: now)
@@ -166,6 +169,19 @@ public final class ClipStore: Sendable {
     id, content_hash, kind, text, ocr_text, ocr_state, source_app, source_app_name, copied_at,
     is_pinned, is_favourite, is_screenshot
     """
+
+  /// `clipColumns`, with `text` and `ocr_text` cut to `textPrefix`
+  /// unicode scalars when it is set. SQLite's `substr` counts characters
+  /// of UTF-8 text as code points, which are unicode scalars.
+  static func clipColumns(textPrefix: Int?) -> String {
+    guard let textPrefix else { return clipColumns }
+    let limit = max(0, textPrefix)
+    return """
+      id, content_hash, kind, substr(text, 1, \(limit)) AS text,
+      substr(ocr_text, 1, \(limit)) AS ocr_text, ocr_state, source_app, source_app_name,
+      copied_at, is_pinned, is_favourite, is_screenshot
+      """
+  }
 
   static func fetchClip(_ db: Database, id: Clip.ID) throws -> Clip? {
     try Row.fetchOne(db, sql: "SELECT \(clipColumns) FROM clips WHERE id = ?", arguments: [id])
