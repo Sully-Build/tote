@@ -19,7 +19,7 @@ public enum ToteProtocol {
   /// sends it in `hello`; the host stops a helper whose version differs. Adding
   /// a message type, an enum value or a required field is a breaking change and
   /// bumps it, because both decoders refuse what they do not know.
-  public static let version = 2
+  public static let version = 1
 }
 
 extension ToteProtocol {

@@ -3,7 +3,7 @@
   "$id": "https://github.com/Sully-Build/tote/blob/main/protocol/tote.schema.json",
   "title": "Tote stdio protocol",
   "description": "Every message between the host (the npm client) and the Tote helper. Each message is one line of UTF-8 JSON: the host writes HostMessage lines to the helper's stdin, the helper writes HelperMessage lines to its stdout. Large data (images, files) never crosses stdio; messages carry ids, short text and file paths. Swift and TypeScript types are generated from this file by protocol/codegen; it uses only the JSON Schema subset that generator accepts. Both sides refuse a message type, an enum value or a required field they do not know, so adding any of them bumps x-protocol-version. An optional field that an older peer can ignore does not.",
-  "x-protocol-version": 2,
+  "x-protocol-version": 1,
   "$defs": {
     "HostMessage": {
       "description": "A message the host sends to the helper.",

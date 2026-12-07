@@ -18,7 +18,7 @@
  * Adding a message type, an enum value or a required field is a breaking
  * change and bumps it, because both decoders refuse what they do not know.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 1;
 
 /** A message the host sends to the helper. */
 export type HostMessage =
