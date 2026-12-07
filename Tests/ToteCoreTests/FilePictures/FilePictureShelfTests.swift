@@ -97,10 +97,11 @@ import Testing
     model.show(Self.fileCard(1, url: F.report), categories: [])
     await maker.held.wait(until: 1)
 
-    // The cancel runs through on this thread: checked at once (ENV-5).
+    // Checked at once, and again once the cancelled picture task ended if
+    // the cancel came before the race's handler was in place (ENV-5).
     model.show(Self.fileCard(2, url: nil), categories: [])
+    if maker.cancels == 0 { await model.settle() }
     #expect(maker.cancels == 1)
-    if maker.cancels == 0 { maker.releaseAll() }
     await model.settle()
     #expect(model.state?.id == 2)
     #expect(model.state?.body == .files(names: ["Report.pdf"], more: nil, picture: nil))
@@ -114,8 +115,8 @@ import Testing
     await maker.held.wait(until: 1)
 
     model.show(nil, categories: [])
+    if maker.cancels == 0 { await model.settle() }
     #expect(maker.cancels == 1)
-    if maker.cancels == 0 { maker.releaseAll() }
     await model.settle()
     #expect(model.state == nil)
   }

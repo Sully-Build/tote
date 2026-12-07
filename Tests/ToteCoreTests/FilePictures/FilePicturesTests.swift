@@ -192,9 +192,9 @@ import Testing
   // MARK: cancelling
 
   /// The card scrolled away (SwiftUI cancels its task): the Quick Look
-  /// request is cancelled too, and nothing is remembered. The cancel runs
-  /// through on the cancelling thread, so the count is checked at once,
-  /// with no wait (ENV-5).
+  /// request is cancelled too, and nothing is remembered. The count is
+  /// checked at once, and again after `load` answers if the cancel came
+  /// before the race's handler was in place (ENV-5).
   @Test func cancellingTheTaskCancelsTheRequest() async {
     maker.set(F.report, F.stamp(), picture: F.photo)
     maker.holdPictures(.untilCancelled)
@@ -203,8 +203,12 @@ import Testing
     await maker.held.wait(until: 1)
 
     task.cancel()
+    // Most often the cancel has reached the fake by now, on this thread.
+    // If the race was cancelled before it put its cancel handler in place
+    // (a paused thread), the fake is cancelled before `load` answers: wait
+    // for that answer, never for the clock (ENV-5 review 1).
+    if maker.cancels == 0 { _ = await task.value }
     #expect(maker.cancels == 1)
-    if maker.cancels == 0 { maker.releaseAll() }
     // `load` answered `nil`: cancelled, not an outcome.
     #expect(await task.value == nil)
     #expect(pictures.current(F.report, size: .card) == nil)
