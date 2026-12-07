@@ -19,21 +19,52 @@ import Testing
   @Test func bodyOverTheBudgetRecordsAnIssue() {
     withKnownIssue {
       expectWithinBudget(minimumTimeBudget) {
-        Thread.sleep(forTimeInterval: 0.3)
+        Self.burnCPU(.milliseconds(300))
       }
     } matching: { issue in
       issue.comments.contains { $0.rawValue.contains("over the budget") }
     }
   }
 
+  /// The work of every child task counts, not only the body's own thread:
+  /// two children of 150 ms each are 300 ms of work.
   @Test func anAsyncBodyOverTheBudgetRecordsAnIssue() async {
     await withKnownIssue {
       await expectWithinBudget(minimumTimeBudget) {
-        try? await Task.sleep(for: .milliseconds(300))
+        await withTaskGroup(of: Void.self) { group in
+          for _ in 0..<2 {
+            group.addTask { Self.burnCPU(.milliseconds(150)) }
+          }
+        }
       }
     } matching: { issue in
       issue.comments.contains { $0.rawValue.contains("over the budget") }
     }
+  }
+
+  /// ENV-4: on a loaded machine (several agents building at once, load
+  /// average over 100) a body waits for a free core, and wall time grew
+  /// past budgets with no change in the code. Time spent waiting, for a
+  /// core or in a sleep, is not the body's work and must not count.
+  @Test func waitingDoesNotCountAgainstTheBudget() {
+    expectWithinBudget(minimumTimeBudget) {
+      Thread.sleep(forTimeInterval: 0.4)
+    }
+  }
+
+  @Test func anAsyncBodyThatWaitsDoesNotUseItsBudget() async {
+    await expectWithinBudget(minimumTimeBudget) {
+      try? await Task.sleep(for: .milliseconds(400))
+    }
+  }
+
+  /// Uses `work` of CPU time on the calling thread, however long a loaded
+  /// machine makes that take on the wall clock.
+  static func burnCPU(_ work: Duration) {
+    let end = threadCPUTime() + work
+    var spin: UInt64 = 0
+    while threadCPUTime() < end { spin &+= 1 }
+    #expect(spin > 0)
   }
 
   /// Swift Testing runs tests on Swift's shared pool of threads, one thread
