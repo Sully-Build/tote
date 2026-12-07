@@ -449,7 +449,7 @@ import Testing
     model.cardAppeared(model.cards.last!.id)
     await model.settle()
     expectNoGap()
-    #expect(model.cards.count == 120)
+    #expect(model.cards.count == 130)
   }
 
   @Test func aNewSearchNeverPagesWithTheOldCursor() async {
@@ -466,6 +466,18 @@ import Testing
     await model.settle()
     expectNoGap()
     #expect(model.cards.count == 120)
+  }
+
+  /// Review round 1, finding 3: W1 refreshes after every copy; a refresh
+  /// must not drop the pages the user scrolled to, or the selection jumps.
+  @Test func aRefreshKeepsEveryLoadedCardAndTheSelection() async {
+    await openWithTwoPages()
+    model.click(100)
+    model.refresh()
+    await model.settle()
+    #expect(model.cards.count == 120)
+    #expect(model.selection == 100)
+    expectNoGap()
   }
 
   /// A page load that answers after a new search started is dropped.

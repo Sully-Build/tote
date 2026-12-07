@@ -163,6 +163,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     generation += 1
     let generation = generation
     let query = filter.query(searchText: searchText)
+    // A refresh reloads every card already loaded, so a new copy does not
+    // drop the pages the user scrolled to (and the selection with them).
+    let limit = keepSelection ? max(Self.pageSize, items.count) : Self.pageSize
     self.query = query
     // The old cursor belongs to the old query. Until the new first page
     // sets its own, no page load may start, or it would page the new query
@@ -175,7 +178,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
         async let categories = source.categories()
         let page =
           if let query {
-            try await source.page(query, limit: Self.pageSize, after: nil)
+            try await source.page(query, limit: limit, after: nil)
           } else {
             ShelfPage(items: [], next: nil)
           }
