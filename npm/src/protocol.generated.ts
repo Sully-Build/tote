@@ -229,8 +229,8 @@ export interface ActionsSetMessage {
   id: string;
   /**
    * Every host action, in the order the notch lists them. Empty: none. At
-   * most 12. Ids must be unique and not empty, and every label must have
-   * text (limits in HostAction).
+   * most 12. Ids must be unique and not empty, every label must have text,
+   * and a symbol is at most 100 characters (limits in HostAction).
    */
   actions: HostAction[];
 }
@@ -351,6 +351,23 @@ export interface HostAction {
    * on no clip.
    */
   types: HostActionType[];
+  /**
+   * The SF Symbol name drawn on the action's card button, for example
+   * bubble.left. At most 100 characters. The label is the button's tooltip
+   * and accessibility label. Absent, or a name this Mac's SF Symbols do not
+   * have: no card button (the action stays in the card menu).
+   */
+  symbol?: string;
+  /**
+   * Show the action as a button on each card it applies to, before the
+   * preview and favourite buttons, while the card is hovered. Needs symbol.
+   * A card shows at most 2 such buttons: the first actions in this list
+   * that have cardButton true, a symbol this Mac can draw, and the card's
+   * kind. A click does the same as picking the action in the card menu
+   * (event.action, then the notch closes). Absent or false: no button.
+   * Every action stays in the card menu either way.
+   */
+  cardButton?: boolean;
 }
 
 /**
@@ -363,6 +380,12 @@ export function decodeHostAction(value: unknown, path = "$"): HostAction {
     id: readString(object["id"], `${path}.id`),
     label: readString(object["label"], `${path}.label`),
     types: readArray(object["types"], `${path}.types`, decodeHostActionType),
+    ...(object["symbol"] == null
+      ? {}
+      : { symbol: readString(object["symbol"], `${path}.symbol`) }),
+    ...(object["cardButton"] == null
+      ? {}
+      : { cardButton: readBoolean(object["cardButton"], `${path}.cardButton`) }),
   };
 }
 

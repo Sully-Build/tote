@@ -26,9 +26,12 @@ enum DemoShelf {
     return store
   }
 
-  /// Host actions as DESIGN.md section 5 lists Sully's.
+  /// Host actions as DESIGN.md section 5 lists Sully's. "Send to chat" is
+  /// also a card button (item R1).
   static let hostActions = [
-    ShelfHostAction(id: "send-to-chat", label: "Send to chat", kinds: nil),
+    ShelfHostAction(
+      id: "send-to-chat", label: "Send to chat", kinds: nil, symbol: "bubble.left",
+      isCardButton: true),
     ShelfHostAction(id: "quick-note", label: "Quick note", kinds: [.text, .image]),
   ]
 

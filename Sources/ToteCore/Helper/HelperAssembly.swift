@@ -68,6 +68,9 @@ extension ShelfTools: ShelfToolRunner {}
     /// The app that started the helper (the host), named in the one-time
     /// notice. Its name, never content.
     public var hostName: String?
+    /// The SF Symbols this Mac can draw: a host action's card button shows
+    /// only with one (item R1).
+    public var symbols: any SymbolCatalog
     /// Called only when there is a store. `nil`: no tools.
     public var makeTools: ToolFactory?
     /// Writes one line to the helper's log (stderr). Gets step names only,
@@ -85,6 +88,7 @@ extension ShelfTools: ShelfToolRunner {}
       hotkeys: any HotkeyRegistrar,
       permissions: @escaping @MainActor () -> ToteProtocol.Permissions,
       hostName: String? = nil,
+      symbols: any SymbolCatalog = SystemSymbolCatalog(),
       makeTools: ToolFactory? = nil,
       log: @escaping @MainActor (String) -> Void,
       afterReply: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
@@ -100,6 +104,7 @@ extension ShelfTools: ShelfToolRunner {}
       self.hotkeys = hotkeys
       self.permissions = permissions
       self.hostName = hostName
+      self.symbols = symbols
       self.makeTools = makeTools
       self.log = log
       self.afterReply = afterReply
@@ -234,7 +239,9 @@ extension ShelfTools: ShelfToolRunner {}
     }
     // S16: the host's actions and look reach the shelf.
     session.onActionsChange = { [unowned self] actions in
-      MainActor.assumeIsolated { self.shelf?.hostActions = ShelfHostAction.list(actions) }
+      MainActor.assumeIsolated {
+        self.shelf?.hostActions = ShelfHostAction.list(actions, symbols: self.parts.symbols)
+      }
     }
     session.onSettingsChange = { [unowned self] settings in
       MainActor.assumeIsolated { self.apply(settings) }

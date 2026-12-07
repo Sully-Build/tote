@@ -44,9 +44,16 @@ export interface StartToteOptions {
    * "quick-note" also runs from the notch's quick note button; without one,
    * that button is hidden. Sent after every start, before the settings.
    * The helper refuses a list with an empty or repeated id, an id over 100
-   * characters, a blank label, a label over 40 characters or more than 12
-   * actions; that is reported through `on("error")` with code "badMessage",
-   * and the notch keeps the actions it had (none after a start).
+   * characters, a blank label, a label over 40 characters, a symbol over 100
+   * characters or more than 12 actions; that is reported through
+   * `on("error")` with code "badMessage", and the notch keeps the actions it
+   * had (none after a start).
+   *
+   * `cardButton: true` with an SF Symbol name in `symbol` also shows the
+   * action as a button on each card it applies to, while the card is
+   * hovered. A card shows at most 2: the first marked actions for its kind
+   * whose symbol the Mac has. A click sends the same "action" event as the
+   * menu, and the notch closes. Every action stays in the card's menu.
    */
   actions?: readonly HostAction[];
 }

@@ -216,6 +216,24 @@
     }
   },
   {
+    "name": "host action with a cardButton that is not a boolean",
+    "direction": "host",
+    "message": {
+      "type": "actions.set",
+      "id": "r12",
+      "actions": [{ "id": "a", "label": "A", "types": ["any"], "symbol": "star", "cardButton": "yes" }]
+    }
+  },
+  {
+    "name": "host action with a symbol that is not a string",
+    "direction": "host",
+    "message": {
+      "type": "actions.set",
+      "id": "r12",
+      "actions": [{ "id": "a", "label": "A", "types": ["any"], "symbol": 5, "cardButton": true }]
+    }
+  },
+  {
     "name": "host action without a label",
     "direction": "host",
     "message": { "type": "actions.set", "id": "r8", "actions": [{ "id": "a", "types": ["any"] }] }

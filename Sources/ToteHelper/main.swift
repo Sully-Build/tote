@@ -126,6 +126,7 @@ case .run(let dataDir, let headless):
       permissions: HelperStatus.permissions,
       // The app that started the helper is the host (Sully).
       hostName: NSRunningApplication(processIdentifier: getppid())?.localizedName,
+      symbols: SystemSymbolCatalog(),
       makeTools: { pipeline, store, close, show in
         ShelfTools(
           sink: pipeline, frontmost: SystemFrontmostApp(), clock: SystemCaptureClock(),

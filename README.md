@@ -74,7 +74,8 @@ const tote = startTote({
   settings: savedToteSettings,
   // Optional: commands the notch offers on clips.
   actions: [
-    { id: "send-to-chat", label: "Send to chat", types: ["any"] },
+    // Also a button on each card (an SF Symbol; the label is its tooltip).
+    { id: "send-to-chat", label: "Send to chat", types: ["any"], symbol: "bubble.left", cardButton: true },
     { id: "quick-note", label: "Quick note", types: ["text", "image"] },
   ],
 });
@@ -185,10 +186,22 @@ Events:
 
 ## Host actions
 
-Each action is `{ id, label, types }`. `types` lists the clip kinds the
-action shows on (`text`, `link`, `image`, `file`, `color`, `code`, `json`),
-or `any`. Limits: at most 12 actions; ids unique and at most 100
-characters; labels not empty and at most 40 characters.
+Each action is `{ id, label, types }`, plus optional `symbol` and
+`cardButton`. `types` lists the clip kinds the action shows on (`text`,
+`link`, `image`, `file`, `color`, `code`, `json`), or `any`. Limits: at
+most 12 actions; ids unique and at most 100 characters; labels not empty
+and at most 40 characters; symbols at most 100 characters.
+
+Every action is in each card's right-click menu. Set `cardButton: true` and
+an SF Symbol name in `symbol` (for example `bubble.left`) to also show the
+action as a button on the card, before the preview and favourite buttons,
+while the pointer is on the card. The label is the button's tooltip and
+accessibility label; the button shows the symbol only. A card shows at most
+2 such buttons: the first marked actions in your list that apply to its
+kind. An action with no `symbol`, or with a name that the user's macOS does
+not have, gets no button (it stays in the menu, and the next marked action
+takes its place). A click sends the same `action` event as the menu, and
+the notch closes. What happens next is up to your app; Tote opens nothing.
 
 The action with the id `quick-note` also runs from the notch's quick note
 button. Without it, that button is hidden.

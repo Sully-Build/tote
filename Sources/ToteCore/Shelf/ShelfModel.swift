@@ -579,6 +579,19 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     return hostActions.for(kind)
   }
 
+  /// The host's buttons on a card (item R1), before its eye and star.
+  public func cardButtons(for id: Clip.ID) -> [ShelfHostAction] {
+    guard let kind = entries.first(where: { $0.id == id })?.card.kind else { return [] }
+    return hostActions.cardButtons(for: kind)
+  }
+
+  /// A click on a host button on a card. The same as picking the action in
+  /// the card's menu (user decision 3): the same guard, the same
+  /// `event.action` with the clip, and the helper closes the notch.
+  public func pressCardButton(_ actionID: ShelfHostAction.ID, on id: Clip.ID) {
+    pick(actionID, on: id)
+  }
+
   /// The user picked a host action on a card. Sends nothing for an action
   /// the card does not offer now: a menu drawn before the host changed its
   /// list must not send a clip the host did not ask for.

@@ -277,6 +277,32 @@ let expectedMessages: [String: AnyMessage] = [
   "actions.set with no actions": .host(
     .actionsSet(ToteProtocol.ActionsSetMessage(id: "r9", actions: []))
   ),
+  "actions.set with card buttons": .host(
+    .actionsSet(
+      ToteProtocol.ActionsSetMessage(
+        id: "r12",
+        actions: [
+          ToteProtocol.HostAction(
+            id: "send-to-chat", label: "Send to chat", types: [.any], symbol: "bubble.left",
+            cardButton: true),
+          ToteProtocol.HostAction(
+            id: "attach", label: "Attach", types: [.image], symbol: "paperclip", cardButton: false),
+          ToteProtocol.HostAction(
+            id: "quick-note", label: "Quick note", types: [.text], cardButton: true),
+        ])
+    )
+  ),
+  "actions with a card button": .helper(
+    .actions(
+      ToteProtocol.ActionsMessage(
+        replyTo: "r12",
+        actions: [
+          ToteProtocol.HostAction(
+            id: "send-to-chat", label: "Send to chat", types: [.any], symbol: "bubble.left",
+            cardButton: true)
+        ])
+    )
+  ),
   "actions": .helper(
     .actions(
       ToteProtocol.ActionsMessage(

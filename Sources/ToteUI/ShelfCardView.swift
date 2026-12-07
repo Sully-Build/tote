@@ -13,9 +13,20 @@ struct ShelfCardView: View {
   let resources: ShelfResources
   /// The host actions this card offers (S16), in the hover menu.
   var actions: [ShelfHostAction] = []
+  /// The host's buttons on this card (R1, `ShelfModel.cardButtons`), drawn
+  /// before the eye and star. Each has a symbol.
+  var hostButtons: [ShelfHostAction] = []
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
   var onPick: (ShelfHostAction.ID) -> Void = { _ in }
+  var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
+
+  /// The card colour behind text, code, links and symbols.
+  static let surface = Color(white: 0.12)
+  /// The hover row's soft left edge on those cards.
+  static let rowFade: CGFloat = 12
+  /// The fade under the row's backing on those cards.
+  static let rowBottomFade: CGFloat = 10
 
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
@@ -103,7 +114,7 @@ struct ShelfCardView: View {
 
   private func plain(@ViewBuilder _ body: () -> some View) -> some View {
     ZStack(alignment: .topLeading) {
-      Color(white: 0.12)
+      Self.surface
       body()
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
@@ -114,7 +125,7 @@ struct ShelfCardView: View {
 
   private func symbol(_ name: String, caption: String? = nil) -> some View {
     ZStack {
-      Color(white: 0.12)
+      Self.surface
       VStack(spacing: 6) {
         Image(systemName: name)
           .font(.system(size: 34, weight: .light))
@@ -182,6 +193,9 @@ struct ShelfCardView: View {
 
   // MARK: hover buttons
 
+  /// One row, right to left from the corner: star, eye, the host's buttons
+  /// (R1), then the send menu. Each is a `CardButton`, so a later button
+  /// (R3's "more") is one more entry in this row.
   @ViewBuilder private var corner: some View {
     if showsButtons {
       HStack(spacing: 6) {
@@ -193,13 +207,20 @@ struct ShelfCardView: View {
             ActionsMenu.show(actions, onPick: onPick)
           }
         }
+        // Icon only: the label is the tooltip and the spoken name, so a
+        // long label never changes the row.
+        ForEach(hostButtons) { action in
+          if let symbol = action.symbol {
+            CardButton(symbol: symbol, help: action.label) { onHostButton(action.id) }
+          }
+        }
         CardButton(symbol: "eye", help: "Preview", action: onPreview)
         CardButton(
           symbol: card.isFavourite ? "star.fill" : "star",
           help: card.isFavourite ? "Remove from favorites" : "Add to favorites",
           action: onFavourite)
       }
-      .padding(8)
+      .modifier(RowBacking(isOn: !isFullBleed))
     }
   }
 
@@ -208,6 +229,71 @@ struct ShelfCardView: View {
       .font(.system(size: 10, weight: .semibold))
       .foregroundStyle(.white.opacity(0.7))
       .accessibilityLabel(label)
+  }
+}
+
+/// Keeps the hover row readable over text (R1 UI review 1). On a card with
+/// the plain surface, the row gets a backing in that same colour, so the
+/// first line no longer shows through the translucent circles and their
+/// gaps; a 12 pt fade on its left ends the covered word softly, and a
+/// 10 pt fade under it lets the next line fade in (UI review 2). The
+/// backing is the card's own colour, so where nothing is under the row the
+/// card does not change by a pixel. Images and colours keep the bare row:
+/// their circles already read on the picture. Both put the buttons 8 pt
+/// from the top and trailing edges.
+private struct RowBacking: ViewModifier {
+  let isOn: Bool
+
+  func body(content: Content) -> some View {
+    if isOn {
+      content
+        // No vertical padding: the backing is as tall as the circles, so it
+        // ends above the second text line instead of slicing through it.
+        .padding(.horizontal, 3)
+        .background(alignment: .leading) {
+          // Runs from 12 pt left of the row to the end of the capsule's
+          // round left end, so the round corners have no gap above or below.
+          GeometryReader { geometry in
+            let radius = geometry.size.height / 2
+            let width = ShelfCardView.rowFade + radius
+            LinearGradient(
+              stops: [
+                .init(color: ShelfCardView.surface.opacity(0), location: 0),
+                .init(color: ShelfCardView.surface, location: ShelfCardView.rowFade / width),
+              ], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: width)
+            .offset(x: -ShelfCardView.rowFade)
+          }
+        }
+        .background(alignment: .topLeading) {
+          // The line under the row fades in below it, not cut at an edge.
+          // It also runs under the left end and the left fade, and fades to
+          // the left as they do: else the opaque left end would stop in a
+          // hard line across the letters below it (UI review 2 check).
+          GeometryReader { geometry in
+            let width = geometry.size.width + ShelfCardView.rowFade
+            LinearGradient(
+              colors: [ShelfCardView.surface, ShelfCardView.surface.opacity(0)],
+              startPoint: .top, endPoint: .bottom
+            )
+            .mask {
+              LinearGradient(
+                stops: [
+                  .init(color: .clear, location: 0),
+                  .init(color: .black, location: ShelfCardView.rowFade / width),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+            .frame(width: width, height: ShelfCardView.rowBottomFade)
+            .offset(x: -ShelfCardView.rowFade, y: geometry.size.height)
+          }
+        }
+        .background(ShelfCardView.surface, in: Capsule())
+        .padding(.top, 8)
+        .padding(.trailing, 5)
+    } else {
+      content.padding(8)
+    }
   }
 }
 
