@@ -97,19 +97,28 @@ func measureWork<T, Failure: Error>(
   isolation: isolated (any Actor)? = #isolation,
   _ body: () async throws(Failure) -> T
 ) async throws(Failure) -> (T, Work) {
-  let clock = ContinuousClock()
-  let start = clock.now
   guard #available(macOS 15, *) else {
-    let result = try await body()
-    let wall = clock.now - start
+    let (result, wall) = try await timed(body)
     return (result, Work(cpu: wall, wall: wall))
   }
   let executor = BudgetExecutor()
-  let result = try await withTaskExecutorPreference(executor) {
-    () async throws(Failure) -> T in try await body()
+  let (result, wall) = try await withTaskExecutorPreference(executor) {
+    () async throws(Failure) -> (T, Duration) in try await timed(body)
   }
-  let wall = clock.now - start
   return (result, Work(cpu: await executor.cpuTime(), wall: wall))
+}
+
+/// Wall time of `body` on the thread it runs on. The hops into the
+/// budget's own thread and back to the caller can wait seconds for the
+/// shared pool, so they are left out; the number is only reported.
+private func timed<T, Failure: Error>(
+  isolation: isolated (any Actor)? = #isolation,
+  _ body: () async throws(Failure) -> T
+) async throws(Failure) -> (T, Duration) {
+  let clock = ContinuousClock()
+  let start = clock.now
+  let result = try await body()
+  return (result, clock.now - start)
 }
 
 /// Records an issue when `work` used more CPU time than `budget`, or when
