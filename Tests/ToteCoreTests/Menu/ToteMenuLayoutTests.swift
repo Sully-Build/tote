@@ -91,10 +91,11 @@ import Testing
       ToteMenuLayout.frames(
         of: levels, widths: [200], anchor: row.anchor, screen: Self.screen,
         alignment: .trailing
-      ).first?.maxX == ToteMenuLayout.rootFrame(
-        size: CGSize(width: 200, height: ToteMenuMetrics.height(of: [])), anchor: row.anchor,
-        screen: Self.screen, alignment: .trailing
-      ).maxX)
+      ).first?.maxX
+        == ToteMenuLayout.rootFrame(
+          size: CGSize(width: 200, height: ToteMenuMetrics.height(of: [])), anchor: row.anchor,
+          screen: Self.screen, alignment: .trailing
+        ).maxX)
   }
 
   /// Taller than the room above and below the point: kept on the screen.
