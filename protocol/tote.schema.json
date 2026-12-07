@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Sully-Build/tote/blob/main/protocol/tote.schema.json",
+  "title": "Tote stdio protocol",
+  "description": "Every message between the host (the npm client) and the Tote helper. Each message is one line of UTF-8 JSON: the host writes HostMessage lines to the helper's stdin, the helper writes HelperMessage lines to its stdout. Large data (images, files) never crosses stdio; messages carry ids, short text and file paths. Swift and TypeScript types are generated from this file by protocol/codegen; it uses only the JSON Schema subset that generator accepts.",
+  "x-protocol-version": 1,
+  "$defs": {
+    "HostMessage": {
+      "description": "A message the host sends to the helper.",
+      "oneOf": [
+        { "$ref": "#/$defs/SettingsGetMessage" },
+        { "$ref": "#/$defs/SettingsSetMessage" }
+      ]
+    },
+    "HelperMessage": {
+      "description": "A message the helper sends to the host.",
+      "oneOf": [
+        { "$ref": "#/$defs/HelloMessage" },
+        { "$ref": "#/$defs/StatusMessage" },
+        { "$ref": "#/$defs/SettingsMessage" },
+        { "$ref": "#/$defs/ActionEventMessage" },
+        { "$ref": "#/$defs/ErrorEventMessage" }
+      ]
+    },
+    "HelloMessage": {
+      "description": "The first line the helper writes after it starts. The host compares protocolVersion with its own and stops a helper it cannot talk to.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "hello", "description": "Message type." },
+        "protocolVersion": {
+          "type": "integer",
+          "description": "The protocol version the helper speaks (x-protocol-version of this schema)."
+        },
+        "toteVersion": {
+          "type": "string",
+          "description": "The helper's release version, for logs."
+        }
+      },
+      "required": ["type", "protocolVersion", "toteVersion"]
+    },
+    "StatusMessage": {
+      "description": "The helper's current status. Sent after hello and again each time the status changes, so the host always holds the latest one.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "status", "description": "Message type." },
+        "status": { "$ref": "#/$defs/Status", "description": "The current status." }
+      },
+      "required": ["type", "status"]
+    },
+    "SettingsGetMessage": {
+      "description": "Asks the helper for its current settings. The helper answers with a settings message whose replyTo is this id, or an event.error with that replyTo.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "settings.get", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        }
+      },
+      "required": ["type", "id"]
+    },
+    "SettingsSetMessage": {
+      "description": "Replaces all of the helper's settings. The helper answers with a settings message (the settings now in force) whose replyTo is this id, or an event.error with code badSettings and that replyTo.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "settings.set", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        },
+        "settings": { "$ref": "#/$defs/Settings", "description": "The new settings, complete." }
+      },
+      "required": ["type", "id", "settings"]
+    },
+    "SettingsMessage": {
+      "description": "The settings now in force, in answer to settings.get or settings.set.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "settings", "description": "Message type." },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the request this answers."
+        },
+        "settings": { "$ref": "#/$defs/Settings", "description": "The settings now in force." }
+      },
+      "required": ["type", "replyTo", "settings"]
+    },
+    "ActionEventMessage": {
+      "description": "The user picked a host action (for example Send to chat) on a clip in the notch.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "event.action", "description": "Message type." },
+        "actionId": {
+          "type": "string",
+          "description": "The id of the host action the user picked."
+        },
+        "clip": { "$ref": "#/$defs/Clip", "description": "The clip the action applies to." }
+      },
+      "required": ["type", "actionId", "clip"]
+    },
+    "ErrorEventMessage": {
+      "description": "Something went wrong in the helper, or a host request failed. The message never holds clipboard content.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "event.error", "description": "Message type." },
+        "code": { "$ref": "#/$defs/ErrorCode", "description": "What kind of error this is." },
+        "message": {
+          "type": "string",
+          "description": "A short description for logs. Never holds clipboard content."
+        },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the failed request. Absent when the error is not the answer to a request."
+        }
+      },
+      "required": ["type", "code", "message"]
+    },
+    "ErrorCode": {
+      "description": "The kind of an error event.",
+      "type": "string",
+      "enum": ["badMessage", "badSettings", "internal"]
+    },
+    "Settings": {
+      "description": "Everything the host can configure. The host stores these and sends them complete with settings.set.",
+      "type": "object",
+      "properties": {
+        "paused": {
+          "type": "boolean",
+          "description": "Capture is paused: copies made while paused are not stored."
+        },
+        "retention": {
+          "$ref": "#/$defs/Retention",
+          "description": "How long clips are kept. Pinned and favourite clips are kept forever."
+        },
+        "maxItemSizeMB": {
+          "type": "integer",
+          "description": "The largest copy that is stored, in MB, from 1 to 250. Absent: no limit."
+        },
+        "ignoredApps": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Bundle ids of apps whose copies are never stored."
+        },
+        "skippedTypes": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Pasteboard types (UTIs) that are never stored, on top of the built-in list."
+        },
+        "clickAction": {
+          "$ref": "#/$defs/ClickAction",
+          "description": "What a click on a card does."
+        },
+        "screens": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ScreenSetting" },
+          "description": "Per-screen choice of notch, pill or off. A screen that is not listed shows the notch if it has one, else the pill."
+        }
+      },
+      "required": ["paused", "retention", "ignoredApps", "skippedTypes", "clickAction", "screens"]
+    },
+    "ScreenSetting": {
+      "description": "How Tote shows on one screen.",
+      "type": "object",
+      "properties": {
+        "screenId": {
+          "type": "string",
+          "description": "The screen's display UUID (CGDisplayCreateUUIDFromDisplayID), which stays the same across restarts and reconnects."
+        },
+        "mode": { "$ref": "#/$defs/NotchMode", "description": "How Tote shows on this screen." }
+      },
+      "required": ["screenId", "mode"]
+    },
+    "NotchMode": {
+      "description": "How Tote shows on a screen: grown out of the notch, as a floating pill at the top middle, or not at all.",
+      "type": "string",
+      "enum": ["notch", "pill", "off"]
+    },
+    "Retention": {
+      "description": "How long clips are kept: 7, 15, 30 or 90 days, or forever.",
+      "type": "string",
+      "enum": ["days7", "days15", "days30", "days90", "forever"]
+    },
+    "ClickAction": {
+      "description": "What a click on a card does: paste it into the app in front, or copy it to the clipboard.",
+      "type": "string",
+      "enum": ["paste", "copy"]
+    },
+    "Status": {
+      "description": "What the host shows about the helper: permissions and counts.",
+      "type": "object",
+      "properties": {
+        "clipCount": {
+          "type": "integer",
+          "description": "Number of clips in the history."
+        },
+        "permissions": {
+          "$ref": "#/$defs/Permissions",
+          "description": "The macOS permissions Tote can use."
+        }
+      },
+      "required": ["clipCount", "permissions"]
+    },
+    "Permissions": {
+      "description": "The state of each macOS permission Tote can use.",
+      "type": "object",
+      "properties": {
+        "accessibility": {
+          "$ref": "#/$defs/PermissionState",
+          "description": "Needed to paste into another app. Without it, Enter copies instead."
+        },
+        "screenRecording": {
+          "$ref": "#/$defs/PermissionState",
+          "description": "Needed for text capture."
+        }
+      },
+      "required": ["accessibility", "screenRecording"]
+    },
+    "PermissionState": {
+      "description": "Whether a macOS permission is granted.",
+      "type": "string",
+      "enum": ["granted", "notGranted"]
+    },
+    "Clip": {
+      "description": "A clip as the host sees it. Images and files go by path; text may be cut short.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "The clip's id in the helper's store." },
+        "kind": { "$ref": "#/$defs/ClipKind", "description": "What the clip holds." },
+        "text": {
+          "type": "string",
+          "description": "The clip's plain text, if it has any. Long text is cut short; the helper sets the limit."
+        },
+        "paths": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Absolute paths of the clip's image or files. Empty for text-only clips."
+        },
+        "sourceApp": {
+          "type": "string",
+          "description": "Bundle id of the app the clip was copied from, if known."
+        }
+      },
+      "required": ["id", "kind", "paths"]
+    },
+    "ClipKind": {
+      "description": "What a clip holds.",
+      "type": "string",
+      "enum": ["text", "link", "image", "file", "color", "code", "json"]
+    }
+  }
+}

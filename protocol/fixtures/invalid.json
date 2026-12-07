@@ -1,0 +1,140 @@
+[
+  {
+    "name": "unknown message type",
+    "direction": "host",
+    "message": { "type": "clips.delete", "id": "r1" }
+  },
+  {
+    "name": "missing type",
+    "direction": "helper",
+    "message": { "protocolVersion": 1, "toteVersion": "0.0.0" }
+  },
+  {
+    "name": "helper message sent by the host",
+    "direction": "host",
+    "message": { "type": "hello", "protocolVersion": 1, "toteVersion": "0.0.0" }
+  },
+  {
+    "name": "missing required field",
+    "direction": "host",
+    "message": { "type": "settings.get" }
+  },
+  {
+    "name": "wrong field type",
+    "direction": "helper",
+    "message": { "type": "hello", "protocolVersion": "1", "toteVersion": "0.0.0" }
+  },
+  {
+    "name": "fractional integer",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 1.5,
+        "permissions": { "accessibility": "granted", "screenRecording": "granted" }
+      }
+    }
+  },
+  {
+    "name": "unknown enum value",
+    "direction": "helper",
+    "message": { "type": "event.error", "code": "teapot", "message": "x" }
+  },
+  {
+    "name": "missing field in a nested object",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": { "clipCount": 1, "permissions": { "accessibility": "granted" } }
+    }
+  },
+  {
+    "name": "wrong array element type",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r1",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": ["com.example.app", 7],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": []
+      }
+    }
+  },
+  {
+    "name": "null required field",
+    "direction": "helper",
+    "message": { "type": "event.action", "actionId": null, "clip": { "id": "c1", "kind": "text", "paths": [] } }
+  },
+  {
+    "name": "number for a boolean",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r1",
+      "settings": {
+        "paused": 1,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": []
+      }
+    }
+  },
+  {
+    "name": "string for an array",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r1",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": "com.example.app",
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": []
+      }
+    }
+  },
+  {
+    "name": "unknown notch mode",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r1",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": [{ "screenId": "37D8832A-2D66-02CA-B9F7-8F30A301B230", "mode": "hidden" }]
+      }
+    }
+  },
+  {
+    "name": "missing screens",
+    "direction": "helper",
+    "message": {
+      "type": "settings",
+      "replyTo": "r1",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste"
+      }
+    }
+  },
+  {
+    "name": "message is not an object",
+    "direction": "host",
+    "message": ["settings.get", "r1"]
+  }
+]
