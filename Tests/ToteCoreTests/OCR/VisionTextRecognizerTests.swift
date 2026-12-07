@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 
 @testable import ToteCore
 
@@ -9,9 +10,12 @@ import Testing
 ///
 /// Serialized: two Vision reads at once while the text model is still
 /// loading failed now and then with an `e5rtError` (seen in about 1 gate
-/// run in 5). The OCR worker reads one image at a time, so production never
-/// does this.
-@Suite(.serialized) struct VisionTextRecognizerTests {
+/// run in 5). Since W2 every read in the helper goes through the shared
+/// `VisionGate`, so production never does this.
+///
+/// Time limit: a gate bug makes the gate test wait on a signal that never
+/// fires. The first read in a process can take about 40 s (model load).
+@Suite(.serialized, .timeLimit(.minutes(3))) struct VisionTextRecognizerTests {
   static func fixture(_ name: String) throws -> URL {
     try #require(Bundle.module.url(forResource: "Fixtures/\(name)", withExtension: "png"))
   }
@@ -38,10 +42,53 @@ import Testing
     #expect(text.isEmpty)
   }
 
-  @Test func bytesThatAreNotAnImageThrow() async throws {
-    await #expect(throws: (any Error).self) {
-      try await VisionTextRecognizer().recognizeText(in: .data(Data("not an image".utf8)))
+  /// Bytes Vision cannot decode can never be read, so the worker must not
+  /// try again (W2): they throw `unreadableImage`, not Vision's own error.
+  @Test(arguments: [Data("not an image".utf8), Data()])
+  func bytesThatAreNotAnImageThrowUnreadable(_ data: Data) async throws {
+    await #expect(throws: TextRecognitionError.unreadableImage) {
+      try await VisionTextRecognizer().recognizeText(in: .data(data))
     }
+  }
+
+  @Test func aMissingFileThrowsUnreadable() async throws {
+    let missing = try StoreFixtures.temporaryFolder().appendingPathComponent("gone.png")
+    await #expect(throws: TextRecognitionError.unreadableImage) {
+      try await VisionTextRecognizer().recognizeText(in: .file(missing))
+    }
+  }
+
+  /// Vision starts only when the gate is free, and a read cancelled while it
+  /// waits never starts Vision at all (W2).
+  @Test func aReadWaitsForTheGateAndACancelWhileWaitingNeverStartsVision() async throws {
+    let url = try Self.fixture("ocr-two-lines")
+    let queued = Signal()
+    let gate = VisionGate(didQueue: { queued.fire() })
+    let holding = Signal()
+    let releaseGate = Signal()
+    let holder = Task {
+      try await gate.run {
+        holding.fire()
+        await releaseGate.wait()
+      }
+    }
+    await holding.wait()
+    let started = OSAllocatedUnfairLock(initialState: false)
+    let recognizer = VisionTextRecognizer(
+      gate: gate, beforePerform: { started.withLock { $0 = true } })
+
+    let read = Task { try await recognizer.recognizeText(in: .file(url)) }
+    await queued.wait()
+    read.cancel()
+
+    await #expect(throws: CancellationError.self) { try await read.value }
+    #expect(started.withLock { $0 } == false)
+    releaseGate.fire()
+    try await holder.value
+  }
+
+  @Test func theDefaultRecognizerUsesTheSharedGate() {
+    #expect(VisionTextRecognizer().gate === VisionGate.shared)
   }
 
   /// Cancelled once the read has started: Vision may still finish with all
@@ -50,7 +97,7 @@ import Testing
     let url = try Self.fixture("ocr-two-lines")
     let started = Signal()
     let release = DispatchSemaphore(value: 0)
-    let recognizer = VisionTextRecognizer(beforePerform: {
+    let recognizer = VisionTextRecognizer(gate: VisionGate(), beforePerform: {
       started.fire()
       release.wait()
     })
