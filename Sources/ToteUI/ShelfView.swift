@@ -132,6 +132,7 @@ public struct ShelfView: View {
       onFavourite: { model.toggleFavourite(card.id) }
     )
     .onTapGesture { model.click(card.id) }
+    .shelfCardDrag(card, resources: resources)
     .onHover { inside in model.hover(card.id, inside: inside) }
     .onAppear { model.cardAppeared(card.id) }
     .accessibilityElement(children: .combine)
