@@ -85,11 +85,12 @@ import os
     #expect(text.contains("Shipped to Lisbon by the morning train"))
   }
 
-  /// The picture (about 10 MB for a screenshot) is freed when the read
-  /// returns. Seen in the R14b benchmark: 20 reads kept 207 MB alive,
-  /// because Vision's autoreleased objects held each picture until the
-  /// thread's pool drained, which a concurrency thread may never do.
-  @Test func thePictureIsFreedWhenTheReadReturns() async throws {
+  /// The picture (about 10 MB for a screenshot) is freed after the read:
+  /// nothing in Tote keeps it. Vision may hold it for a moment while it
+  /// tears down after `perform` returns (seen in about half the runs under
+  /// load, R14c), so the check waits for the free with a hang limit (a
+  /// count check, ENV-4), not for a time.
+  @Test func thePictureIsFreedAfterTheRead() async throws {
     final class Watch: @unchecked Sendable {
       weak var picture: AnyObject?
       var heldDuringTheRead = false
@@ -107,6 +108,10 @@ import os
 
     // The watch works: it saw the picture while the read held it.
     #expect(watch.heldDuringTheRead)
+    let deadline = ContinuousClock.now + .seconds(10)
+    while watch.picture != nil && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
     #expect(watch.picture == nil)
   }
 

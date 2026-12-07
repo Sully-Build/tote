@@ -105,9 +105,7 @@ import ToteUI
   private func start() throws {
     let opened = try ClipStore.openRecoveringDamage(dataDir: folder.data)
     let store = opened.store
-    let ocr = TrackedOCR(
-      worker: OCRWorker(
-        store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief()))
+    let ocr = TrackedOCR(worker: OCRWorker.live(store: store))
     self.ocr = ocr
     let pipeline = CapturePipeline(
       pasteboard: pasteboard, frontmost: BenchFrontmost(), clock: SystemCaptureClock(),

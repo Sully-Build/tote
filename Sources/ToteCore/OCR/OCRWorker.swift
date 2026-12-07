@@ -30,6 +30,10 @@ public actor OCRWorker {
   private let relief: (any MemoryRelief)?
   /// `nil`: the real clock.
   private let sleep: (@Sendable (Duration) async throws -> Void)?
+  /// The pause between two reads of one drain (R14c).
+  nonisolated let pacing: OCRPacing
+  /// Waits out the pause. `nil`: the real clock. Tests pass a fake.
+  private let pause: (@Sendable (Duration) async throws -> Void)?
   private var isDraining = false
   /// The first drain of this worker (one per helper launch) gives failed
   /// reads that may pass their one more try.
@@ -43,13 +47,26 @@ public actor OCRWorker {
   ///   soon as the actor had any static stored property (W2).
   public init(
     store: ClipStore, recognizer: any TextRecognizer, limits: Limits = Limits(),
-    relief: (any MemoryRelief)? = nil, sleep: (@Sendable (Duration) async throws -> Void)? = nil
+    relief: (any MemoryRelief)? = nil, pacing: OCRPacing = .none,
+    pause: (@Sendable (Duration) async throws -> Void)? = nil,
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) {
     self.store = store
     self.recognizer = recognizer
     self.limits = limits
     self.relief = relief
+    self.pacing = pacing
+    self.pause = pause
     self.sleep = sleep
+  }
+
+  /// The helper's worker: the real Vision reader, memory given back, and
+  /// a pause between reads (R14c). `ToteHelper` and the memory benchmark
+  /// both use it, so the benchmark measures what the helper runs.
+  public static func live(store: ClipStore) -> OCRWorker {
+    OCRWorker(
+      store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief(),
+      pacing: .betweenReads)
   }
 
   /// Reads waiting image clips, newest first, until none waits. Returns how
@@ -81,11 +98,22 @@ public actor OCRWorker {
     // pages (R14: 28 to 46 MB after 20 screenshots). Once per drain that
     // read something.
     defer { if recorded > 0 { relief?.relieve() } }
+    // R14c: true once Vision read in this drain; the next Vision read
+    // waits `pacing.gap` first, outside the Vision gate.
+    var visionRead = false
     while !Task.isCancelled {
       guard let id = try? store.nextClipAwaitingOCR() else { return recorded }
       let outcome: OCROutcome
       do {
-        outcome = try await read(clipID: id)
+        if visionRead && pacing.gap > .zero {
+          try await waitBetweenReads()
+          visionRead = false
+          // A pause is long: the clip may be gone, or a newer one waits.
+          continue
+        }
+        let result = try await read(clipID: id)
+        outcome = result.outcome
+        visionRead = result.usedVision
       } catch {
         // Only cancellation reaches here; every other failure is an outcome.
         return recorded
@@ -102,18 +130,32 @@ public actor OCRWorker {
     return recorded
   }
 
-  /// The outcome for one clip. Throws only `CancellationError`, when the
-  /// drain task is cancelled.
-  private func read(clipID: Clip.ID) async throws -> OCROutcome {
+  /// The pause between two Vision reads (R14c): Vision's memory falls
+  /// back, then malloc is asked to give the freed pages back. It holds no
+  /// Vision gate, so a text capture that comes now runs at once. Throws
+  /// `CancellationError` when the drain is cancelled.
+  private func waitBetweenReads() async throws {
+    if let pause {
+      try await pause(pacing.gap)
+    } else {
+      try await Task.sleep(for: pacing.gap)
+    }
+    relief?.relieve()
+  }
+
+  /// The outcome for one clip, and whether Vision read it (a clip with no
+  /// image to read costs Vision nothing). Throws only `CancellationError`,
+  /// when the drain task is cancelled.
+  private func read(clipID: Clip.ID) async throws -> (outcome: OCROutcome, usedVision: Bool) {
     let representations: [StoredRepresentation]
     do {
       representations = try store.representations(clipID: clipID)
     } catch {
-      return .failedForNow  // a store read can pass
+      return (.failedForNow, false)  // a store read can pass
     }
     guard let picked = OCRImagePicker.pick(representations),
       picked.byteCount <= limits.maxImageBytes
-    else { return .failed }
+    else { return (.failed, false) }
 
     let image: OCRImage =
       switch picked.content {
@@ -123,8 +165,8 @@ public actor OCRWorker {
     var attempt = 1
     while true {
       let outcome = try await tryOnce(image)
-      if let outcome { return outcome }
-      if attempt == Self.attempts { return .failedForNow }
+      if let outcome { return (outcome, true) }
+      if attempt == Self.attempts { return (.failedForNow, true) }
       attempt += 1
     }
   }
