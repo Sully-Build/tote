@@ -63,6 +63,8 @@ public enum PipelineFailure: Equatable, Sendable {
 
   let store: ClipStore
   let worker: any PipelineWorker
+  /// Stamps drops (R2a); the watcher stamps copies with the same clock.
+  let captureClock: any CaptureClock
   let sweepTicker: any CaptureTicker
   private let ocr: (any OCRQueue)?
   private let watcher: ClipboardWatcher
@@ -93,6 +95,7 @@ public enum PipelineFailure: Equatable, Sendable {
       pasteboard: pasteboard, frontmost: frontmost, clock: clock, ticker: ticker, sink: relay)
     self.store = store
     self.worker = worker
+    self.captureClock = clock
     self.sweepTicker = sweepTicker
     self.ocr = ocr
     self.screenshotSources = screenshots
