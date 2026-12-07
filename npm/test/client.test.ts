@@ -344,6 +344,27 @@ test("a host that started with no settings gets its setSettings back after a res
   assert.deepEqual(first?.settings, changed);
 });
 
+// A host that paused capture must stay paused when the helper refuses a
+// later settings.set and then restarts: the client re-sends the settings the
+// helper last took, not the refused ones (which the new helper would refuse
+// again, leaving it on its defaults, capture on).
+test("settings the helper refused are not the ones sent after a restart", async () => {
+  const dataDir = dataDirWith({ refuseSizeZero: true });
+  const tote = start(dataDir);
+  await running(tote);
+  const accepted: Settings = { ...custom, paused: true };
+  const refused: Settings = { ...custom, paused: false, maxItemSizeMB: 0 };
+  assert.deepEqual(await tote.setSettings(accepted), accepted);
+  await assert.rejects(tote.setSettings(refused), { code: "badSettings" });
+  await restartFirstRun(tote, dataDir);
+  // The fake answers in order, so once get is answered the set before it
+  // is in the log.
+  assert.deepEqual(await tote.getSettings(), accepted);
+  const first = firstReceivedInRun2(dataDir);
+  assert.equal(first?.type, "settings.set");
+  assert.deepEqual(first?.settings, accepted);
+});
+
 test("waits longer before each restart while the helper keeps failing", async () => {
   const dataDir = dataDirWith({ crashRuns: 3 });
   const tote = start(dataDir, { timing: { backoffMs: [100, 300, 600] } });

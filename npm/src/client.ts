@@ -115,6 +115,12 @@ export interface Tote {
   /**
    * Replaces all settings. Resolves with the settings now in force. The
    * client keeps them and sends them again after every restart.
+   *
+   * Rejects at once with `badSettings` when the settings do not match the
+   * schema. Settings that match it can still be refused by the helper with
+   * `badSettings` (for example `maxItemSizeMB` outside 1 to 250, or a
+   * shortcut with no command, control or option key). Then the helper
+   * keeps the settings it had, and so does the client.
    */
   setSettings(settings: Settings): Promise<Settings>;
   /**
@@ -269,12 +275,16 @@ class ToteClient implements Tote {
     } catch (error) {
       return Promise.reject(error);
     }
-    if (this.#state !== "stopped") this.#settings = checked;
-    return this.#request((id) => ({
-      type: "settings.set",
-      id,
-      settings: checked,
-    }));
+    // Kept for restarts only once the helper takes them. Settings it
+    // refuses (SettingsCheck: a size of 0, a shortcut with no modifier)
+    // would be refused again after a restart, and the new helper would run
+    // on its defaults: capture on for a host that had paused it.
+    return this.#request(
+      (id) => ({ type: "settings.set", id, settings: checked }),
+      (accepted) => {
+        this.#settings = accepted;
+      },
+    );
   }
 
   on<E extends keyof ToteEvents>(
@@ -490,11 +500,23 @@ class ToteClient implements Tote {
     }
   }
 
-  #request(make: (id: string) => HostMessage): Promise<Settings> {
+  /** `onAnswer` runs when the helper answers, before the promise settles. */
+  #request(
+    make: (id: string) => HostMessage,
+    onAnswer: (settings: Settings) => void = () => {},
+  ): Promise<Settings> {
     if (this.#state === "stopped")
       return Promise.reject(new ToteError("stopped", "Tote was stopped"));
     return new Promise((resolve, reject) =>
-      this.#queue(make, false, resolve, reject),
+      this.#queue(
+        make,
+        false,
+        (settings) => {
+          onAnswer(settings);
+          resolve(settings);
+        },
+        reject,
+      ),
     );
   }
 
