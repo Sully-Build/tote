@@ -241,6 +241,58 @@ import Testing
     #expect(source.itemsRead - read == Self.page + 1)
   }
 
+  enum Write: String, CaseIterable, CustomTestStringConvertible {
+    case star, pin, categoryFromTheCardMenu, newCategoryFromTheCard, categoryFromThePreview
+    var testDescription: String { rawValue }
+  }
+
+  /// Every write the shelf makes to one clip reads that clip again, even
+  /// far down the grid, and nothing else beyond the first page.
+  @Test(arguments: Write.allCases) func aWriteReadsItsCardAgainFarDown(_ write: Write) async {
+    source.set(categories: [ClipCategory(id: 1, name: "Work", position: 0, color: nil)])
+    let previews = FakePreviewSource([
+      200: ClipPreviewDetail(text: "clip 200", textLength: 8, categoryIDs: [])
+    ])
+    let model = ShelfModel(
+      source: source, preview: previews, scheduler: scheduler, now: { ShelfModelTests.now },
+      calendar: ShelfModelTests.calendar)
+    source.set(clips: Self.clips(300))
+    model.opened()
+    await model.settle()
+    while model.cards.count < 240 {
+      model.cardAppeared(model.cards[model.cards.count - 1].id)
+      await model.settle()
+    }
+    let read = source.itemsRead
+
+    switch write {
+    case .star: model.toggleFavourite(200)
+    case .pin: model.togglePin(200)
+    case .categoryFromTheCardMenu: model.toggle(category: 1, for: 200)
+    case .newCategoryFromTheCard:
+      model.newCategory(adding: 200)
+      model.setEditorName("Later")
+      model.saveEditor()
+    case .categoryFromThePreview:
+      model.togglePreview(of: 200)
+      await model.settle()
+      model.preview.toggleCategory(1)
+    }
+    await model.settle()
+
+    #expect(source.itemsRead - read == Self.page + 1)
+    let card = model.entries.first { $0.id == 200 }?.card
+    switch write {
+    case .star: #expect(card?.isFavourite == true)
+    case .pin: #expect(card?.isPinned == true)
+    case .categoryFromTheCardMenu: #expect(card?.categoryIDs == [1])
+    case .newCategoryFromTheCard: #expect(card?.categoryIDs.count == 1)
+    // The preview writes through its own source; the shelf's read is what
+    // this checks.
+    case .categoryFromThePreview: break
+    }
+  }
+
   /// A clip the shelf changed is read again even when a newer refresh
   /// replaced the one that would have read it (a copy right after the
   /// star).
