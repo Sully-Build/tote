@@ -263,7 +263,8 @@ import Testing
   }
 
   nonisolated static let patternDropCases: [PatternDropCase] = [
-    PatternDropCase(name: "card, checks absent", text: card, pattern: .cardNumber, skipSecrets: nil),
+    PatternDropCase(
+      name: "card, checks absent", text: card, pattern: .cardNumber, skipSecrets: nil),
     PatternDropCase(name: "card, checks on", text: card, pattern: .cardNumber, skipSecrets: true),
     // Built from pieces, so no literal in the repo looks like a key.
     PatternDropCase(
