@@ -17,6 +17,20 @@ final class FakeShelfSource: ShelfSource {
     var holding = false
     var held: [(query: SearchQuery, continuation: CheckedContinuation<Void, Never>)] = []
     var failing = false
+    /// Writes (S12) throw while this is set; reads still work.
+    var failingWrites = false
+    var writes: [Write] = []
+  }
+
+  /// A write the shelf asked for, in order (S12).
+  enum Write: Equatable {
+    case favourite(Clip.ID, Bool)
+    case pinned(Clip.ID, Bool)
+    case create(String, CategoryColor?)
+    case rename(ClipCategory.ID, String)
+    case recolour(ClipCategory.ID, CategoryColor?)
+    case delete(ClipCategory.ID)
+    case member(Clip.ID, ClipCategory.ID, Bool)
   }
 
   private let state = OSAllocatedUnfairLock(initialState: State())
@@ -42,6 +56,13 @@ final class FakeShelfSource: ShelfSource {
     state.withLock { _ = $0.members[category, default: []].insert(clip) }
   }
   func set(failing: Bool) { state.withLock { $0.failing = failing } }
+  func set(failingWrites: Bool) { state.withLock { $0.failingWrites = failingWrites } }
+  var writes: [Write] { state.withLock { $0.writes } }
+  var categoryList: [ClipCategory] { state.withLock { $0.categories } }
+  func members(of category: ClipCategory.ID) -> Set<Clip.ID> {
+    state.withLock { $0.members[category] ?? [] }
+  }
+  func clip(_ id: Clip.ID) -> Clip? { state.withLock { $0.clips.first { $0.id == id } } }
 
   /// From now on, page calls wait until `release(_:)`.
   func hold() { state.withLock { $0.holding = true } }
@@ -93,8 +114,11 @@ final class FakeShelfSource: ShelfSource {
       }
       if !parked { continuation.resume() }
     }
-    let (clips, failing) = state.withLock { state in
-      (state.clips.filter { Self.matches($0, query, state.members) }, state.failing)
+    let (clips, failing, members, categories) = state.withLock { state in
+      (
+        state.clips.filter { Self.matches($0, query, state.members) }, state.failing,
+        state.members, state.categories
+      )
     }
     if failing { throw Failure() }
     let sorted = clips.sorted { ($0.copiedAt, $0.id) > ($1.copiedAt, $1.id) }
@@ -108,7 +132,12 @@ final class FakeShelfSource: ShelfSource {
     let slice = Array(sorted[start...].prefix(limit))
     let hasMore = start + slice.count < sorted.count
     return ShelfPage(
-      items: slice.map { ShelfItem(clip: $0) },
+      items: slice.map { clip in
+        ShelfItem(
+          clip: clip,
+          categoryIDs: categories.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+            .map(\.id).filter { members[$0]?.contains(clip.id) == true })
+      },
       next: hasMore ? slice.last.map(SearchCursor.init(after:)) : nil)
   }
 
@@ -125,10 +154,71 @@ final class FakeShelfSource: ShelfSource {
   }
 
   func setFavourite(_ favourite: Bool, clipID: Clip.ID) async throws {
-    state.withLock { state in
+    try write(.favourite(clipID, favourite)) { state in
       if let index = state.clips.firstIndex(where: { $0.id == clipID }) {
         state.clips[index].isFavourite = favourite
       }
+    }
+  }
+
+  func setPinned(_ pinned: Bool, clipID: Clip.ID) async throws {
+    try write(.pinned(clipID, pinned)) { state in
+      if let index = state.clips.firstIndex(where: { $0.id == clipID }) {
+        state.clips[index].isPinned = pinned
+      }
+    }
+  }
+
+  func createCategory(name: String, color: CategoryColor?) async throws -> ClipCategory {
+    try write(.create(name, color)) { state in
+      let id = (state.categories.map(\.id).max() ?? 0) + 1
+      let position = (state.categories.map(\.position).max() ?? -1) + 1
+      let category = ClipCategory(id: id, name: name, position: position, color: color)
+      state.categories.append(category)
+      return category
+    }
+  }
+
+  func renameCategory(id: ClipCategory.ID, to name: String) async throws {
+    try write(.rename(id, name)) { state in
+      if let index = state.categories.firstIndex(where: { $0.id == id }) {
+        state.categories[index].name = name
+      }
+    }
+  }
+
+  func setCategoryColor(id: ClipCategory.ID, _ color: CategoryColor?) async throws {
+    try write(.recolour(id, color)) { state in
+      if let index = state.categories.firstIndex(where: { $0.id == id }) {
+        state.categories[index].color = color
+      }
+    }
+  }
+
+  func deleteCategory(id: ClipCategory.ID) async throws {
+    try write(.delete(id)) { state in
+      state.categories.removeAll { $0.id == id }
+      state.members[id] = nil
+    }
+  }
+
+  func setMember(_ member: Bool, clipID: Clip.ID, categoryID: ClipCategory.ID) async throws {
+    try write(.member(clipID, categoryID, member)) { state in
+      if member {
+        state.members[categoryID, default: []].insert(clipID)
+      } else {
+        state.members[categoryID]?.remove(clipID)
+      }
+    }
+  }
+
+  private func write<T: Sendable>(_ write: Write, _ change: @Sendable (inout State) -> T) throws
+    -> T
+  {
+    try state.withLockUnchecked { state in
+      state.writes.append(write)
+      if state.failingWrites { throw Failure() }
+      return change(&state)
     }
   }
 

@@ -164,4 +164,12 @@ final class StaticShelfSource: ShelfSource {
   func categories() async throws -> [ClipCategory] { categoryList }
 
   func setFavourite(_ favourite: Bool, clipID: Clip.ID) async throws {}
+  func setPinned(_ pinned: Bool, clipID: Clip.ID) async throws {}
+  func createCategory(name: String, color: CategoryColor?) async throws -> ClipCategory {
+    ClipCategory(id: 999, name: name, position: 999, color: color)
+  }
+  func renameCategory(id: ClipCategory.ID, to name: String) async throws {}
+  func setCategoryColor(id: ClipCategory.ID, _ color: CategoryColor?) async throws {}
+  func deleteCategory(id: ClipCategory.ID) async throws {}
+  func setMember(_ member: Bool, clipID: Clip.ID, categoryID: ClipCategory.ID) async throws {}
 }

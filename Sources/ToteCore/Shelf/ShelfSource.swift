@@ -24,6 +24,15 @@ public protocol ShelfSource: Sendable {
   func newest(limit: Int) async throws -> [Clip.ID]
   func categories() async throws -> [ClipCategory]
   func setFavourite(_ favourite: Bool, clipID: Clip.ID) async throws
+
+  // S12: pins and categories.
+  func setPinned(_ pinned: Bool, clipID: Clip.ID) async throws
+  func createCategory(name: String, color: CategoryColor?) async throws -> ClipCategory
+  func renameCategory(id: ClipCategory.ID, to name: String) async throws
+  func setCategoryColor(id: ClipCategory.ID, _ color: CategoryColor?) async throws
+  func deleteCategory(id: ClipCategory.ID) async throws
+  /// Puts the clip in the category (`true`) or takes it out.
+  func setMember(_ member: Bool, clipID: Clip.ID, categoryID: ClipCategory.ID) async throws
 }
 
 /// The shelf over a `ClipStore`. Calls run off the main actor (the store's
@@ -59,5 +68,41 @@ public struct StoreShelfSource: ShelfSource {
   @concurrent
   public func setFavourite(_ favourite: Bool, clipID: Clip.ID) async throws {
     try store.setFavourite(favourite, clipID: clipID)
+  }
+
+  @concurrent
+  public func setPinned(_ pinned: Bool, clipID: Clip.ID) async throws {
+    try store.setPinned(pinned, clipID: clipID)
+  }
+
+  @concurrent
+  public func createCategory(name: String, color: CategoryColor?) async throws -> ClipCategory {
+    try store.createCategory(name: name, color: color)
+  }
+
+  @concurrent
+  public func renameCategory(id: ClipCategory.ID, to name: String) async throws {
+    try store.renameCategory(id: id, to: name)
+  }
+
+  @concurrent
+  public func setCategoryColor(id: ClipCategory.ID, _ color: CategoryColor?) async throws {
+    try store.setCategoryColor(id: id, color)
+  }
+
+  @concurrent
+  public func deleteCategory(id: ClipCategory.ID) async throws {
+    try store.deleteCategory(id: id)
+  }
+
+  @concurrent
+  public func setMember(_ member: Bool, clipID: Clip.ID, categoryID: ClipCategory.ID)
+    async throws
+  {
+    if member {
+      try store.add(clipID: clipID, to: categoryID)
+    } else {
+      try store.remove(clipID: clipID, from: categoryID)
+    }
   }
 }

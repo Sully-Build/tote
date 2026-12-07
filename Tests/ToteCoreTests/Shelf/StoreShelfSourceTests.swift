@@ -107,6 +107,65 @@ import Testing
     #expect(try store.clip(id: id)?.isFavourite == false)
   }
 
+  // MARK: S12: categories, pins
+
+  @Test func eachItemKnowsTheCategoriesItIsIn() async throws {
+    let inBoth = try add(StoreFixtures.text("both"))
+    let inNone = try add(StoreFixtures.text("none"))
+    let first = try store.createCategory(name: "First")
+    let second = try store.createCategory(name: "Second")
+    try store.add(clipID: inBoth, to: second.id)
+    try store.add(clipID: inBoth, to: first.id)
+
+    let items = try await source.page(SearchQuery(), limit: 9, after: nil).items
+    let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.clip.id, $0) })
+
+    #expect(byID[inBoth]?.categoryIDs == [first.id, second.id])
+    #expect(byID[inNone]?.categoryIDs == [])
+  }
+
+  @Test func categoryChangesAndPinsGoToTheStore() async throws {
+    let clip = try add(StoreFixtures.text("file me"))
+
+    let made = try await source.createCategory(name: "Made", color: .green)
+    #expect(try store.categories() == [made])
+    #expect(made.color == .green)
+
+    try await source.renameCategory(id: made.id, to: "Renamed")
+    try await source.setCategoryColor(id: made.id, .pink)
+    #expect(try store.categories().first?.name == "Renamed")
+    #expect(try store.categories().first?.color == .pink)
+
+    try await source.setMember(true, clipID: clip, categoryID: made.id)
+    #expect(try store.categoryIDs(of: clip) == [made.id])
+    try await source.setMember(false, clipID: clip, categoryID: made.id)
+    #expect(try store.categoryIDs(of: clip) == [])
+
+    try await source.setPinned(true, clipID: clip)
+    #expect(try store.clip(id: clip)?.isPinned == true)
+    try await source.setPinned(false, clipID: clip)
+    #expect(try store.clip(id: clip)?.isPinned == false)
+
+    try await source.deleteCategory(id: made.id)
+    #expect(try store.categories() == [])
+  }
+
+  /// Worst case: a full page of clips, each in every one of many
+  /// categories. The membership read is one query for the page, and its
+  /// cost grows with the links of the page's clips only.
+  @Test func aPageOfClipsInManyCategoriesLoadsInBoundedTime() async throws {
+    let categories = try (0..<200).map { try store.createCategory(name: "C\($0)") }
+    for index in 0..<ShelfModel.pageSize {
+      let clip = try add(StoreFixtures.text("clip \(index)"))
+      for category in categories { try store.add(clipID: clip, to: category.id) }
+    }
+
+    let page = try await expectWithinBudget(.milliseconds(100)) {
+      try await source.page(SearchQuery(), limit: ShelfModel.pageSize, after: nil)
+    }
+    #expect(page.items.allSatisfy { $0.categoryIDs.count == categories.count })
+  }
+
   /// Worst case (AGENTS.md testing rules): a full page of file clips, each
   /// a copy of thousands of files. The card needs three names and a count,
   /// so the source must not read every item of every clip.

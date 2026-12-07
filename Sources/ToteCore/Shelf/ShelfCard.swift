@@ -18,12 +18,19 @@ public struct ShelfItem: Sendable, Equatable {
   public var fileNames: [String]
   /// How many files the copy holds (can be more than `fileNames`).
   public var fileCount: Int
+  /// The categories the clip is in, in shelf order (S12: the card's
+  /// "Add to category" menu ticks them).
+  public var categoryIDs: [ClipCategory.ID]
 
-  public init(clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0) {
+  public init(
+    clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0,
+    categoryIDs: [ClipCategory.ID] = []
+  ) {
     self.clip = clip
     self.image = image
     self.fileNames = fileNames
     self.fileCount = fileCount
+    self.categoryIDs = categoryIDs
   }
 }
 

@@ -20,8 +20,9 @@ extension ClipStore {
     let imageTypes = Self.cardImageTypes.map(\.rawValue)
     let marks = Array(repeating: "?", count: imageTypes.count).joined(separator: ", ")
     return try database.read { db in
-      try clips.map { clip in
-        var item = ShelfItem(clip: clip)
+      let categories = try Self.categoryIDs(db, of: clips.map(\.id))
+      return try clips.map { clip in
+        var item = ShelfItem(clip: clip, categoryIDs: categories[clip.id] ?? [])
         switch clip.kind {
         case .image:
           let row = try Row.fetchOne(
@@ -60,6 +61,29 @@ extension ClipStore {
         return item
       }
     }
+  }
+
+  /// The categories of every clip on a page, in shelf order, in one query
+  /// (not one per card).
+  private static func categoryIDs(_ db: Database, of clipIDs: [Clip.ID]) throws
+    -> [Clip.ID: [ClipCategory.ID]]
+  {
+    guard !clipIDs.isEmpty else { return [:] }
+    let marks = Array(repeating: "?", count: clipIDs.count).joined(separator: ", ")
+    let rows = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT clip_categories.clip_id, clip_categories.category_id FROM clip_categories
+        JOIN categories ON categories.id = clip_categories.category_id
+        WHERE clip_categories.clip_id IN (\(marks))
+        ORDER BY categories.position, categories.id
+        """,
+      arguments: StatementArguments(clipIDs))
+    var result: [Clip.ID: [ClipCategory.ID]] = [:]
+    for row in rows {
+      result[row[0], default: []].append(row[1])
+    }
+    return result
   }
 
   /// `file:///Users/ana/Report%20Final.pdf` gives `Report Final.pdf`.
