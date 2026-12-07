@@ -259,6 +259,34 @@ import Testing
     #expect(logs.lines == ["ToteHelper: store step failed"])
   }
 
+  // MARK: drops (R2b)
+
+  /// The notch's drop target hands drops to capture, with the host's rules,
+  /// and the shelf hears of the new clip.
+  @Test func aDropGoesToCaptureWithTheHostsRulesAndReachesTheShelf() async throws {
+    _ = assembly.session.start()
+    try set(rig.settings { $0.ignoredApps = ["com.example.vault"] })
+    let shelf = await openShelf()
+    let taker = try #require(assembly.dropTaker)
+    var outcomes: [DropOutcome] = []
+
+    let ignored = taker.take(
+      FakeDrop(item: [(.plainText, Data(utf8: "from the vault"))]),
+      sourceApp: SourceApp(bundleID: "com.example.vault")
+    ) { outcomes.append($0) }
+    let accepted = taker.take(
+      FakeDrop(item: [(.plainText, Data(utf8: "dropped"))]), sourceApp: nil
+    ) { outcomes.append($0) }
+    await shelf.settle()
+
+    #expect(!ignored)
+    #expect(accepted)
+    #expect(try rig.storedTexts() == ["dropped"])
+    #expect(outcomes.first == .skipped(.rule(.ignoredApp("com.example.vault"))))
+    #expect(shelf.cards.map(\.title) == ["dropped"])
+    #expect(sink.statuses.last?.clipCount == 1)
+  }
+
   // MARK: exports
 
   /// Copies of sent images go at start and after each retention sweep.
@@ -520,6 +548,8 @@ import Testing
     sink.send(bare.session.receive(try line(.historyClear(P.HistoryClearMessage(id: "c9")))))
 
     #expect(bare.shelf == nil)
+    // No store, no drop target: a drag never opens the notch.
+    #expect(bare.dropTaker == nil)
     #expect(
       sink.errors == [
         error,
