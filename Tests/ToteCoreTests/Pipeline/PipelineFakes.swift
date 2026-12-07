@@ -31,6 +31,13 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
     }
   }
 
+  /// Runs only the job added last (to answer a later request while an
+  /// earlier one, such as a read with the prompt open, still waits).
+  func runLast() {
+    guard let job = held.popLast() else { return }
+    job()
+  }
+
   func runAll() {
     let jobs = held
     held = []
@@ -54,6 +61,8 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
   let shotEvents = FakeFolderEvents()
   let shotSettings = FakeScreenshotSettings()
   let shotFiles = FakeScreenshotFiles()
+  /// Reads the folder for access (R11); answers on `accessWorker`.
+  let shotProbe = FakeFolderProbe()
   /// When the screenshot watcher starts; files made after it are new.
   static let shotStart = Date(timeIntervalSince1970: 1_800_000_000)
   static let home = "/Users/test"
@@ -66,17 +75,20 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
 
   init(
     store: ClipStore, clock: ManualClock, worker: any PipelineWorker = ImmediateWorker(),
-    ocr: (any OCRQueue)? = nil, screenshots: Bool = false
+    ocr: (any OCRQueue)? = nil, screenshots: Bool = false,
+    accessWorker: any PipelineWorker = ImmediateWorker()
   ) {
     self.store = store
     self.storeClock = clock
     self.worker = worker
     shotFolders.folders = [Self.desktop]
+    shotProbe.folders = [Self.desktop]
     let start = Self.shotStart
     let sources =
       screenshots
       ? ScreenshotSources(
         settings: shotSettings, fileSystem: shotFolders, events: shotEvents, files: shotFiles,
+        access: shotProbe, accessWorker: accessWorker,
         home: URL(fileURLWithPath: Self.home, isDirectory: true), now: { start })
       : nil
     pipeline = CapturePipeline(
@@ -88,12 +100,19 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
 
   static func inMemory(
     worker: any PipelineWorker = ImmediateWorker(), ocr: (any OCRQueue)? = nil,
-    screenshots: Bool = false
+    screenshots: Bool = false, accessWorker: any PipelineWorker = ImmediateWorker()
   ) throws -> PipelineRig {
     let clock = ManualClock()
     return PipelineRig(
       store: try StoreFixtures.inMemoryStore(clock: clock), clock: clock, worker: worker, ocr: ocr,
-      screenshots: screenshots)
+      screenshots: screenshots, accessWorker: accessWorker)
+  }
+
+  /// A folder exists (for the screenshot location lookup, R11, and the
+  /// watcher).
+  func addShotFolder(_ path: String) {
+    shotFolders.folders.insert(path)
+    shotProbe.folders.insert(path)
   }
 
   /// macOS saves a screenshot in `folder` (marked, visible, made after the

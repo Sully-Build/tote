@@ -84,8 +84,10 @@ app.whenReady().then(() => {
 });
 
 ipcMain.handle("tote:get-settings", () => tote?.getSettings());
-// Screenshot history is off by default (DESIGN.md Q10: reading the Desktop
-// can show a macOS permission prompt), so the example needs a switch for it.
+// Screenshot history is on by default (R11): the helper reads the screenshot
+// folder at the first settings, so macOS asks for Desktop access at start.
+// The switch turns it off and on; turning it on again also makes the helper
+// read the folder again, so a grant made in System Settings shows.
 ipcMain.handle("tote:toggle-screenshots", async () => {
   if (tote === undefined) return undefined;
   const settings = await tote.getSettings();

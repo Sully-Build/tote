@@ -129,4 +129,39 @@ import Testing
     #expect(throws: (any Error).self) { try reader.byteCount(of: url) }
     #expect(throws: (any Error).self) { try reader.contents(of: url) }
   }
+
+  // MARK: the folder access read (R11). Temp folders only: a POSIX
+  // permission (chmod) stands in for a macOS refusal; no real prompt.
+
+  @Test func theProbeReadsAFolderItMayList() throws {
+    _ = try makeFile("a.png", marked: false)
+    #expect(SystemScreenshotFolderProbe().read(folder) == .readable)
+  }
+
+  @Test func theProbeReadsAnEmptyFolder() {
+    #expect(SystemScreenshotFolderProbe().read(folder) == .readable)
+  }
+
+  @Test func aFolderItMayNotListIsDenied() throws {
+    let locked = folder.appendingPathComponent("locked", isDirectory: true)
+    try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: false)
+    try #require(chmod(locked.path, 0) == 0)
+    defer { chmod(locked.path, 0o700) }
+
+    #expect(SystemScreenshotFolderProbe().read(locked) == .denied)
+  }
+
+  @Test func aMissingFolderIsAFailureNotADenial() {
+    let missing = folder.appendingPathComponent("gone", isDirectory: true)
+    #expect(SystemScreenshotFolderProbe().read(missing) == .failed)
+  }
+
+  /// `EPERM` is what macOS gives for a folder the user did not allow.
+  @Test(arguments: [
+    (EPERM, FolderReadResult.denied), (EACCES, .denied), (ENOENT, .failed), (EIO, .failed),
+    (ENOTDIR, .failed),
+  ])
+  func errorCodes(_ code: Int32, _ expected: FolderReadResult) {
+    #expect(SystemScreenshotFolderProbe.result(errno: code) == expected)
+  }
 }

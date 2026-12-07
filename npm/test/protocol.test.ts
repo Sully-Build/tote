@@ -262,6 +262,22 @@ const helperExpected: Record<string, HelperMessage> = {
       pasteboardAccess: { state: "needsAccess", copiesNotSaved: 3 },
     },
   },
+  "status with screenshot access denied": {
+    type: "status",
+    status: {
+      clipCount: 0,
+      permissions: { accessibility: "notGranted", screenRecording: "notGranted" },
+      screenshotAccess: { state: "denied", folder: "/Users/me/Desktop" },
+    },
+  },
+  "status with screenshot history off": {
+    type: "status",
+    status: {
+      clipCount: 2,
+      permissions: { accessibility: "granted", screenRecording: "granted" },
+      screenshotAccess: { state: "notNeeded" },
+    },
+  },
   "pasteboard.access": {
     type: "pasteboard.access",
     replyTo: "r6",
