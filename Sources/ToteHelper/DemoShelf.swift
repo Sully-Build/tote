@@ -26,6 +26,18 @@ enum DemoShelf {
     return store
   }
 
+  /// Host actions as DESIGN.md section 5 lists Sully's.
+  static let hostActions = [
+    ShelfHostAction(id: "send-to-chat", label: "Send to chat", kinds: nil),
+    ShelfHostAction(id: "quick-note", label: "Quick note", kinds: [.text, .image]),
+  ]
+
+  /// Never remembers "Got it", so every demo run shows the notice.
+  struct UnseenLedger: NoticeLedger {
+    func hasSeenFirstRunNotice() -> Bool { false }
+    func markFirstRunNoticeSeen() {}
+  }
+
   private struct Sample {
     let clip: NewClip
     let age: TimeInterval
