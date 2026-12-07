@@ -8,7 +8,10 @@ import os
 /// DESIGN.md decisions 13 and 15, section 6). Every system part is a fake:
 /// no test opens NSColorSampler, selects or captures the real screen, or
 /// reads or asks for Screen Recording.
-@MainActor @Suite struct ShelfToolsTests {
+///
+/// Time limit: a bug in the busy or cancel paths can leave a test waiting
+/// on a held fake; the limit turns that into a failure.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ShelfToolsTests {
   static let picked = ToolRig.picked
 
   // MARK: colour picker

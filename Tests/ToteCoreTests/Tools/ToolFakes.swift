@@ -26,7 +26,9 @@ import Foundation
   func pickColor() async -> PickedColor? {
     shows += 1
     log.entries.append("sampler")
-    guard holds else { return color }
+    // Only the first pick is held, so a bug that opens a second loupe makes
+    // a test fail instead of wait forever.
+    guard holds, waiting == nil else { return color }
     return await withCheckedContinuation { waiting = $0 }
   }
 
@@ -85,7 +87,8 @@ struct FakeCaptureError: Error {}
   func captureArea() async throws -> Data? {
     captures += 1
     log.entries.append("capture")
-    if holds { return await withCheckedContinuation { waiting = $0 } }
+    // Only the first selection is held (see FakeColorSampler).
+    if holds, waiting == nil { return await withCheckedContinuation { waiting = $0 } }
     return try result.get()
   }
 
