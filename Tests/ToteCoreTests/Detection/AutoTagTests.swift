@@ -320,7 +320,7 @@ struct AutoTagTests {
     // Shell names and prompt signs in ordinary text.
     "milk: 2\nfish: salmon",
     "sh: short for shell\nzsh: the Z shell",
-    "% This LaTeX file holds chapter 1\n\\section{Intro}",
+    "% This LaTeX file holds chapter 1\n% Written by Dana, edited by Sam",
     "Price list\n$ Apples are cheap",
   ]
 

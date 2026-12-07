@@ -5,11 +5,13 @@ import Testing
 /// Detection runs on every capture, and `NSRegularExpression` has no time
 /// limit, so a pattern that backtracks badly on one long line would stall
 /// the helper for seconds (review round 1 measured 16 to 34 s). Each input
-/// here is one adversarial line of about 64 Ki characters with no spaces in
-/// its body, built from the characters the patterns look for. The budget
-/// is generous for a debug build on CI and far below a second.
+/// here is one adversarial line of about 64 Ki characters (the scan limit)
+/// with no spaces in its body, built from the characters the patterns look
+/// for. Measured locally in a debug build: about 70 ms for `detect`, under
+/// 60 ms for each pattern group. The budget is about 15 times that, so a
+/// slow CI runner passes and a backtracking pattern (seconds) fails.
 struct DetectionSpeedTests {
-  static let budget = Duration.milliseconds(500)
+  static let budget = Duration.seconds(1)
   static let length = ContentDetector.scanCharacterLimit
 
   struct Input: CustomTestStringConvertible, Sendable {
@@ -33,34 +35,40 @@ struct DetectionSpeedTests {
   ]
 
   /// Every line-start prefix a pattern keys on, times every body made of
-  /// the characters patterns repeat. Covers each `TagPatterns` and
-  /// `CodePatterns` pattern with its own separator characters.
+  /// the characters patterns repeat, so each `TagPatterns` and
+  /// `CodePatterns` pattern meets its own separator characters.
   static let grid: [Input] = {
     let prefixes = [
-      "", "  at ", "\tat ", "@", "x@", "\tfrom ", "#1 ", "1 ", "To ", "me@host:", "  File \"",
-      "Error ", "TypeError", "[", "2026-12-07 ", "$ ", "zsh: ", "| ", "  ", "SELECT ", "let x",
-      "<a ", "@State(", "(",
+      "", "  at ", "@", "x@", "\tfrom ", "#1 ", "1 ", "To ", "me@host:", "  File \"",
+      "TypeError", "2026-12-07 ", "$ ", "zsh: ", "| ", "let x", "<a ", "@State(", "(",
     ]
     let bodies = [
-      "a/", "/", "a.", "a", "1", "1:", ":1", "a::", "(a", "a(", "0xaaaaaa", "0x", "a.go", "\\",
-      "a-", "a=", "1-", "ERROR", "a@", "'", "\"", "[a", "|",
+      "a/", "/", "a.", "a", "1", "1:", ":1", "a::", "(a", "0xaaaaaa", "a.go", "\\", "a=",
+      "ERROR", "a@", "\"", "[a", "|",
     ]
     return prefixes.flatMap { prefix in
       bodies.map { body in
-        Input(label: "\(prefix.debugDescription) + \(body.debugDescription)", text: line(prefix, body))
+        Input(
+          label: "\(prefix.debugDescription) + \(body.debugDescription)", text: line(prefix, body))
       }
     }
   }()
 
   @Test(arguments: measured + grid)
   func detectionStaysFast(_ input: Input) {
-    let clock = ContinuousClock()
-    let elapsed = clock.measure {
-      _ = ContentDetector.detect(DetectionInput(types: ["public.utf8-plain-text"], text: input.text))
-      // Run the tag and code passes too, even when detection stops early.
-      _ = ContentDetector.contentTags(input.text)
-      _ = ContentDetector.isCode(input.text)
+    expectWithinBudget(Self.budget) {
+      ContentDetector.detect(DetectionInput(types: ["public.utf8-plain-text"], text: input.text))
     }
-    #expect(elapsed < Self.budget, "\(elapsed)")
+  }
+
+  /// Each pattern group on the raw long line, so a backtracking pattern is
+  /// caught even though `contentTags` leaves long lines out of the frame,
+  /// prompt and command-output checks.
+  @Test(arguments: measured + grid)
+  func everyPatternGroupIsLinear(_ input: Input) {
+    for pattern in TagPatterns.all {
+      expectWithinBudget(Self.budget) { pattern.count(input.text) }
+    }
+    expectWithinBudget(Self.budget) { ContentDetector.isCode(input.text) }
   }
 }

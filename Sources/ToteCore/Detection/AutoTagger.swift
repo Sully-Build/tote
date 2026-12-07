@@ -66,6 +66,9 @@ struct LinePattern: Sendable {
 }
 
 enum TagPatterns {
+  /// Every group, for the worst-case speed tests.
+  static let all = [error, frame, traceHeader, prompt, commandOutput, shellError]
+
   static let error = LinePattern([
     // TypeError: …, Error [ERR_X]: …, java.lang.NullPointerException: …,
     // Uncaught TypeError: …, Unhandled exception. System.XxxException: …
