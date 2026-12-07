@@ -1,0 +1,68 @@
+import GRDB
+
+/// The database schema, as GRDB migrations. A shipped migration is never
+/// edited: a change is a new migration appended here, so a user's existing
+/// history is moved forward instead of lost.
+enum StoreSchema {
+  static var migrator: DatabaseMigrator {
+    var migrator = DatabaseMigrator()
+    migrator.registerMigration("v1", migrate: v1)
+    return migrator
+  }
+
+  private static func v1(_ db: Database) throws {
+    try db.create(table: "clips") { t in
+      t.autoIncrementedPrimaryKey("id")
+      t.column("content_hash", .text).notNull().unique()
+      t.column("kind", .text).notNull()
+      t.column("text", .text)
+      t.column("ocr_text", .text)
+      t.column("source_app", .text)
+      // Seconds since 1970 as a double: exact round trip, cheap to compare.
+      t.column("copied_at", .double).notNull().indexed()
+      t.column("is_pinned", .boolean).notNull().defaults(to: false)
+      t.column("is_favourite", .boolean).notNull().defaults(to: false)
+    }
+
+    // Every pasteboard type of a copy. Exactly one of `data` (small, inline)
+    // and `blob_hash` (large, a file under blobs/) is set.
+    try db.create(table: "clip_types") { t in
+      t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
+      t.column("position", .integer).notNull()
+      t.column("type", .text).notNull()
+      t.column("byte_count", .integer).notNull()
+      t.column("data", .blob)
+      t.column("blob_hash", .text).indexed()
+      t.primaryKey(["clip_id", "position"])
+      t.check(sql: "(data IS NULL) <> (blob_hash IS NULL)")
+    }
+
+    try db.create(table: "categories") { t in
+      t.autoIncrementedPrimaryKey("id")
+      t.column("name", .text).notNull()
+      t.column("position", .integer).notNull()
+    }
+
+    try db.create(table: "clip_categories") { t in
+      t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
+      t.column("category_id", .integer).notNull().indexed()
+        .references("categories", onDelete: .cascade)
+      t.primaryKey(["clip_id", "category_id"])
+    }
+
+    try db.create(table: "settings") { t in
+      t.primaryKey("key", .text)
+      t.column("value", .blob).notNull()
+    }
+
+    // Full-text index over text and OCR text. Kept in step with `clips` by
+    // triggers, so no code path can forget to update it. Trigram finds text
+    // inside words and in languages without spaces (DESIGN.md section 7).
+    try db.create(virtualTable: "clips_fts", using: FTS5()) { t in
+      t.synchronize(withTable: "clips")
+      t.tokenizer = FTS5TokenizerDescriptor(components: ["trigram"])
+      t.column("text")
+      t.column("ocr_text")
+    }
+  }
+}

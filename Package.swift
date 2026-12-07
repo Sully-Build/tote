@@ -39,7 +39,7 @@ let package = Package(
     ),
     .testTarget(
       name: "ToteCoreTests",
-      dependencies: ["ToteCore"],
+      dependencies: ["ToteCore", .product(name: "GRDB", package: "GRDB.swift")],
       swiftSettings: strictSettings
     ),
     .testTarget(
