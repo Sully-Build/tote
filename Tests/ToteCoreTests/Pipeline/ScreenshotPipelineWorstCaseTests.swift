@@ -14,6 +14,7 @@ import Testing
   /// on-disk store in a temp folder).
   @Test func aFiftyMegabyteScreenshotIsStoredInTime() throws {
     let folder = try StoreFixtures.temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
     let store = try ClipStore(dataDir: folder)
     let files = FakeScreenshotFiles()
     let url = URL(fileURLWithPath: "/Users/test/Desktop/Screenshot big.png")
