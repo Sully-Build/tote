@@ -146,6 +146,15 @@ shows an alert or needs a permission for background pasteboard reads.
   and the kopi spike
   (https://github.com/code-devanshu/kopi/blob/main/docs/spikes/0001-macos-pasteboard-access.md).
 
+**Check each new macOS** (beta or release) with `scripts/pasteboard-probe.sh`.
+It builds a fresh app (a new bundle id each run), launches it through
+LaunchServices and prints the `accessBehavior` it reads. It reads no
+clipboard types or content, so it never shows the alert, but it does talk to
+the real general pasteboard: run it by hand, not in CI. Exit 0 =
+`alwaysAllow`, not enforced; exit 2 = `default`, enforcement has arrived
+(Tote's S17 handling goes live; the script prints the next steps).
+`--build-only` builds without launching.
+
 **When Apple turns it on** (`NSPasteboard.AccessBehavior`, macOS 15.4+):
 - States: `.default` (never prompted), `.ask`, `.alwaysAllow`, `.alwaysDeny`.
   Read-only; no API to request access.
