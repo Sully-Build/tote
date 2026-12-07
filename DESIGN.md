@@ -103,7 +103,10 @@ it in a few lines.
 - Categories (user collections) and pinned items.
 - Expanded notch view: taller panel with a grid, all categories, filters.
 - Shelf tools: colour picker, text capture (select a screen area, OCR it),
-  quick note (calls the host app).
+  quick note (calls the host app). A colour or text result becomes a clip
+  and is also copied to the clipboard (Tote's own write, not stored twice).
+  When text capture finds no text, a rule refuses the result, or a tool
+  fails, the shelf shows a short message at the top for a few seconds.
 - Ctrl+Cmd+0-9 pastes one of the last 10 items with no UI.
 - Auto-tags: error, stack trace, terminal output, JSON, URL, colour, code.
 

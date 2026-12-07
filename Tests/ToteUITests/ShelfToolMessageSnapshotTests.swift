@@ -66,6 +66,21 @@ import Testing
     assertNotch(model, named: "notch-failed", testName: "expanded")
   }
 
+  /// The longest line next to the undo bar on the pill (UI review round 1):
+  /// pins the room left of the pair, so longer words cannot creep over
+  /// "Today" unseen.
+  @Test func longestLineNextToTheUndoBarOnThePill() async {
+    let model = await shelf()
+    model.handle(ShelfKeyPress(.right))
+    model.handle(ShelfKeyPress(.deleteBackward, modifiers: .command))
+    await model.settle()
+    model.showMessage(for: .failed(.capture))
+    #expect(model.undo != nil)
+    assertNotch(
+      model, named: "pill-longest-with-undo", testName: "shelf",
+      screen: NotchViewSnapshotTests.pillScreen, style: .pill)
+  }
+
   /// Both bars at once, on the narrowest shelf (the pill): the message
   /// sits left of "Deleted · Undo", and the selected card stays clear.
   @Test func nextToTheUndoBarOnThePill() async {

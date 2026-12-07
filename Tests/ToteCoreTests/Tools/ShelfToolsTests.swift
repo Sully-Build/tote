@@ -561,6 +561,30 @@ import os
     }
   }
 
+  /// R12's `skipSecrets` holds for text capture as for a copy. Off: the
+  /// secret is kept and copied, no message. On (the default): refused, not
+  /// copied, and the shelf says "It looks like a secret".
+  @Test(arguments: [false, true])
+  func textCaptureFollowsTheSecretChecksSetting(_ skipSecrets: Bool) async throws {
+    let rig = try ToolRig(recognizer: FakeRecognizer(text: "4111 1111 1111 1111"))
+    rig.applySettings { $0.skipSecrets = skipSecrets }
+
+    let outcome = try #require(await rig.tools.use(.textCapture))
+
+    if skipSecrets {
+      #expect(outcome == .skipped(.sensitiveContent(.cardNumber)))
+      #expect(try rig.clips().isEmpty)
+      #expect(rig.pasteboard.writes.isEmpty)
+      #expect(ShelfToolMessage(outcome)?.detail == "It looks like a secret")
+    } else {
+      let clip = try #require(try rig.clips().first)
+      #expect(outcome == .stored(clip.id))
+      #expect(rig.pasteboard.texts == ["4111 1111 1111 1111"])
+      #expect(ShelfToolMessage(outcome) == nil)
+    }
+    #expect(rig.log.entries.last == "show")
+  }
+
   /// Pause turned on while the loupe is up: the clip meets the rules of the
   /// moment it is stored, so it is refused and not copied. The shelf opens
   /// again to say so.
