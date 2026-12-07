@@ -317,6 +317,9 @@ let expectedMessages: [String: AnyMessage] = [
           sourceApp: "com.apple.finder"))
     )
   ),
+  "history.clear": .host(.historyClear(ToteProtocol.HistoryClearMessage(id: "r9"))),
+  "history.cleared": .helper(
+    .historyCleared(ToteProtocol.HistoryClearedMessage(replyTo: "r9", deleted: 42))),
 ]
 
 @Suite struct ProtocolTests {

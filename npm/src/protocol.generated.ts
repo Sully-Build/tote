@@ -18,14 +18,15 @@
  * Adding a message type, an enum value or a required field is a breaking
  * change and bumps it, because both decoders refuse what they do not know.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** A message the host sends to the helper. */
 export type HostMessage =
   | SettingsGetMessage
   | SettingsSetMessage
   | PasteboardRequestAccessMessage
-  | ActionsSetMessage;
+  | ActionsSetMessage
+  | HistoryClearMessage;
 
 /**
  * Checks that `value` is a valid HostMessage and returns a copy with only
@@ -42,6 +43,8 @@ export function decodeHostMessage(value: unknown, path = "$"): HostMessage {
       return decodePasteboardRequestAccessMessage(object, path);
     case "actions.set":
       return decodeActionsSetMessage(object, path);
+    case "history.clear":
+      return decodeHistoryClearMessage(object, path);
     default:
       return fail(`${path}.type`, "a HostMessage type", object["type"]);
   }
@@ -55,7 +58,8 @@ export type HelperMessage =
   | ActionEventMessage
   | ErrorEventMessage
   | PasteboardAccessMessage
-  | ActionsMessage;
+  | ActionsMessage
+  | HistoryClearedMessage;
 
 /**
  * Checks that `value` is a valid HelperMessage and returns a copy with only
@@ -78,6 +82,8 @@ export function decodeHelperMessage(value: unknown, path = "$"): HelperMessage {
       return decodePasteboardAccessMessage(object, path);
     case "actions":
       return decodeActionsMessage(object, path);
+    case "history.cleared":
+      return decodeHistoryClearedMessage(object, path);
     default:
       return fail(`${path}.type`, "a HelperMessage type", object["type"]);
   }
@@ -262,6 +268,63 @@ export function decodeActionsMessage(value: unknown, path = "$"): ActionsMessage
     type: readLiteral(object["type"], `${path}.type`, "actions"),
     replyTo: readString(object["replyTo"], `${path}.replyTo`),
     actions: readArray(object["actions"], `${path}.actions`, decodeHostAction),
+  };
+}
+
+/**
+ * The user clicked Clear history in the host's settings (DESIGN.md decision
+ * 24). The helper deletes every clip that is not pinned or favourite, with
+ * its stored data, and empties <dataDir>/exports/ and <dataDir>/damaged/.
+ * Pinned and favourite clips and the categories stay. The helper answers
+ * with history.cleared whose replyTo is this id, or an event.error with
+ * code internal and that replyTo (no history is open, or the delete
+ * failed).
+ */
+export interface HistoryClearMessage {
+  /** Message type. */
+  type: "history.clear";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+}
+
+/**
+ * Checks that `value` is a valid HistoryClearMessage and returns a copy
+ * with only its known fields.
+ */
+export function decodeHistoryClearMessage(value: unknown, path = "$"): HistoryClearMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "history.clear"),
+    id: readString(object["id"], `${path}.id`),
+  };
+}
+
+/**
+ * The answer to history.clear: the history is cleared. A status with the
+ * new clipCount follows.
+ */
+export interface HistoryClearedMessage {
+  /** Message type. */
+  type: "history.cleared";
+  /** The id of the request this answers. */
+  replyTo: string;
+  /**
+   * How many clips were deleted. Pinned and favourite clips are kept and
+   * not counted.
+   */
+  deleted: number;
+}
+
+/**
+ * Checks that `value` is a valid HistoryClearedMessage and returns a copy
+ * with only its known fields.
+ */
+export function decodeHistoryClearedMessage(value: unknown, path = "$"): HistoryClearedMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "history.cleared"),
+    replyTo: readString(object["replyTo"], `${path}.replyTo`),
+    deleted: readInteger(object["deleted"], `${path}.deleted`),
   };
 }
 

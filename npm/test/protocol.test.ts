@@ -150,6 +150,7 @@ const hostExpected: Record<string, HostMessage> = {
       theme: {},
     },
   },
+  "history.clear": { type: "history.clear", id: "r9" },
 };
 
 const helperExpected: Record<string, HelperMessage> = {
@@ -243,6 +244,7 @@ const helperExpected: Record<string, HelperMessage> = {
       sourceApp: "com.apple.finder",
     },
   },
+  "history.cleared": { type: "history.cleared", replyTo: "r9", deleted: 42 },
 };
 
 function decode(fixture: Fixture): HostMessage | HelperMessage {

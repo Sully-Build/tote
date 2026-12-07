@@ -73,6 +73,10 @@ export interface FakeScenario {
   refuseActions?: boolean;
   /** Raw lines written after each actions.set answer (for example the user's pick). */
   afterActions?: string[];
+  /** The number history.clear answers with. Default 0. */
+  clearedCount?: number;
+  /** Answer history.clear with event.error internal (no history open). */
+  refuseClear?: boolean;
 }
 
 export interface FakeLogEntry {
@@ -267,5 +271,21 @@ function handle(line: string): void {
       setTimeout(() => write(answer), scenario.pasteboardAnswerDelayMs ?? 0);
       break;
     }
+    case "history.clear":
+      if (scenario.refuseClear) {
+        write({
+          type: "event.error",
+          code: "internal",
+          message: "no clip history is open",
+          replyTo: message.id,
+        });
+        break;
+      }
+      write({
+        type: "history.cleared",
+        replyTo: message.id,
+        deleted: scenario.clearedCount ?? 0,
+      });
+      break;
   }
 }

@@ -3,7 +3,7 @@
   "$id": "https://github.com/Sully-Build/tote/blob/main/protocol/tote.schema.json",
   "title": "Tote stdio protocol",
   "description": "Every message between the host (the npm client) and the Tote helper. Each message is one line of UTF-8 JSON: the host writes HostMessage lines to the helper's stdin, the helper writes HelperMessage lines to its stdout. Large data (images, files) never crosses stdio; messages carry ids, short text and file paths. Swift and TypeScript types are generated from this file by protocol/codegen; it uses only the JSON Schema subset that generator accepts. Both sides refuse a message type, an enum value or a required field they do not know, so adding any of them bumps x-protocol-version. An optional field that an older peer can ignore does not.",
-  "x-protocol-version": 1,
+  "x-protocol-version": 2,
   "$defs": {
     "HostMessage": {
       "description": "A message the host sends to the helper.",
@@ -11,7 +11,8 @@
         { "$ref": "#/$defs/SettingsGetMessage" },
         { "$ref": "#/$defs/SettingsSetMessage" },
         { "$ref": "#/$defs/PasteboardRequestAccessMessage" },
-        { "$ref": "#/$defs/ActionsSetMessage" }
+        { "$ref": "#/$defs/ActionsSetMessage" },
+        { "$ref": "#/$defs/HistoryClearMessage" }
       ]
     },
     "HelperMessage": {
@@ -23,7 +24,8 @@
         { "$ref": "#/$defs/ActionEventMessage" },
         { "$ref": "#/$defs/ErrorEventMessage" },
         { "$ref": "#/$defs/PasteboardAccessMessage" },
-        { "$ref": "#/$defs/ActionsMessage" }
+        { "$ref": "#/$defs/ActionsMessage" },
+        { "$ref": "#/$defs/HistoryClearedMessage" }
       ]
     },
     "HelloMessage": {
@@ -122,6 +124,34 @@
         }
       },
       "required": ["type", "replyTo", "actions"]
+    },
+    "HistoryClearMessage": {
+      "description": "The user clicked Clear history in the host's settings (DESIGN.md decision 24). The helper deletes every clip that is not pinned or favourite, with its stored data, and empties <dataDir>/exports/ and <dataDir>/damaged/. Pinned and favourite clips and the categories stay. The helper answers with history.cleared whose replyTo is this id, or an event.error with code internal and that replyTo (no history is open, or the delete failed).",
+      "type": "object",
+      "properties": {
+        "type": { "const": "history.clear", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        }
+      },
+      "required": ["type", "id"]
+    },
+    "HistoryClearedMessage": {
+      "description": "The answer to history.clear: the history is cleared. A status with the new clipCount follows.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "history.cleared", "description": "Message type." },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the request this answers."
+        },
+        "deleted": {
+          "type": "integer",
+          "description": "How many clips were deleted. Pinned and favourite clips are kept and not counted."
+        }
+      },
+      "required": ["type", "replyTo", "deleted"]
     },
     "HostAction": {
       "description": "A command the host adds to clips in the notch, for example Send to chat. When the user picks it, the helper sends event.action with the clip. The action with id quick-note also runs from the quick note button in the shelf's top row (DESIGN.md decision 17); without one, that button is hidden.",

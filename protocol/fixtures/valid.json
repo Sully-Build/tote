@@ -336,5 +336,15 @@
         "sourceApp": "com.apple.finder"
       }
     }
+  },
+  {
+    "name": "history.clear",
+    "direction": "host",
+    "message": { "type": "history.clear", "id": "r9" }
+  },
+  {
+    "name": "history.cleared",
+    "direction": "helper",
+    "message": { "type": "history.cleared", "replyTo": "r9", "deleted": 42 }
   }
 ]

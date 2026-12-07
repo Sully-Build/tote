@@ -28,6 +28,25 @@ extension ClipStore {
     }
   }
 
+  /// Clear history (DESIGN.md decision 24): deletes every clip that is not
+  /// pinned or favourite, whatever its age, with its category links and
+  /// tags, then every blob no kept clip uses. Pinned and favourite clips
+  /// are what the user marked to keep (questions.md Q6), so they stay, and
+  /// so do the categories.
+  ///
+  /// - Returns: the number of clips deleted.
+  @discardableResult
+  public func clearHistory() throws -> Int {
+    try deleteThenRemoveBlobs { db in
+      try db.execute(sql: "DELETE FROM clips WHERE is_pinned = 0 AND is_favourite = 0")
+      let deleted = db.changesCount
+      let used = try Set(
+        String.fetchAll(
+          db, sql: "SELECT DISTINCT blob_hash FROM clip_types WHERE blob_hash IS NOT NULL"))
+      return (deleted, try self.blobs.allHashes().subtracting(used))
+    }
+  }
+
   /// Deletes one clip, its category links and any blob no other clip uses.
   public func deleteClip(id: Clip.ID) throws {
     try deleteThenRemoveBlobs { db in

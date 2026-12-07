@@ -51,6 +51,9 @@ extension ShelfTools: ShelfToolRunner {}
     public var storeError: ToteProtocol.ErrorEventMessage?
     /// Capture over `store`. `nil` exactly when `store` is.
     public var pipeline: CapturePipeline?
+    /// The data folder, for Clear history to remove the damaged database
+    /// copy in it. `nil`: nothing to remove.
+    public var dataDir: URL?
     public var paster: Paster
     /// `<dataDir>/exports/`. `nil` when it could not be made: paste and
     /// copy still work, a host action reports an error.
@@ -74,7 +77,8 @@ extension ShelfTools: ShelfToolRunner {}
 
     public init(
       store: ClipStore?, storeError: ToteProtocol.ErrorEventMessage? = nil,
-      pipeline: CapturePipeline?, paster: Paster, exportFolder: (any ExportFolder)?,
+      pipeline: CapturePipeline?, dataDir: URL? = nil, paster: Paster,
+      exportFolder: (any ExportFolder)?,
       hotkeys: any HotkeyRegistrar,
       permissions: @escaping @MainActor () -> ToteProtocol.Permissions,
       hostName: String? = nil,
@@ -87,6 +91,7 @@ extension ShelfTools: ShelfToolRunner {}
       self.store = store
       self.storeError = storeError
       self.pipeline = pipeline
+      self.dataDir = dataDir
       self.paster = paster
       self.exportFolder = exportFolder
       self.hotkeys = hotkeys
@@ -205,6 +210,9 @@ extension ShelfTools: ShelfToolRunner {}
       session.onPasteboardRequestAccess = { request in
         MainActor.assumeIsolated { pipeline.answer(request) }
       }
+      session.onClearHistory = { [unowned self] request in
+        MainActor.assumeIsolated { self.clearHistory(pipeline, replyTo: request.id) }
+      }
     }
     // S16: the host's actions and look reach the shelf.
     session.onActionsChange = { [unowned self] actions in
@@ -224,6 +232,35 @@ extension ShelfTools: ShelfToolRunner {}
     hotkeys.apply(settings.shortcutsInForce)
     // A clash shows in status at once, after the settings answer.
     parts.afterReply { [weak self] in self?.refreshStatus() }
+  }
+
+  /// Clear history (DESIGN.md decision 24, audit finding 1): the clips
+  /// that are not pinned or favourite, then every exported image copy and
+  /// the damaged database copy, which hold clipboard history too. The
+  /// answer goes first; the pipeline then sends the new count and refreshes
+  /// the shelf (`onChange`).
+  private func clearHistory(_ pipeline: CapturePipeline, replyTo id: String) {
+    let folder = parts.exportFolder
+    let dataDir = parts.dataDir
+    pipeline.clearHistory(
+      also: {
+        try? folder?.removeFiles(olderThan: .distantFuture)
+        if let dataDir { try? ClipStore.removeDamagedCopy(in: dataDir) }
+      },
+      then: { [weak self] deleted in
+        guard let deleted else {
+          self?.output?.send([
+            .eventError(
+              ToteProtocol.ErrorEventMessage(
+                code: .internal, message: "clear history: could not delete the clips",
+                replyTo: id))
+          ])
+          return
+        }
+        self?.output?.send([
+          .historyCleared(ToteProtocol.HistoryClearedMessage(replyTo: id, deleted: deleted))
+        ])
+      })
   }
 
   /// After every paste or copy from history: close the notch, tell the host

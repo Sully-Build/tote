@@ -82,11 +82,12 @@ import Testing
   static func assemble(
     store: ClipStore?, pipeline: CapturePipeline?, paste: PasteRig,
     folder: (any ExportFolder)?, registrar: FakeHotkeyRegistrar, logs: Logs, later: Later,
-    toolBox: ToolBox, storeError: P.ErrorEventMessage? = nil
+    toolBox: ToolBox, storeError: P.ErrorEventMessage? = nil, dataDir: URL? = nil
   ) -> HelperAssembly {
     HelperAssembly(
       HelperAssembly.Parts(
-        store: store, storeError: storeError, pipeline: pipeline, paster: paste.paster,
+        store: store, storeError: storeError, pipeline: pipeline, dataDir: dataDir,
+        paster: paste.paster,
         exportFolder: folder, hotkeys: registrar,
         permissions: { P.Permissions(accessibility: .granted, screenRecording: .notGranted) },
         hostName: "Sully",
@@ -316,6 +317,58 @@ import Testing
     #expect(notch.opens == 1)
   }
 
+  // MARK: clear history (audit finding 1)
+
+  func clearHistory(id: String = "c1") throws {
+    sink.send(
+      assembly.session.receive(try line(.historyClear(P.HistoryClearMessage(id: id)))))
+  }
+
+  @Test func clearHistoryAnswersWithTheCountAndRefreshesStatusAndShelf() async throws {
+    _ = assembly.session.start()
+    try set(.defaults)
+    copy("one")
+    rig.storeClock.advance(seconds: 1)
+    copy("two")
+    let shelf = await openShelf()
+    #expect(shelf.cards.count == 2)
+    shelf.togglePin(try #require(shelf.cards.last?.id))
+    await shelf.settle()
+
+    try clearHistory()
+    await shelf.settle()
+
+    // The answer first, then the status with the new count.
+    let answer = try #require(
+      sink.sent.firstIndex(of: .historyCleared(P.HistoryClearedMessage(replyTo: "c1", deleted: 1))))
+    #expect(
+      sink.sent[answer...].contains { $0 == .status(P.StatusMessage(status: assembly.status())) })
+    #expect(assembly.status().clipCount == 1)
+    #expect(shelf.cards.map(\.title) == ["one"])
+  }
+
+  /// Exported image copies and the damaged database copy hold clipboard
+  /// history too (chief-of-staff ruling).
+  @Test func clearHistoryEmptiesExportsAndTheDamagedCopy() throws {
+    try StoreFixtures.withTemporaryFolder { dataDir in
+      let damaged = dataDir.appendingPathComponent("damaged", isDirectory: true)
+      try FileManager.default.createDirectory(at: damaged, withIntermediateDirectories: true)
+      let withDir = Self.assemble(
+        store: rig.store, pipeline: rig.pipeline, paste: paste, folder: folder,
+        registrar: FakeHotkeyRegistrar(), logs: logs, later: later, toolBox: ToolBox(),
+        dataDir: dataDir)
+      let sink = FakeSink()
+      withDir.output = sink
+
+      sink.send(withDir.session.receive(try line(.historyClear(P.HistoryClearMessage(id: "c2")))))
+
+      #expect(folder.sweeps.last == .distantFuture)
+      #expect(!FileManager.default.fileExists(atPath: damaged.path))
+      #expect(
+        sink.sent.contains(.historyCleared(P.HistoryClearedMessage(replyTo: "c2", deleted: 0))))
+    }
+  }
+
   // MARK: without a store
 
   @Test func withoutAStoreTheHelperStillAnswersAndReportsTheProblem() throws {
@@ -331,8 +384,14 @@ import Testing
       try line(.settingsSet(P.SettingsSetMessage(id: "s1", settings: .defaults))))
     #expect(reply.count == 1)
 
+    sink.send(bare.session.receive(try line(.historyClear(P.HistoryClearMessage(id: "c9")))))
+
     #expect(bare.shelf == nil)
-    #expect(sink.errors == [error])
+    #expect(
+      sink.errors == [
+        error,
+        P.ErrorEventMessage(code: .internal, message: "no clip history is open", replyTo: "c9"),
+      ])
     #expect(bare.status().clipCount == 0)
     #expect(bare.status().pasteboardAccess == nil)
   }

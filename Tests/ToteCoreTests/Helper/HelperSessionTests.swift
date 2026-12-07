@@ -76,7 +76,7 @@ import Testing
     fake.status.clipCount = 3
     #expect(
       makeSession(fake).start() == [
-        .hello(P.HelloMessage(protocolVersion: 1, toteVersion: Tote.version)),
+        .hello(P.HelloMessage(protocolVersion: 2, toteVersion: Tote.version)),
         .status(P.StatusMessage(status: fake.status)),
       ])
   }

@@ -37,9 +37,9 @@ extension ToolOutcome {
     switch event {
     case .stored(let id, _): self = .stored(id)
     case .skippedByRules(let reason): self = .skipped(reason)
-    // A tool clip never meets the watcher, and a sweep is not a clip; any
+    // A tool clip never meets the watcher, and a sweep or a clear is not a clip; any
     // other event means the clip was not stored.
-    case .skippedByCapture, .swept, .failed: self = .failed(.store)
+    case .skippedByCapture, .swept, .cleared, .failed: self = .failed(.store)
     }
   }
 }

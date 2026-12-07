@@ -237,8 +237,14 @@ Everything Tote keeps is in `dataDir`:
 | `exports/` | Images sent to your app by an action, kept about a day |
 | `damaged/` | The last database file that was damaged, if one ever was |
 
-Do not write into this folder. To delete the whole history, stop Tote and
-delete the folder.
+Do not write into this folder.
+
+**Clear history.** Give your settings screen a Clear history button that
+calls `await tote.clearHistory()`. It deletes every clip that is not pinned
+or favourite (with its blobs), empties `exports/` and removes `damaged/`,
+and resolves with the number of clips deleted. Pinned and favourite clips
+and the categories stay. To delete everything, those included, stop Tote
+and delete the folder.
 
 ## Crashes and restarts
 

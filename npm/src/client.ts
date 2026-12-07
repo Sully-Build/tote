@@ -152,6 +152,16 @@ export interface Tote {
    */
   requestPasteboardAccess(): Promise<PasteboardAccessAnswer>;
   /**
+   * Call when the user clicks Clear history in the host's settings. The
+   * helper deletes every clip that is not pinned or favourite, and the
+   * copies of sent images under `<dataDir>/exports/` and any damaged
+   * history file kept in `<dataDir>/damaged/`. Resolves with the
+   * number of clips deleted; a status with the new `clipCount` follows.
+   * Rejects with code "internal" when the helper has no history open or the
+   * delete failed.
+   */
+  clearHistory(): Promise<number>;
+  /**
    * Adds a listener; returns a function that removes it. "error" is a plain
    * event here: with no listener, errors are dropped, never thrown.
    */
@@ -216,6 +226,7 @@ interface AnswerValues {
   settings: Settings;
   actions: HostAction[];
   "pasteboard.access": PasteboardAccessAnswer;
+  "history.cleared": number;
 }
 
 /** A helper answer to a host request, by the message type it came in. */
@@ -346,6 +357,10 @@ class ToteClient implements Tote {
       (id) => ({ type: "pasteboard.requestAccess", id }),
       this.#timing.pasteboardRequestTimeoutMs,
     );
+  }
+
+  clearHistory(): Promise<number> {
+    return this.#request("history.cleared", (id) => ({ type: "history.clear", id }));
   }
 
   setSettings(settings: Settings): Promise<Settings> {
@@ -546,6 +561,12 @@ class ToteClient implements Tote {
             result: message.result,
             pasteboardAccess: message.pasteboardAccess,
           },
+        });
+        break;
+      case "history.cleared":
+        this.#answer(message.replyTo, {
+          type: "history.cleared",
+          value: message.deleted,
         });
         break;
       case "event.action":
