@@ -19,8 +19,8 @@ enum ContentHash {
     hasher.update(data: lengthPrefix(items.count))
     for item in items {
       hasher.update(data: lengthPrefix(item.count))
-      for representation in item.sorted(by: { $0.type < $1.type }) {
-        let type = Data(representation.type.utf8)
+      for representation in item.sorted(by: { $0.type.rawValue < $1.type.rawValue }) {
+        let type = Data(representation.type.rawValue.utf8)
         hasher.update(data: lengthPrefix(type.count))
         hasher.update(data: type)
         hasher.update(data: lengthPrefix(representation.data.count))

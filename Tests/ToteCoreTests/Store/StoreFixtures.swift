@@ -65,7 +65,7 @@ enum StoreFixtures {
 
   static func text(_ string: String, app: String? = "com.example.editor") -> NewClip {
     NewClip(
-      items: [[.init(type: "public.utf8-plain-text", data: Data(string.utf8))]],
+      items: [[.init(type: PasteboardType("public.utf8-plain-text"), data: Data(string.utf8))]],
       kind: .text,
       text: string,
       sourceApp: app
@@ -77,7 +77,7 @@ enum StoreFixtures {
       items: [
         [
           .init(
-            type: "public.png",
+            type: PasteboardType("public.png"),
             data: Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0) &+ seed }))
         ]
       ],
