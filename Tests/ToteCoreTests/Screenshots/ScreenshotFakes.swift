@@ -182,8 +182,11 @@ final class FakeFolderProbe: ScreenshotFolderProbe {
   var lookups: Int { state.withLock { $0.lookups } }
   var lookupsOnMain: Int { state.withLock { $0.lookupsOnMain } }
 
-  /// From now on `isDirectory` waits until `release()` (at most 10 s, so a
-  /// wrong thread fails the test instead of hanging the run).
+  /// From now on `isDirectory` waits until `release()`, off the main thread
+  /// only: a call on the main thread is counted in `lookupsOnMain` and
+  /// answers at once, so a wrong thread fails the test instead of hanging
+  /// the run. The wait ends after 300 s at the latest (a hang limit, far
+  /// above any load the gate sees).
   func hold() { holding.withLock { $0 = true } }
 
   func release() {
@@ -204,7 +207,7 @@ final class FakeFolderProbe: ScreenshotFolderProbe {
       $0.lookups += 1
       if onMain { $0.lookupsOnMain += 1 }
     }
-    if holding.withLock({ $0 }) { _ = gate.wait(timeout: .now() + 10) }
+    if !onMain, holding.withLock({ $0 }) { _ = gate.wait(timeout: .now() + 300) }
     return state.withLock { $0.folders.contains(url.path) }
   }
 }
