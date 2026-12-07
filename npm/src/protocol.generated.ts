@@ -436,6 +436,13 @@ export interface Settings {
    * notch, Ctrl+Cmd+1 to 0 paste the last 10 clips).
    */
   shortcuts?: Shortcuts;
+  /**
+   * Save each screenshot macOS writes to its screenshot folder as a clip.
+   * Absent or false: off, and the helper never reads that folder (it is
+   * often the Desktop, which macOS guards with a permission prompt).
+   * Screenshots copied to the clipboard are captured either way.
+   */
+  screenshotHistory?: boolean;
 }
 
 /**
@@ -457,6 +464,9 @@ export function decodeSettings(value: unknown, path = "$"): Settings {
     ...(object["shortcuts"] == null
       ? {}
       : { shortcuts: decodeShortcuts(object["shortcuts"], `${path}.shortcuts`) }),
+    ...(object["screenshotHistory"] == null
+      ? {}
+      : { screenshotHistory: readBoolean(object["screenshotHistory"], `${path}.screenshotHistory`) }),
   };
 }
 

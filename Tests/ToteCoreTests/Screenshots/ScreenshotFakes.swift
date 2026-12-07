@@ -9,6 +9,9 @@ import os
   var files: [String: ScreenshotFileInfo] = [:]
   var folders: Set<String> = []
   var listable = true
+  /// Every call the watcher made. W2: with screenshot history off, this
+  /// stays 0, so the screenshot folder (often the Desktop) is never touched.
+  private(set) var calls = 0
   private var nextInode: UInt64 = 100
 
   /// Adds a file and returns its identity.
@@ -32,16 +35,23 @@ import os
     files[to] = info
   }
 
-  func isDirectory(_ url: URL) -> Bool { folders.contains(url.path) }
+  func isDirectory(_ url: URL) -> Bool {
+    calls += 1
+    return folders.contains(url.path)
+  }
 
   func contents(of folder: URL) -> [URL]? {
+    calls += 1
     guard listable else { return nil }
     return files.keys.sorted()
       .map { URL(fileURLWithPath: $0) }
       .filter { $0.deletingLastPathComponent().path == folder.path }
   }
 
-  func info(at url: URL) -> ScreenshotFileInfo? { files[url.path] }
+  func info(at url: URL) -> ScreenshotFileInfo? {
+    calls += 1
+    return files[url.path]
+  }
 }
 
 /// Folder events sent by hand.
@@ -79,14 +89,57 @@ import os
 }
 
 final class FakeScreenshotSettings: ScreenshotSettingsSource {
-  private let value = OSAllocatedUnfairLock<String?>(initialState: nil)
+  private let value = OSAllocatedUnfairLock<(location: String?, reads: Int)>(
+    initialState: (nil, 0))
 
   var location: String? {
-    get { value.withLock { $0 } }
-    set { value.withLock { $0 = newValue } }
+    get { value.withLock { $0.location } }
+    set { value.withLock { $0.location = newValue } }
   }
 
-  func configuredLocation() -> String? { location }
+  var reads: Int { value.withLock { $0.reads } }
+
+  func configuredLocation() -> String? {
+    value.withLock {
+      $0.reads += 1
+      return $0.location
+    }
+  }
+}
+
+/// Screenshot file bytes by path. Records every size and content read, so a
+/// test can prove a file was never read.
+final class FakeScreenshotFiles: ScreenshotFileReader {
+  struct Unreadable: Error {}
+
+  private let state = OSAllocatedUnfairLock<
+    (files: [String: Data], sizeReads: [String], contentReads: [String])
+  >(initialState: ([:], [], []))
+
+  /// Puts a file's bytes in place. `nil` makes every read of it throw.
+  func set(_ path: String, _ data: Data?) {
+    state.withLock { $0.files[path] = data }
+  }
+
+  var sizeReads: [String] { state.withLock { $0.sizeReads } }
+  var contentReads: [String] { state.withLock { $0.contentReads } }
+  var anyRead: Bool { !sizeReads.isEmpty || !contentReads.isEmpty }
+
+  func byteCount(of url: URL) throws -> Int {
+    try state.withLock { state in
+      state.sizeReads.append(url.path)
+      guard let data = state.files[url.path] else { throw Unreadable() }
+      return data.count
+    }
+  }
+
+  func contents(of url: URL) throws -> Data {
+    try state.withLock { state in
+      state.contentReads.append(url.path)
+      guard let data = state.files[url.path] else { throw Unreadable() }
+      return data
+    }
+  }
 }
 
 @MainActor final class RecordingScreenshotSink: ScreenshotSink {
