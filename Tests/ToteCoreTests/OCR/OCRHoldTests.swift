@@ -29,6 +29,17 @@ import os
     return (store, ids)
   }
 
+  /// The drain's result. If the test is cancelled (its time limit), the
+  /// drain is cancelled too, so a hold that never wakes fails the test
+  /// instead of hanging it (ENV-4, ENV-8).
+  static func result(of drain: Task<Int, Never>) async -> Int {
+    await withTaskCancellationHandler {
+      await drain.value
+    } onCancel: {
+      drain.cancel()
+    }
+  }
+
   private func worker(
     _ store: ClipStore, _ recognizer: any TextRecognizer, hold: OCRHold,
     pacing: OCRPacing = .none, pause: FakePause = FakePause()
@@ -65,7 +76,7 @@ import os
 
     hold.notchClosed()
 
-    #expect(await drain.value == 2)
+    #expect(await Self.result(of: drain) == 2)
     #expect(try store.nextClipAwaitingOCR() == nil)
     let found = try store.search(SearchQuery.parse("48213"), limit: 10)
     #expect(found.clips.count == 2)
@@ -92,7 +103,7 @@ import os
     #expect(recognizer.cancelledReads == 0)
 
     hold.notchClosed()
-    #expect(await drain.value == 2)
+    #expect(await Self.result(of: drain) == 2)
   }
 
   /// Back from waiting for the close, the 2 s gap rule still holds
@@ -114,7 +125,7 @@ import os
     #expect(pause.pauses.isEmpty)
     hold.notchClosed()
 
-    #expect(await drain.value == 2)
+    #expect(await Self.result(of: drain) == 2)
     #expect(pause.pauses == [.seconds(2)])
   }
 
@@ -134,7 +145,7 @@ import os
     try await gate.run { log.withLock { $0.append("capture") } }
     hold.notchClosed()
 
-    #expect(await drain.value == 1)
+    #expect(await Self.result(of: drain) == 1)
     #expect(log.withLock { $0 } == ["capture", "ocr"])
   }
 
@@ -157,7 +168,7 @@ import os
         text: nil, sourceApp: nil))
     hold.notchClosed()
 
-    #expect(await drain.value == 2)
+    #expect(await Self.result(of: drain) == 2)
     #expect(ids.count == 1)
     // Small images are kept inline, so Vision gets their bytes.
     #expect(recognizer.images == [.data(Data([77, 9, 9])), .data(Data([0, 9, 9]))])
@@ -176,7 +187,7 @@ import os
     await waiting.wait(until: 1)
     drain.cancel()
 
-    #expect(await drain.value == 0)
+    #expect(await Self.result(of: drain) == 0)
     #expect(try store.nextClipAwaitingOCR() != nil)
   }
 
@@ -199,7 +210,7 @@ import os
       #expect(recognizer.images.count == index - 1)
       hold.notchClosed()
     }
-    #expect(await drain.value == opens)
+    #expect(await Self.result(of: drain) == opens)
   }
 
   /// The helper's worker and the shelf share one hold: opening the shelf
