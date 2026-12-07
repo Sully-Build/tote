@@ -198,6 +198,33 @@ test("setSettings refuses settings that do not match the schema, without sending
   );
 });
 
+// Item R12: the host's switch for Tote's own secret checks. Absent means
+// on; the client passes the value through and never decides for the helper.
+test("skipSecrets reaches the helper as given, and a non-boolean is refused before it is sent", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir);
+  await running(tote);
+  const off: Settings = { ...custom, skipSecrets: false };
+  assert.deepEqual(await tote.setSettings(off), off);
+  const sent = readLog(dataDir).filter(
+    (entry) => entry.type === "settings.set",
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]?.settings?.skipSecrets, false);
+
+  const bad = { ...custom, skipSecrets: "no" } as unknown as Settings;
+  await assert.rejects(tote.setSettings(bad), (error: unknown) => {
+    assert.ok(error instanceof ToteError);
+    assert.equal(error.code, "badSettings");
+    assert.match(error.message, /skipSecrets/);
+    return true;
+  });
+  assert.equal(
+    readLog(dataDir).filter((entry) => entry.type === "settings.set").length,
+    1,
+  );
+});
+
 test("a settings.set the helper refuses rejects with its code", async () => {
   const tote = start(dataDirWith({ refuseSettings: true }));
   await assert.rejects(tote.setSettings(custom), {

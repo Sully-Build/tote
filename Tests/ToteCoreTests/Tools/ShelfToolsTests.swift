@@ -42,7 +42,7 @@ import os
 
     _ = await rig.tools.use(.colorPicker)
 
-    #expect(rig.log.entries == ["close", "sampler", "show"])
+    #expect(rig.log.entries == ["close", "sampler", "copy", "show"])
   }
 
   @Test func aCancelledPickStoresNothingAndLeavesTheShelfClosed() async throws {
@@ -115,6 +115,7 @@ import os
     #expect(rig.log.entries.isEmpty)
     #expect(rig.ledger.hasAsked == false)
     #expect(try rig.clips().isEmpty)
+    #expect(rig.pasteboard.writes.isEmpty)
   }
 
   @Test func aSecondToolWhileTheLoupeIsUpIsRefused() async throws {
@@ -159,7 +160,7 @@ import os
     #expect(clip.sourceApp == "com.apple.TextEdit")
     #expect(try rig.store.representations(clipID: clip.id).map(\.type) == [ToolClip.textType])
     #expect(rig.recognizer.images == [.data(ToolRig.png)])
-    #expect(rig.log.entries == ["close", "capture", "show"])
+    #expect(rig.log.entries == ["close", "capture", "copy", "show"])
     #expect(rig.screen.requests == 0)
     #expect(rig.screen.settingsOpened == 0)
   }
@@ -253,13 +254,14 @@ import os
     #expect(rig.tools.isUsingScreen == false)
   }
 
+  /// R10: the shelf opens again, to say that no text was found.
   @Test func anAreaWithNoTextStoresNothing() async throws {
     let rig = try ToolRig(recognizer: FakeRecognizer(text: " \n "))
     rig.applySettings()
 
     #expect(await rig.tools.use(.textCapture) == .noText)
     #expect(try rig.clips().isEmpty)
-    #expect(rig.log.entries == ["close", "capture"])
+    #expect(rig.log.entries == ["close", "capture", "show"])
   }
 
   /// The pattern checks (S4) run on the recognised text, as on a copy.
@@ -492,7 +494,150 @@ import os
     #expect(await rig.tools.use(.colorPicker) == .failed(.store))
     #expect(await rig.tools.use(.textCapture) == .failed(.store))
     #expect(sink.stores == 2)
-    #expect(rig.log.entries == ["close", "sampler", "close", "capture"])
+    #expect(rig.log.entries == ["close", "sampler", "show", "close", "capture", "show"])
+  }
+
+  // MARK: the copy (R10, user decision Q14)
+
+  /// Both tools put their result on the clipboard too, so ⌘V pastes it at
+  /// once. The copy is the clip's own text, one plain-text item.
+  @Test func bothToolsCopyTheirResult() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+
+    _ = await rig.tools.use(.colorPicker)
+    _ = await rig.tools.use(.textCapture)
+
+    #expect(rig.pasteboard.texts == ["#E07A5F", "Tote release plan"])
+    #expect(rig.pasteboard.writes.allSatisfy { $0.count == 1 })
+    #expect(
+      rig.pasteboard.writes.allSatisfy {
+        $0.first?.representations.map(\.type) == [ToolClip.textType]
+      })
+  }
+
+  /// Tote's own write is marked, so the watcher skips it: one tool use is
+  /// one clip, and the clip is not stored again from the clipboard.
+  @Test(arguments: [ShelfTool.colorPicker, .textCapture])
+  func theCopyIsNotCapturedAgain(_ tool: ShelfTool) async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    let outcome = await rig.tools.use(tool)
+    let stored = try #require(try rig.clips().first)
+    rig.pipelineRig.storeClock.advance(seconds: 5)
+
+    rig.pipelineRig.poll()
+
+    #expect(outcome == .stored(stored.id))
+    #expect(rig.pasteboard.writes.count == 1)
+    #expect(rig.pipelineRig.lastEvent == .skippedByCapture(.ownWrite))
+    #expect(try rig.clips() == [stored])
+  }
+
+  /// Nothing kept, nothing copied: a rule that refuses the result once it
+  /// exists (a pattern check, the size limit, a pause turned on while the
+  /// loupe was up), no text, a cancel or a failure leave the clipboard as
+  /// it was.
+  @Test func aResultThatIsNotKeptIsNotCopied() async throws {
+    let card = try ToolRig(recognizer: FakeRecognizer(text: "4111 1111 1111 1111"))
+    card.applySettings()
+    #expect(await card.tools.use(.textCapture) == .skipped(.sensitiveContent(.cardNumber)))
+
+    let blank = try ToolRig(recognizer: FakeRecognizer(text: " "))
+    blank.applySettings()
+    #expect(await blank.tools.use(.textCapture) == .noText)
+
+    let cancelled = try ToolRig()
+    cancelled.applySettings()
+    cancelled.sampler.color = nil
+    #expect(await cancelled.tools.use(.colorPicker) == .cancelled)
+
+    let failing = try ToolRig(sink: FailingToolSink())
+    #expect(await failing.tools.use(.colorPicker) == .failed(.store))
+
+    for rig in [card, blank, cancelled, failing] {
+      #expect(rig.pasteboard.writes.isEmpty)
+      #expect(rig.pipelineRig.pasteboard.changeCount == 0)
+    }
+  }
+
+  /// R12's `skipSecrets` holds for text capture as for a copy. Off: the
+  /// secret is kept and copied, no message. On (the default): refused, not
+  /// copied, and the shelf says "It looks like a secret".
+  @Test(arguments: [false, true])
+  func textCaptureFollowsTheSecretChecksSetting(_ skipSecrets: Bool) async throws {
+    let rig = try ToolRig(recognizer: FakeRecognizer(text: "4111 1111 1111 1111"))
+    rig.applySettings { $0.skipSecrets = skipSecrets }
+
+    let outcome = try #require(await rig.tools.use(.textCapture))
+
+    if skipSecrets {
+      #expect(outcome == .skipped(.sensitiveContent(.cardNumber)))
+      #expect(try rig.clips().isEmpty)
+      #expect(rig.pasteboard.writes.isEmpty)
+      #expect(ShelfToolMessage(outcome)?.detail == "It looks like a secret")
+    } else {
+      let clip = try #require(try rig.clips().first)
+      #expect(outcome == .stored(clip.id))
+      #expect(rig.pasteboard.texts == ["4111 1111 1111 1111"])
+      #expect(ShelfToolMessage(outcome) == nil)
+    }
+    #expect(rig.log.entries.last == "show")
+  }
+
+  /// Pause turned on while the loupe is up: the clip meets the rules of the
+  /// moment it is stored, so it is refused and not copied. The shelf opens
+  /// again to say so.
+  @Test func pauseWhileTheLoupeIsUpStopsTheClipAndTheCopy() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.sampler.holds = true
+    let run = Task { await rig.tools.use(.colorPicker) }
+    while !rig.sampler.isShowing { await Task.yield() }
+
+    rig.applySettings { $0.paused = true }
+    rig.sampler.finish(Self.picked)
+
+    #expect(await run.value == .skipped(.paused))
+    #expect(try rig.clips().isEmpty)
+    #expect(rig.pasteboard.writes.isEmpty)
+    #expect(rig.log.entries == ["close", "sampler", "show"])
+  }
+
+  /// The clip is kept even when the clipboard write fails; the outcome
+  /// says so, and the shelf opens on the clip.
+  @Test func aFailedCopyKeepsTheClip() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.pasteboard.succeeds = false
+
+    let outcome = await rig.tools.use(.colorPicker)
+
+    let clip = try #require(try rig.clips().first)
+    #expect(outcome == .storedNotCopied(clip.id))
+    #expect(rig.log.entries == ["close", "sampler", "copy", "show"])
+  }
+
+  // MARK: the shelf after a tool (R10, user decision Q15)
+
+  /// A failure after the shelf closed opens it again, to show the message.
+  @Test func aFailureOpensTheShelfAgain() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.area.result = .failure(FakeCaptureError())
+
+    #expect(await rig.tools.use(.textCapture) == .failed(.capture))
+    #expect(rig.log.entries == ["close", "capture", "show"])
+  }
+
+  /// A rule that refuses before anything opens leaves the shelf open as it
+  /// was: no close, so no second open either.
+  @Test func anEarlyRefusalNeitherClosesNorOpensTheShelf() async throws {
+    let rig = try ToolRig()
+    rig.applySettings { $0.paused = true }
+
+    #expect(await rig.tools.use(.textCapture) == .skipped(.paused))
+    #expect(rig.log.entries.isEmpty)
   }
 
   // MARK: Vision gate (decisions.md: one Vision read at a time)
@@ -504,7 +649,8 @@ import os
     let tools = ShelfTools(
       sink: rig.pipelineRig.pipeline, frontmost: rig.pipelineRig.frontmost,
       clock: rig.pipelineRig.captureClock, colorSampler: rig.sampler, screenRecording: rig.screen,
-      askLedger: rig.ledger, areaCapture: rig.area, closeShelf: {}, showShelf: {})
+      askLedger: rig.ledger, areaCapture: rig.area, pasteboard: rig.pasteboard, closeShelf: {},
+      showShelf: {})
 
     let recognizer = try #require(tools.recognizer as? VisionTextRecognizer)
     #expect(recognizer.gate === VisionGate.shared)
@@ -530,7 +676,7 @@ import os
     let tools = ShelfTools(
       sink: rig.pipelineRig.pipeline, frontmost: rig.pipelineRig.frontmost,
       clock: rig.pipelineRig.captureClock, colorSampler: rig.sampler, screenRecording: rig.screen,
-      askLedger: rig.ledger, areaCapture: rig.area,
+      askLedger: rig.ledger, areaCapture: rig.area, pasteboard: rig.pasteboard,
       recognizer: VisionTextRecognizer(
         gate: gate, beforePerform: { started.withLock { $0 = true } }),
       closeShelf: {}, showShelf: {})
@@ -555,6 +701,7 @@ import os
     (.failed(.capture), "tool: could not capture the screen area"),
     (.failed(.textRecognition), "tool: could not read text in the screen area"),
     (.failed(.store), "tool: could not store the clip"),
+    (.storedNotCopied(1), "tool: could not write the clipboard"),
   ]
 
   /// Failures reach the host as `event.error` with a fixed text: never the

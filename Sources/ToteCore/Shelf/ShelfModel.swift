@@ -157,6 +157,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored var menuPressTimer: (any NotchCancellable)?
   /// The "Deleted · Undo" bar (R6), while a delete can be undone.
   public internal(set) var undo: ShelfUndo?
+  /// The message after a tool use (R10), until its time runs out.
+  public internal(set) var toolMessage: ShelfToolMessage?
+  @ObservationIgnored var toolMessageTimer: (any NotchCancellable)?
   /// A clip was deleted or put back in the store (R6): the helper sends
   /// the host the new clip count.
   @ObservationIgnored public var onHistoryChange: (@MainActor () -> Void)?
@@ -609,6 +612,16 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     select(id)
     let paste = settings.clickAction == .paste && settings.canPaste
     onAction?(paste ? .paste(id) : .copy(id))
+  }
+
+  /// A click on a card's tag label (item R13): the shelf filters to that
+  /// tag exactly as typing its `@` filter does. The search box shows the
+  /// filter, so the user sees why cards went away and can delete it. Never
+  /// a paste or a copy: the label is not the card. Focus stays where it
+  /// was, so Enter and the arrows go on working on the cards.
+  public func filterByTag(_ tag: AutoTag) {
+    guard let label = ShelfTagLabel(tag) else { return }
+    searchText = label.searchText(adding: searchText)
   }
 
   /// The pointer entered (`inside`) or left a card. A late "left" for a card
