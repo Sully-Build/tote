@@ -151,9 +151,9 @@ struct ShelfCardView: View {
   /// Stack sign geometry (item R8): two card edges peek above the picture.
   enum Stack {
     /// Where the picture starts, below the two edges.
-    static let pictureTop: CGFloat = 8
+    static let pictureTop: CGFloat = 10
     /// Each edge shows this much above the one in front of it.
-    static let step: CGFloat = 4
+    static let step: CGFloat = 5
     /// Each edge is this much narrower on each side than the one in front.
     static let inset: CGFloat = 11
   }
@@ -171,10 +171,12 @@ struct ShelfCardView: View {
       Image(decorative: picture, scale: 2)
         .resizable()
         .aspectRatio(contentMode: .fill)
+        // Top first: a document's heading and title, not its middle.
         .frame(
           width: theme.cardSize.width,
-          height: theme.cardSize.height - (stack ? Stack.pictureTop : 0)
+          height: theme.cardSize.height - (stack ? Stack.pictureTop : 0), alignment: .top
         )
+        .clipped()
         .clipShape(
           UnevenRoundedRectangle(
             topLeadingRadius: stack ? theme.cardRadius - 2 : 0,
