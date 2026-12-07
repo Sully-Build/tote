@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+
+@testable import ToteCore
+
+/// What each card shows: title, body, colour, badge, age (BUILD_PLAN S10,
+/// "card per type"). The view only draws these values.
+@Suite struct ShelfCardTests {
+  static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+  static func clip(
+    _ kind: ClipKind, text: String?, id: Clip.ID = 1, age: TimeInterval = 90,
+    app: String? = "com.apple.TextEdit", appName: String? = "TextEdit", ocr: String? = nil,
+    favourite: Bool = false, pinned: Bool = false
+  ) -> Clip {
+    Clip(
+      id: id, contentHash: "h\(id)", kind: kind, text: text, ocrText: ocr, sourceApp: app,
+      sourceAppName: appName, copiedAt: now.addingTimeInterval(-age), isPinned: pinned,
+      isFavourite: favourite)
+  }
+
+  static func card(_ item: ShelfItem, slot: QuickPasteSlot? = nil) -> ShelfCard {
+    ShelfCard(item, now: now, slot: slot)
+  }
+
+  static func card(_ clip: Clip, slot: QuickPasteSlot? = nil) -> ShelfCard {
+    card(ShelfItem(clip: clip), slot: slot)
+  }
+
+  // MARK: title and body per kind
+
+  static let titleCases: [(ClipKind, String?, String, ShelfCardContent)] = [
+    // Text: the first line that is not blank, trimmed.
+    (.text, "Hello world", "Hello world", .text("Hello world")),
+    (
+      .text, "\n\n   Dear Ana,\nThanks for the call.\n", "Dear Ana,",
+      .text("Dear Ana,\nThanks for the call.")
+    ),
+    (.text, "   \n\t\n", "Text", .text("")),
+    (.text, nil, "Text", .text("")),
+    // Code and JSON keep their indentation and show in monospace.
+    (.code, "\n    let x = 1\n    print(x)\n", "let x = 1", .code("    let x = 1\n    print(x)")),
+    (.json, "{\n  \"a\": 1\n}", "JSON", .code("{\n  \"a\": 1\n}")),
+    // Link: the host without "www.", the body is the whole address.
+    (
+      .link, " https://www.example.com/a/b?c=1 ", "example.com",
+      .link("https://www.example.com/a/b?c=1")
+    ),
+    (
+      .link, "https://docs.swift.org/swift-book", "docs.swift.org",
+      .link("https://docs.swift.org/swift-book")
+    ),
+    // A link that does not parse shows its text.
+    (.link, "not a url", "not a url", .link("not a url")),
+    // Colour: the text as copied; the card is the colour.
+    (
+      .color, "#C19AFA", "#C19AFA",
+      .color(ShelfColor(red: 193 / 255, green: 154 / 255, blue: 250 / 255, alpha: 1))
+    ),
+    (
+      .color, " #abc ", "#abc",
+      .color(ShelfColor(red: 170 / 255, green: 187 / 255, blue: 204 / 255, alpha: 1))
+    ),
+    // A colour the parser does not know still gets a card, without paint.
+    (.color, "papayawhip", "papayawhip", .color(nil)),
+    // Image: its text if it has one, else "Image".
+    (.image, nil, "Image", .image(nil)),
+    (.image, "Screenshot 2027-01-15", "Screenshot 2027-01-15", .image(nil)),
+  ]
+
+  @Test(arguments: titleCases)
+  func titleAndBody(kind: ClipKind, text: String?, title: String, content: ShelfCardContent) {
+    let card = Self.card(Self.clip(kind, text: text))
+    #expect(card.title == title)
+    #expect(card.content == content)
+    #expect(card.kind == kind)
+  }
+
+  @Test func anImageCardShowsItsImage() {
+    let image = ShelfImage.file(URL(fileURLWithPath: "/blobs/abc"))
+    let card = Self.card(ShelfItem(clip: Self.clip(.image, text: nil), image: image))
+    #expect(card.content == .image(image))
+  }
+
+  @Test func aFileCardNamesTheFirstFileAndCountsTheRest() {
+    let one = Self.card(
+      ShelfItem(clip: Self.clip(.file, text: nil), fileNames: ["Report.pdf"], fileCount: 1))
+    #expect(one.title == "Report.pdf")
+    #expect(one.content == .files(count: 1))
+
+    let three = Self.card(
+      ShelfItem(clip: Self.clip(.file, text: nil), fileNames: ["a.png", "b.png"], fileCount: 3))
+    #expect(three.title == "a.png + 2 more")
+    #expect(three.content == .files(count: 3))
+
+    let unknown = Self.card(ShelfItem(clip: Self.clip(.file, text: nil)))
+    #expect(unknown.title == "File")
+  }
+
+  // MARK: footer
+
+  @Test func theFooterHasTheAgeTheAppAndTheBadge() {
+    let card = Self.card(
+      Self.clip(.text, text: "a", id: 9, age: 90, favourite: true, pinned: true),
+      slot: QuickPasteSlot(digit: 3))
+    #expect(card.id == 9)
+    #expect(card.age == "1 min ago")
+    #expect(card.sourceAppID == "com.apple.TextEdit")
+    #expect(card.sourceAppName == "TextEdit")
+    #expect(card.shortcut == "^⌘3")
+    #expect(card.isFavourite)
+    #expect(card.isPinned)
+
+    let plain = Self.card(Self.clip(.text, text: "a", app: nil, appName: nil))
+    #expect(plain.shortcut == nil)
+    #expect(plain.sourceAppID == nil)
+    #expect(!plain.isFavourite)
+  }
+
+  // MARK: colour parsing
+
+  static let colorCases: [(String, ShelfColor?)] = [
+    ("#000", ShelfColor(red: 0, green: 0, blue: 0, alpha: 1)),
+    ("#FFF", ShelfColor(red: 1, green: 1, blue: 1, alpha: 1)),
+    ("#f008", ShelfColor(red: 1, green: 0, blue: 0, alpha: 136 / 255)),
+    ("#B7DE72", ShelfColor(red: 183 / 255, green: 222 / 255, blue: 114 / 255, alpha: 1)),
+    ("B7DE72", ShelfColor(red: 183 / 255, green: 222 / 255, blue: 114 / 255, alpha: 1)),
+    ("#2A28AB80", ShelfColor(red: 42 / 255, green: 40 / 255, blue: 171 / 255, alpha: 128 / 255)),
+    ("#12345", nil),
+    ("#GGGGGG", nil),
+    ("#", nil),
+    ("", nil),
+    ("rgb(1, 2, 3)", nil),
+    // Full-width digits are not hex digits.
+    ("#１２３", nil),
+  ]
+
+  @Test(arguments: colorCases)
+  func hexColour(text: String, expected: ShelfColor?) {
+    #expect(ShelfColor(hex: text) == expected)
+  }
+
+  // MARK: worst case (AGENTS.md testing rules)
+
+  /// The card reads only a fixed prefix of the clip text, so a huge copy
+  /// (there is no size limit when `maxItemSizeMB` is absent) costs the same
+  /// as a short one. Shapes: one long line, no separators at all, one
+  /// character with millions of combining marks (one grapheme), and
+  /// millions of blank lines before the first word.
+  @Test func aHugeClipBuildsItsCardInBoundedTime() {
+    let size = 8_000_000
+    let shapes: [(String, String)] = [
+      ("one long line", String(repeating: "lorem ipsum ", count: size / 12)),
+      ("no separators", String(repeating: "x", count: size)),
+      ("one grapheme", "e" + String(repeating: "\u{301}", count: size / 2)),
+      ("blank lines first", String(repeating: "\n", count: size) + "word"),
+    ]
+    for (name, text) in shapes {
+      for kind in [ClipKind.text, .code, .json, .link, .color, .image] {
+        let card = expectWithinBudget(.milliseconds(50)) {
+          Self.card(Self.clip(kind, text: text))
+        }
+        #expect(card.title.count <= ShelfCard.titleLimit + 1, "\(name)")
+        switch card.content {
+        case .text(let body), .code(let body), .link(let body):
+          #expect(body.unicodeScalars.count <= ShelfCard.scanLimit, "\(name)")
+        default:
+          break
+        }
+      }
+    }
+  }
+
+  @Test func aLongTitleIsCutWithAnEllipsis() {
+    let card = Self.card(Self.clip(.text, text: String(repeating: "a", count: 500)))
+    #expect(card.title == String(repeating: "a", count: ShelfCard.titleLimit) + "…")
+  }
+}
