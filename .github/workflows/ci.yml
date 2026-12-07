@@ -33,3 +33,6 @@ jobs:
 
       - name: Gate
         run: scripts/check.sh
+
+      - name: Gate self-test
+        run: scripts/check-selftest.sh

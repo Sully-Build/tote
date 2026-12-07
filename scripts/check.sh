@@ -8,9 +8,12 @@
 #                                      (default 900)
 #
 # Exits 0 only when every step passes. It stops at the first failure, so the
-# last "FAIL" line names the step to fix. A step whose tooling a later slice
-# adds (for example protocol:check from S1) prints SKIP until it exists; it
-# never passes silently once it does exist.
+# last "FAIL" line names the step to fix. A step that a later slice adds
+# (protocol:check from S1) prints SKIP only while the thing it checks does not
+# exist. Once protocol/tote.schema.json exists, a missing protocol:check
+# script fails the gate, so no slice can turn the check off by deleting it.
+#
+# scripts/check-selftest.sh proves this script fails when it should.
 
 set -euo pipefail
 
@@ -27,6 +30,11 @@ fail() {
   say "check.sh: FAILED after $((SECONDS - START_TIME))s"
   exit 1
 }
+
+# alarm 0 in perl turns the limit off, so a typo here would let a hung step
+# block the queue forever. Refuse anything but a positive whole number.
+[[ $STEP_TIMEOUT =~ ^[1-9][0-9]*$ ]] ||
+  fail "TOTE_CHECK_STEP_TIMEOUT must be a positive whole number of seconds (got '$STEP_TIMEOUT')"
 
 # Runs a command in its own process group under a time limit. A hung test or
 # build (for example one waiting on a pasteboard or a permission prompt) is
@@ -47,6 +55,7 @@ with_limit() {
     alarm $limit;
     waitpid($pid, 0);
     my $status = $?;
+    kill "KILL", -$pid;  # sweep children the step left behind (a stray fake helper)
     exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
   ' "$limit" "$@" </dev/null
 }
@@ -113,8 +122,10 @@ fi
 if has_npm_script . "protocol:check"; then
   if [[ -f package-lock.json ]]; then npm_deps .; fi
   step "protocol:check" npm run protocol:check
+elif [[ -f protocol/tote.schema.json ]]; then
+  fail "protocol/tote.schema.json exists but ./package.json has no 'protocol:check' script"
 else
-  skip "protocol:check (no 'protocol:check' script in ./package.json yet; S1 adds it)"
+  skip "protocol:check (no protocol/tote.schema.json yet; S1 adds it)"
 fi
 
 say ""
