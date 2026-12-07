@@ -13,6 +13,8 @@ import AppKit
 
   public var changeCount: Int { pasteboard.changeCount }
 
+  public var accessBehavior: PasteboardAccessBehavior { .alwaysAllow }
+
   /// The items of the last type read, kept so each data read does not ask
   /// the pasteboard server for the item list again.
   private var cachedItems: (changeCount: Int, items: [NSPasteboardItem])?
