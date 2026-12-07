@@ -84,6 +84,7 @@ const hostExpected: Record<string, HostMessage> = {
     id: "r5",
     settings: { paused: false, retention: "days90", ignoredApps: [], skippedTypes: [], clickAction: "paste", screens: [] },
   },
+  "pasteboard.requestAccess": { type: "pasteboard.requestAccess", id: "r6" },
 };
 
 const helperExpected: Record<string, HelperMessage> = {
@@ -132,6 +133,20 @@ const helperExpected: Record<string, HelperMessage> = {
     replyTo: "r2",
   },
   "event.error without a request": { type: "event.error", code: "internal", message: "store unavailable" },
+  "status with pasteboard access": {
+    type: "status",
+    status: {
+      clipCount: 0,
+      permissions: { accessibility: "notGranted", screenRecording: "notGranted" },
+      pasteboardAccess: { state: "needsAccess", copiesNotSaved: 3 },
+    },
+  },
+  "pasteboard.access": {
+    type: "pasteboard.access",
+    replyTo: "r6",
+    result: "asked",
+    pasteboardAccess: { state: "denied", copiesNotSaved: 0 },
+  },
 };
 
 function decode(fixture: Fixture): HostMessage | HelperMessage {

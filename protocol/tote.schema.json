@@ -9,7 +9,8 @@
       "description": "A message the host sends to the helper.",
       "oneOf": [
         { "$ref": "#/$defs/SettingsGetMessage" },
-        { "$ref": "#/$defs/SettingsSetMessage" }
+        { "$ref": "#/$defs/SettingsSetMessage" },
+        { "$ref": "#/$defs/PasteboardRequestAccessMessage" }
       ]
     },
     "HelperMessage": {
@@ -19,7 +20,8 @@
         { "$ref": "#/$defs/StatusMessage" },
         { "$ref": "#/$defs/SettingsMessage" },
         { "$ref": "#/$defs/ActionEventMessage" },
-        { "$ref": "#/$defs/ErrorEventMessage" }
+        { "$ref": "#/$defs/ErrorEventMessage" },
+        { "$ref": "#/$defs/PasteboardAccessMessage" }
       ]
     },
     "HelloMessage": {
@@ -115,6 +117,63 @@
       },
       "required": ["type", "code", "message"]
     },
+    "PasteboardRequestAccessMessage": {
+      "description": "The user clicked the host's button to give Tote clipboard access (the onboarding screen shown when status.pasteboardAccess.state is needsAccess). Send it only on that click, never on a timer. If Tote is not yet listed in System Settings > Privacy & Security > Paste from Other Apps, the helper reads the clipboard once so macOS shows its alert and lists Tote there; the read is thrown away. The helper answers with pasteboard.access whose replyTo is this id. The answer can take up to about a minute while the macOS alert is open.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pasteboard.requestAccess", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        }
+      },
+      "required": ["type", "id"]
+    },
+    "PasteboardAccessMessage": {
+      "description": "The answer to pasteboard.requestAccess: what the helper did, and the access state after it.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "pasteboard.access", "description": "Message type." },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the request this answers."
+        },
+        "result": {
+          "$ref": "#/$defs/PasteboardRequestResult",
+          "description": "What the helper did."
+        },
+        "pasteboardAccess": {
+          "$ref": "#/$defs/PasteboardAccess",
+          "description": "The access state after the request. If it is not allowed, the host sends the user to System Settings > Privacy & Security > Paste from Other Apps to pick Always Allow."
+        }
+      },
+      "required": ["type", "replyTo", "result", "pasteboardAccess"]
+    },
+    "PasteboardRequestResult": {
+      "description": "What pasteboard.requestAccess did. asked: Tote was not listed in System Settings, so the helper read the clipboard once (macOS showed its alert and now lists Tote). alreadyListed: Tote is already listed, nothing was read; the user changes the choice in System Settings. nothingToRead: the clipboard is empty or holds only content Tote never reads (for example a password), so nothing was read; the host asks the user to copy some plain text and try again.",
+      "type": "string",
+      "enum": ["asked", "alreadyListed", "nothingToRead"]
+    },
+    "PasteboardAccess": {
+      "description": "Whether macOS lets Tote read copies in the background (clipboard privacy), and what not reading has cost. No macOS enforces clipboard privacy yet, so today the state is always allowed.",
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/PasteboardAccessState",
+          "description": "The access state now."
+        },
+        "copiesNotSaved": {
+          "type": "integer",
+          "description": "Copies the helper saw but did not read because access was not allowed, since it started. Not reset when access comes back, so the host can say how many copies were lost."
+        }
+      },
+      "required": ["state", "copiesNotSaved"]
+    },
+    "PasteboardAccessState": {
+      "description": "allowed: copies are read and stored (Always Allow, or a macOS that does not enforce clipboard privacy). needsAccess: copies are not read; macOS would ask on every copy, so the user must pick Always Allow in System Settings > Privacy & Security > Paste from Other Apps. denied: the user picked Always Deny there; copies are not read.",
+      "type": "string",
+      "enum": ["allowed", "needsAccess", "denied"]
+    },
     "ErrorCode": {
       "description": "The kind of an error event.",
       "type": "string",
@@ -196,6 +255,10 @@
         "permissions": {
           "$ref": "#/$defs/Permissions",
           "description": "The macOS permissions Tote can use."
+        },
+        "pasteboardAccess": {
+          "$ref": "#/$defs/PasteboardAccess",
+          "description": "Clipboard privacy: whether the helper may read copies, and how many it could not. Absent when the helper does not watch the clipboard (for example --headless)."
         }
       },
       "required": ["clipCount", "permissions"]
