@@ -174,19 +174,31 @@ import os
 
   /// ENV-1 worst case: a long queue (text capture pressed again and again
   /// while many images wait) must not cost more than linear time.
+  ///
+  /// The budget runs the callers one at a time on one thread, so a body
+  /// that never suspends ends before the next caller starts and no queue
+  /// forms (ENV-4 found this). Each body yields, so the other callers find
+  /// the gate busy and queue; the queued count proves the queue was long.
   @Test func tenThousandQueuedCallersRunWithinBudget() async throws {
-    let gate = VisionGate()
+    let queued = OSAllocatedUnfairLock(initialState: 0)
+    let gate = VisionGate(didQueue: { queued.withLock { $0 += 1 } })
     let count = OSAllocatedUnfairLock(initialState: 0)
 
     try await expectWithinBudget(.seconds(10)) {
       try await withThrowingTaskGroup(of: Void.self) { group in
         for _ in 0..<10_000 {
-          group.addTask { try await gate.run { count.withLock { $0 += 1 } } }
+          group.addTask {
+            try await gate.run {
+              await Task.yield()
+              count.withLock { $0 += 1 }
+            }
+          }
         }
         try await group.waitForAll()
       }
     }
 
     #expect(count.withLock { $0 } == 10_000)
+    #expect(queued.withLock { $0 } >= 9_000)
   }
 }

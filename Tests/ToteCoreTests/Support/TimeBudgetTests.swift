@@ -4,7 +4,7 @@ import Testing
 /// Proves `expectWithinBudget` can fail. A budget check that never fails
 /// would let a quadratic search or a backtracking regex land green.
 ///
-/// The three `withKnownIssue` tests here are the expected known issues in
+/// The four `withKnownIssue` tests here are the expected known issues in
 /// every `swift test` run; the run's summary line counts them.
 @Suite struct TimeBudgetTests {
   @Test func bodyUnderTheBudgetRecordsNoIssue() {
@@ -19,21 +19,78 @@ import Testing
   @Test func bodyOverTheBudgetRecordsAnIssue() {
     withKnownIssue {
       expectWithinBudget(minimumTimeBudget) {
-        Thread.sleep(forTimeInterval: 0.3)
+        Self.burnCPU(.milliseconds(300))
       }
     } matching: { issue in
       issue.comments.contains { $0.rawValue.contains("over the budget") }
     }
   }
 
+  /// The work of every child task counts, not only the body's own thread:
+  /// two children of 150 ms each are 300 ms of work.
   @Test func anAsyncBodyOverTheBudgetRecordsAnIssue() async {
     await withKnownIssue {
       await expectWithinBudget(minimumTimeBudget) {
-        try? await Task.sleep(for: .milliseconds(300))
+        await withTaskGroup(of: Void.self) { group in
+          for _ in 0..<2 {
+            group.addTask { Self.burnCPU(.milliseconds(150)) }
+          }
+        }
       }
     } matching: { issue in
       issue.comments.contains { $0.rawValue.contains("over the budget") }
     }
+  }
+
+  /// ENV-4: on a loaded machine (several agents building at once, load
+  /// average over 100) a body waits for a free core, and wall time grew
+  /// past budgets with no change in the code. Time spent waiting, for a
+  /// core or in a sleep, is not the body's work and must not count.
+  @Test func waitingDoesNotCountAgainstTheBudget() {
+    expectWithinBudget(minimumTimeBudget) {
+      Thread.sleep(forTimeInterval: 0.4)
+    }
+  }
+
+  @Test func anAsyncBodyThatWaitsDoesNotUseItsBudget() async {
+    await expectWithinBudget(minimumTimeBudget) {
+      try? await Task.sleep(for: .milliseconds(400))
+    }
+  }
+
+  /// A slowdown that is a wait (a sleep, a lock, disk, another thread) uses
+  /// no CPU time, so the budget cannot see it. The wall clock still stops
+  /// it, at a limit far above anything load causes (ENV-4 review, mutation
+  /// D: a 2 ms wait per caller took 25 s and passed a CPU budget).
+  @Test func aWaitPastTheHangLimitRecordsAnIssue() {
+    withKnownIssue {
+      expectWork(Work(cpu: .zero, wall: .seconds(11)), within: minimumTimeBudget)
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains("hang limit") }
+    }
+  }
+
+  @Test(arguments: [
+    (budget: minimumTimeBudget, limit: Duration.seconds(10)),
+    (budget: .seconds(5), limit: .seconds(10)),
+    (budget: .seconds(10), limit: .seconds(20)),
+    (budget: .seconds(60), limit: .seconds(120)),
+  ])
+  func theHangLimitIsTwiceTheBudgetAndAtLeastTenSeconds(budget: Duration, limit: Duration) {
+    #expect(hangLimit(for: budget) == limit)
+  }
+
+  @Test func aWaitUnderTheHangLimitRecordsNoIssue() {
+    expectWork(Work(cpu: .zero, wall: .seconds(9)), within: minimumTimeBudget)
+  }
+
+  /// Uses `work` of CPU time on the calling thread, however long a loaded
+  /// machine makes that take on the wall clock.
+  static func burnCPU(_ work: Duration) {
+    let end = threadCPUTime() + work
+    var spin: UInt64 = 0
+    while threadCPUTime() < end { spin &+= 1 }
+    #expect(spin > 0)
   }
 
   /// Swift Testing runs tests on Swift's shared pool of threads, one thread

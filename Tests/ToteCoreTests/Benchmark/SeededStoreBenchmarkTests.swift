@@ -14,8 +14,9 @@ import UniformTypeIdentifiers
 ///
 /// Budgets follow ENV-3: about 10 x the time measured in a full
 /// `swift test` run, never under 250 ms; they catch a blow-up, not noise.
-/// Sizes and amounts are checked as well as times, because a size check
-/// does not depend on machine load. The data lives in a temp folder that
+/// Each budget is CPU time, not wall time (ENV-4), so a loaded machine
+/// cannot fail it. Sizes and amounts are checked as well as times, because
+/// a size check does not depend on the machine at all. The data lives in a temp folder that
 /// is deleted after the test, also when it fails.
 @Suite(.timeLimit(.minutes(5))) struct SeededStoreBenchmarkTests {
   static let clipCount = 10_000
@@ -51,13 +52,13 @@ import UniformTypeIdentifiers
       // more text than its cards read.
       var cursor = first.next
       var pages = 1
-      var slowest = Duration.zero
+      var slowest = Work(cpu: .zero, wall: .zero)
       var largestText = 0
-      let timer = ContinuousClock()
       while let next = cursor {
-        let start = timer.now
-        let page = try await source.page(SearchQuery(), limit: ShelfModel.pageSize, after: next)
-        slowest = max(slowest, timer.now - start)
+        let (page, work) = try await measureWork {
+          try await source.page(SearchQuery(), limit: ShelfModel.pageSize, after: next)
+        }
+        if work.cpu > slowest.cpu { slowest = work }
         largestText = max(
           largestText,
           page.items.map { max($0.clip.text?.utf8.count ?? 0, $0.clip.ocrText?.utf8.count ?? 0) }
@@ -67,18 +68,20 @@ import UniformTypeIdentifiers
       }
       Benchmark.report("slowest of \(pages) store pages", slowest)
       #expect(pages == (Self.clipCount + ShelfModel.pageSize - 1) / ShelfModel.pageSize)
-      #expect(slowest < .milliseconds(500), "slowest page \(slowest)")
+      expectWork(slowest, within: .milliseconds(500))
       // 4,096 scalars of at most 4 bytes, although 3 clips hold 800 KB.
       #expect(largestText <= 4 * ShelfCard.scanLimit)
 
       // The same scroll through the shelf model, which builds the cards on
       // the main actor (ShelfModelTests checks that a page builds only its
-      // own cards; this is the time it saves).
+      // own cards; this is the time it saves). The budget is the main
+      // thread's CPU time, where the cards are built; the store pages are
+      // read off the main thread and checked above.
       let scroll = await Self.scrollToTheEnd(ShelfModel(source: source, now: { clock.now }))
       Benchmark.report("shelf model: scroll to the end", scroll.total)
       Benchmark.report("shelf model: slowest page", scroll.slowest)
       #expect(scroll.cards == Self.clipCount)
-      #expect(scroll.total < .seconds(20), "scroll to the end took \(scroll.total)")
+      expectWork(scroll.total, within: .seconds(20))
       Benchmark.report(
         megabytes: "memory growth (meaningful only when run alone)",
         Benchmark.footprint() - footprintBefore)
@@ -135,30 +138,35 @@ import UniformTypeIdentifiers
 
 extension SeededStoreBenchmarkTests {
   /// Opens the shelf and shows the last card again and again until every
-  /// page is loaded, as a user holding the arrow key would.
+  /// page is loaded, as a user holding the arrow key would. The work is the
+  /// main thread's CPU time (this runs on the main actor, so every read of
+  /// it is on the main thread). Other tests' main-actor work that runs in
+  /// between counts too; it is small next to the 20 s budget.
   @MainActor static func scrollToTheEnd(_ model: ShelfModel) async -> (
-    total: Duration, slowest: Duration, cards: Int
+    total: Work, slowest: Work, cards: Int
   ) {
     let clock = ContinuousClock()
-    let start = clock.now
+    let start = (wall: clock.now, cpu: threadCPUTime())
     model.opened()
     await model.settle()
-    var slowest = Duration.zero
+    var slowest = Work(cpu: .zero, wall: .zero)
     while true {
       let before = model.cards.count
-      let pageStart = clock.now
+      let pageStart = (wall: clock.now, cpu: threadCPUTime())
       guard let last = model.cards.last?.id else { break }
       model.cardAppeared(last)
       await model.settle()
-      slowest = max(slowest, clock.now - pageStart)
+      let page = Work(cpu: threadCPUTime() - pageStart.cpu, wall: clock.now - pageStart.wall)
+      if page.cpu > slowest.cpu { slowest = page }
       if model.cards.count == before { break }
     }
-    return (clock.now - start, slowest, model.cards.count)
+    let total = Work(cpu: threadCPUTime() - start.cpu, wall: clock.now - start.wall)
+    return (total, slowest, model.cards.count)
   }
 }
 
-/// Times and prints one measurement, so a gate log shows the numbers the
-/// budgets are set from. Durations and counts only, never content
+/// Measures, checks and prints one step, so a gate log shows the numbers
+/// the budgets are set from. Durations and counts only, never content
 /// (AGENTS.md rule 7).
 enum Benchmark {
   @discardableResult
@@ -166,9 +174,9 @@ enum Benchmark {
     _ what: String, _ budget: Duration, sourceLocation: SourceLocation = #_sourceLocation,
     _ body: () throws -> T
   ) rethrows -> T {
-    let start = ContinuousClock.now
-    let value = try expectWithinBudget(budget, sourceLocation: sourceLocation, body)
-    report(what, ContinuousClock.now - start)
+    let (value, work) = try measureWork(body)
+    report(what, work)
+    expectWork(work, within: budget, sourceLocation: sourceLocation)
     return value
   }
 
@@ -176,14 +184,14 @@ enum Benchmark {
     _ what: String, _ budget: Duration, isolation: isolated (any Actor)? = #isolation,
     sourceLocation: SourceLocation = #_sourceLocation, _ body: () async throws -> T
   ) async throws -> T {
-    let start = ContinuousClock.now
-    let value = try await expectWithinBudget(budget, sourceLocation: sourceLocation, body)
-    report(what, ContinuousClock.now - start)
+    let (value, work) = try await measureWork(body)
+    report(what, work)
+    expectWork(work, within: budget, sourceLocation: sourceLocation)
     return value
   }
 
-  static func report(_ what: String, _ elapsed: Duration) {
-    print("benchmark: \(what): \(elapsed)")
+  static func report(_ what: String, _ work: Work) {
+    print("benchmark: \(what): \(work.cpu) CPU, \(work.wall) wall")
   }
 
   static func report(megabytes what: String, _ bytes: Int) {

@@ -81,6 +81,27 @@ import Testing
     #expect(plan == nil)
   }
 
+  /// The read stops after `itemLimit + 1` items, so a copy 20 times larger
+  /// costs SQLite the same work (ENV-4). Unlike the time budget above, this
+  /// does not depend on the machine: a read of every row takes 20 times the
+  /// steps on any machine, under any load.
+  @Test func aCopyOverTheItemLimitCostsTheSameWorkAsOneJustOverIt() throws {
+    let (store, _) = try Self.store()
+    let justOver = try store.insert(Self.files(DragPlanner.itemLimit + 1)).clip
+    let huge = try store.insert(Self.files(100_000)).clip
+    let source = StoreDragSource(store: store)
+    let meter = StoreWorkMeter(store)
+
+    let small = try meter.work { try source.dragPlan(for: justOver.id) }
+    let big = try meter.work { try source.dragPlan(for: huge.id) }
+
+    #expect(small.value == nil && big.value == nil)
+    #expect(small.steps > 0)
+    #expect(
+      big.steps <= small.steps + small.steps / 4,
+      "\(big.steps) steps for 100,000 files, \(small.steps) for \(DragPlanner.itemLimit + 1)")
+  }
+
   static func files(_ count: Int) -> NewClip {
     let items = (0..<count).map { index in
       [
