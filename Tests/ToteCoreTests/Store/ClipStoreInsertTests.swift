@@ -53,9 +53,12 @@ import Testing
     #expect(again.ocrText == "seen in image")
   }
 
-  /// Table: which pairs of copies are the same clip. A copy is a list of
-  /// pasteboard items; each item is a list of (type, bytes).
-  @Test(arguments: [
+  /// A copy as a list of pasteboard items; each item is a list of (type, bytes).
+  typealias CopyItems = [[(String, String)]]
+
+  /// Table: which pairs of copies are the same clip. Typed on its own so
+  /// the type checker does not time out on the literal.
+  static let dedupeCases: [(CopyItems, CopyItems, Bool)] = [
     // Same types in another order inside one item: same clip.
     (
       [[("public.utf8-plain-text", "a"), ("public.html", "<b>a</b>")]],
@@ -80,17 +83,22 @@ import Testing
       [[("public.file-url", "1")], [("public.file-url", "2")]],
       [[("public.file-url", "2")], [("public.file-url", "1")]], false
     ),
+    // The item border moves by one type (S2 review finding 5). Without the
+    // per-item type count in the hash these two give the same byte stream.
+    ([[("A", "x")], [("B", "y"), ("C", "z")]], [[("A", "x"), ("B", "y")], [("C", "z")]], false),
     // One item with two types against two items with one type each: a new clip.
     ([[("A", "x"), ("B", "y")]], [[("A", "x")], [("B", "y")]], false),
-  ])
+  ]
+
+  @Test(arguments: dedupeCases)
   func dedupeCoversEveryItemAndRepresentation(
-    first: [[(String, String)]], second: [[(String, String)]], same: Bool
+    first: CopyItems, second: CopyItems, same: Bool
   ) throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
-    func clip(_ items: [[(String, String)]]) -> NewClip {
+    func clip(_ items: CopyItems) -> NewClip {
       NewClip(
         items: items.map { item in
-          item.map { PasteboardRepresentation(type: $0.0, data: Data($0.1.utf8)) }
+          item.map { PasteboardRepresentation(type: PasteboardType($0.0), data: Data($0.1.utf8)) }
         },
         kind: .text, text: nil, sourceApp: nil)
     }
@@ -118,9 +126,9 @@ import Testing
       NewClip(
         items: [
           [
-            .init(type: "public.html", data: html),
-            .init(type: "public.utf8-plain-text", data: plain),
-            .init(type: "public.rtf", data: rtf),
+            .init(type: PasteboardType("public.html"), data: html),
+            .init(type: PasteboardType("public.utf8-plain-text"), data: plain),
+            .init(type: PasteboardType("public.rtf"), data: rtf),
           ]
         ], kind: .text, text: "bold", sourceApp: nil)
     ).clip.id
@@ -130,11 +138,13 @@ import Testing
     #expect(
       stored == [
         StoredRepresentation(
-          item: 0, type: "public.html", byteCount: html.count, content: .inline(html)),
+          item: 0, type: PasteboardType("public.html"), byteCount: html.count,
+          content: .inline(html)),
         StoredRepresentation(
-          item: 0, type: "public.utf8-plain-text", byteCount: plain.count, content: .inline(plain)),
+          item: 0, type: PasteboardType("public.utf8-plain-text"), byteCount: plain.count,
+          content: .inline(plain)),
         StoredRepresentation(
-          item: 0, type: "public.rtf", byteCount: rtf.count, content: .inline(rtf)),
+          item: 0, type: PasteboardType("public.rtf"), byteCount: rtf.count, content: .inline(rtf)),
       ])
   }
 
@@ -150,12 +160,12 @@ import Testing
       NewClip(
         items: [
           [
-            .init(type: "public.file-url", data: first),
-            .init(type: "public.utf8-plain-text", data: firstName),
+            .init(type: PasteboardType("public.file-url"), data: first),
+            .init(type: PasteboardType("public.utf8-plain-text"), data: firstName),
           ],
           [
-            .init(type: "public.file-url", data: second),
-            .init(type: "public.utf8-plain-text", data: secondName),
+            .init(type: PasteboardType("public.file-url"), data: second),
+            .init(type: PasteboardType("public.utf8-plain-text"), data: secondName),
           ],
         ], kind: .file, text: nil, sourceApp: nil)
     ).clip.id
@@ -163,14 +173,16 @@ import Testing
     #expect(
       try store.representations(clipID: id) == [
         StoredRepresentation(
-          item: 0, type: "public.file-url", byteCount: first.count, content: .inline(first)),
+          item: 0, type: PasteboardType("public.file-url"), byteCount: first.count,
+          content: .inline(first)),
         StoredRepresentation(
-          item: 0, type: "public.utf8-plain-text", byteCount: firstName.count,
+          item: 0, type: PasteboardType("public.utf8-plain-text"), byteCount: firstName.count,
           content: .inline(firstName)),
         StoredRepresentation(
-          item: 1, type: "public.file-url", byteCount: second.count, content: .inline(second)),
+          item: 1, type: PasteboardType("public.file-url"), byteCount: second.count,
+          content: .inline(second)),
         StoredRepresentation(
-          item: 1, type: "public.utf8-plain-text", byteCount: secondName.count,
+          item: 1, type: PasteboardType("public.utf8-plain-text"), byteCount: secondName.count,
           content: .inline(secondName)),
       ])
   }
@@ -181,14 +193,16 @@ import Testing
     let data = Data("x".utf8)
     let id = try store.insert(
       NewClip(
-        items: [[], [.init(type: "public.utf8-plain-text", data: data)]], kind: .text, text: "x",
+        items: [[], [.init(type: PasteboardType("public.utf8-plain-text"), data: data)]],
+        kind: .text, text: "x",
         sourceApp: nil)
     ).clip.id
 
     #expect(
       try store.representations(clipID: id) == [
         StoredRepresentation(
-          item: 0, type: "public.utf8-plain-text", byteCount: 1, content: .inline(data))
+          item: 0, type: PasteboardType("public.utf8-plain-text"), byteCount: 1,
+          content: .inline(data))
       ])
     #expect(throws: ClipStoreError.emptyClip) {
       try store.insert(NewClip(items: [[], []], kind: .text, text: nil, sourceApp: nil))
@@ -197,18 +211,15 @@ import Testing
 
   /// AGENTS.md rule 6, second guard: capture skips these, and the store
   /// refuses them too, so a caller that forgets the filter stores nothing.
-  @Test(arguments: [
-    "org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType",
-    "org.nspasteboard.AutoGeneratedType",
-  ])
-  func aCopyMarkedNeverStoreIsRefusedWithoutWritingAnything(marker: String) throws {
+  @Test(arguments: [PasteboardType.concealed, .transient, .autoGenerated])
+  func aCopyMarkedNeverStoreIsRefusedWithoutWritingAnything(marker: PasteboardType) throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
     let big = Data(repeating: 1, count: ClipStore.inlineLimit + 1)
     let copy = NewClip(
       items: [
-        [.init(type: "public.png", data: big)],
+        [.init(type: PasteboardType("public.png"), data: big)],
         [
-          .init(type: "public.utf8-plain-text", data: Data("secret".utf8)),
+          .init(type: PasteboardType("public.utf8-plain-text"), data: Data("secret".utf8)),
           .init(type: marker, data: Data()),
         ],
       ], kind: .image, text: "secret", sourceApp: nil)
@@ -216,6 +227,18 @@ import Testing
     #expect(throws: ClipStoreError.neverStoredType(marker)) { try store.insert(copy) }
     #expect(try store.clipCount() == 0)
     #expect(blobs.hashes.isEmpty)
+  }
+
+  /// The store has no list of its own: it refuses exactly what capture
+  /// skips, so a marker added to capture's list is refused here too.
+  @Test func theStoreRefusesEveryTypeCaptureNeverStores() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
+    for marker in ClipboardWatcher.neverStoredTypes {
+      let copy = NewClip(
+        items: [[.init(type: marker, data: Data())]], kind: .text, text: nil, sourceApp: nil)
+      #expect(throws: ClipStoreError.neverStoredType(marker)) { try store.insert(copy) }
+    }
+    #expect(try store.clipCount() == 0)
   }
 
   @Test func theSourceAppNameIsStoredAndKeptOnARepeatCopy() throws {
@@ -250,7 +273,7 @@ import Testing
       try store.representations(clipID: largeID)
         == [
           StoredRepresentation(
-            item: 0, type: "public.png", byteCount: largeData.count,
+            item: 0, type: PasteboardType("public.png"), byteCount: largeData.count,
             content: .blob(hash: hash, url: blobs.url(for: hash)))
         ])
     #expect(try store.data(of: try store.representations(clipID: largeID)[0]) == largeData)
@@ -261,7 +284,9 @@ import Testing
     let image = StoreFixtures.image(bytes: 40_000).items[0][0]
     let withPNGOnly = NewClip(items: [[image]], kind: .image, text: nil, sourceApp: nil)
     let withName = NewClip(
-      items: [[image, .init(type: "public.utf8-plain-text", data: Data("shot.png".utf8))]],
+      items: [
+        [image, .init(type: PasteboardType("public.utf8-plain-text"), data: Data("shot.png".utf8))]
+      ],
       kind: .image, text: "shot.png", sourceApp: nil)
 
     try store.insert(withPNGOnly)
