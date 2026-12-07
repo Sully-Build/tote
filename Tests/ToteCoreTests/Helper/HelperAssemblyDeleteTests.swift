@@ -86,6 +86,29 @@ extension HelperAssemblyTests {
     #expect(try rig.storedTexts().isEmpty)
   }
 
+  /// The one-time wipe of an older history (a VACUUM, seconds on a large
+  /// file) never runs before hello: not when the store opens, not when the
+  /// helper is put together, only as a worker job after `start()` (review
+  /// round 1: the host stops a helper with no hello after 10 s).
+  @Test func theOneTimeWipeRunsOnTheWorkerAfterStart() throws {
+    let worker = HeldWorker()
+    let rig = try PipelineRig.inMemory(worker: worker)
+    let wiped = { try rig.store.setting(Bool.self, forKey: ClipStore.freedPagesWipedKey) }
+    let assembly = Self.assemble(
+      store: rig.store, pipeline: rig.pipeline, paste: paste, folder: folder,
+      registrar: FakeHotkeyRegistrar(), logs: logs, later: later, toolBox: ToolBox())
+    worker.runAll()
+    #expect(try wiped() == nil)
+
+    _ = assembly.session.start()
+    assembly.start()
+
+    #expect(worker.count == 1)
+    #expect(try wiped() == nil)
+    worker.runAll()
+    #expect(try wiped() == true)
+  }
+
   /// A crash inside an undo window left an export of a clip that is gone.
   @Test func launchRemovesExportsOfClipsThatAreGone() throws {
     let kept = try rig.store.insert(StoreFixtures.text("kept")).clip.id

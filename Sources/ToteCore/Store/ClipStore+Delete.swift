@@ -44,6 +44,16 @@ extension ClipStore {
   /// link to the user's file, and a screenshot's own file stays where the
   /// user saved it.
   public func deleteForUndo(id: Clip.ID) throws -> DeletedClip {
+    do {
+      return try deleteRowsForUndo(id: id)
+    } catch {
+      // The commit failed: the clip is still stored, so nothing is held.
+      heldBlobs.withLock { $0[id] = nil }
+      throw error
+    }
+  }
+
+  private func deleteRowsForUndo(id: Clip.ID) throws -> DeletedClip {
     try deleteThenRemoveBlobs { db in
       guard
         let clip = try Row.fetchOne(db, sql: "SELECT * FROM clips WHERE id = ?", arguments: [id])

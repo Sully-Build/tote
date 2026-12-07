@@ -3,6 +3,10 @@ import GRDB
 /// The database schema, as GRDB migrations. A shipped migration is never
 /// edited: a change is a new migration appended here, so a user's existing
 /// history is moved forward instead of lost.
+///
+/// A table that holds data of one clip must reference `clips(id)` directly
+/// with ON DELETE CASCADE: deleting a clip with Undo (R6) copies and puts
+/// back exactly those tables (`ClipStore.deleteForUndo`).
 enum StoreSchema {
   static var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()

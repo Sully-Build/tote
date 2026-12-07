@@ -180,8 +180,13 @@ extension ShelfTools: ShelfToolRunner {}
 
   /// Call once the host has `hello` and the first status: sends what went
   /// wrong while opening the store, if anything.
+  ///
+  /// Then the one-time wipe of an older history runs on the pipeline
+  /// worker (R6 review round 1): a VACUUM of a large file can take seconds,
+  /// and the host stops a helper that sends no hello within 10 s.
   public func start() {
     if let error = parts.storeError { output?.send([.eventError(error)]) }
+    parts.pipeline?.wipeFreedPages()
   }
 
   /// The host is gone and the helper exits (`StdioHost.onExit`): a text

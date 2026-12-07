@@ -219,6 +219,15 @@ public enum PipelineFailure: Equatable, Sendable {
       })
   }
 
+  /// The one-time wipe of a history written before secure delete
+  /// (`ClipStore.wipeFreedPagesIfNeeded()`), on the worker: after any copy
+  /// already queued, before the next one, and never on the main thread.
+  /// The helper calls it after `hello` (R6 review round 1).
+  public func wipeFreedPages() {
+    let store = self.store
+    worker.run({ store.wipeFreedPagesIfNeeded() }, then: { _ in })
+  }
+
   func finish(_ outcome: Outcome) {
     update(count: outcome.count)
     if outcome.imageAwaitsOCR { ocr?.scheduleDrain() }

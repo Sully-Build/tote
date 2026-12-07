@@ -10,7 +10,7 @@ extension ClipStore {
   @discardableResult
   public func sweep(retention: Retention) throws -> Int {
     let cutoff = retention.days.map { now().addingTimeInterval(-Double($0) * 86_400) }
-    return try deleteThenRemoveBlobs { db in
+    return try deleteThenRemoveBlobs(bulk: true) { db in
       var deleted = 0
       if let cutoff {
         try db.execute(
@@ -37,7 +37,7 @@ extension ClipStore {
   /// - Returns: the number of clips deleted.
   @discardableResult
   public func clearHistory() throws -> Int {
-    try deleteThenRemoveBlobs { db in
+    try deleteThenRemoveBlobs(bulk: true) { db in
       try db.execute(sql: "DELETE FROM clips WHERE is_pinned = 0 AND is_favourite = 0")
       let deleted = db.changesCount
       let used = try Set(
@@ -73,20 +73,40 @@ extension ClipStore {
   /// sweep; that is never worse than a missing file. A blob a pending
   /// delete holds for Undo (R6) stays until that delete's `purge`.
   ///
-  /// Then the WAL is emptied (`truncateLog`), so the deleted rows, which
+  /// Then the full-text index is cleaned (`IndexCleanup.optimize` only) and
+  /// the WAL is emptied (`truncateLog`), so the deleted rows, which
   /// `secure_delete` overwrote in the database, are not kept in older page
   /// images there either.
+  ///
+  /// `bulk` (sweep, Clear history): FTS5 secure-delete costs a rewrite of
+  /// index pages per row, about 10 x slower for 25,000 rows than one
+  /// `optimize` after them (R6 review round 1, measured: 1.1 s against
+  /// 0.12 s), so it is paused for the change and the index is optimized
+  /// once instead. A single delete keeps secure-delete (under 1 ms).
   func deleteThenRemoveBlobs<T>(
-    _ change: (Database) throws -> (T, Set<String>)
+    bulk: Bool = false, _ change: (Database) throws -> (T, Set<String>)
   ) throws -> T {
     try database.writeWithoutTransaction { db in
       var result: (T, Set<String>)?
+      var changed = false
+      let pause = bulk && indexCleanup == .secureDelete
       try db.inTransaction {
+        if pause { try Self.setIndexSecureDelete(false, db) }
+        let before = db.totalChangesCount
         result = try change(db)
+        changed = db.totalChangesCount != before
+        if pause { try Self.setIndexSecureDelete(true, db) }
         return .commit
       }
       let (value, unused) = result!
       for hash in unused.subtracting(heldHashes()) { try? blobs.remove(hash: hash) }
+      // Without secure-delete, the index keeps the deleted text until a
+      // merge (review round 1, finding 1). Only after a change that
+      // deleted something: an hourly sweep that deletes nothing must not
+      // rewrite the whole index.
+      if changed, indexCleanup == .optimize || pause {
+        try? Self.optimizeIndex(db)
+      }
       _ = try? db.checkpoint(.truncate)
       return value
     }
