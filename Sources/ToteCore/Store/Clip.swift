@@ -38,16 +38,20 @@ public struct NewClip: Sendable, Equatable {
   /// Display name of that app, as capture saw it. Kept so the card can
   /// show it even after the app is removed from the Mac.
   public var sourceAppName: String?
+  /// Auto-tags type detection (S5) gave the copy. Stored with the clip so
+  /// filters never have to run detection over the whole history again.
+  public var tags: Set<AutoTag>
 
   public init(
     items: [[PasteboardRepresentation]], kind: ClipKind, text: String?, sourceApp: String?,
-    sourceAppName: String? = nil
+    sourceAppName: String? = nil, tags: Set<AutoTag> = []
   ) {
     self.items = items
     self.kind = kind
     self.text = text
     self.sourceApp = sourceApp
     self.sourceAppName = sourceAppName
+    self.tags = tags
   }
 }
 

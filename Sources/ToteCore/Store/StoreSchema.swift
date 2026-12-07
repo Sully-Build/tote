@@ -7,6 +7,7 @@ enum StoreSchema {
   static var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("v1", migrate: v1)
+    migrator.registerMigration("v2-clip-tags", migrate: v2ClipTags)
     return migrator
   }
 
@@ -67,6 +68,18 @@ enum StoreSchema {
       t.tokenizer = FTS5TokenizerDescriptor(components: ["trigram"])
       t.column("text")
       t.column("ocr_text")
+    }
+  }
+
+  /// Auto-tags (S5), one row per clip and tag, by `AutoTag` raw value. Not
+  /// the user's categories: a tag is computed from content and never shown
+  /// as a category chip, and categories are the user's own collections.
+  /// The index on `tag` serves a filter such as `@error` (S6).
+  private static func v2ClipTags(_ db: Database) throws {
+    try db.create(table: "clip_tags") { t in
+      t.column("clip_id", .integer).notNull().references("clips", onDelete: .cascade)
+      t.column("tag", .text).notNull().indexed()
+      t.primaryKey(["clip_id", "tag"])
     }
   }
 }
