@@ -20,6 +20,7 @@ import Foundation
   /// watcher is made, so whatever was on the pasteboard before Tote ran is
   /// not recorded as a new copy.
   private var lastChangeCount: Int
+  private var timer: (any CaptureCancellable)?
 
   public init(
     pasteboard: any PasteboardSource,
@@ -36,6 +37,19 @@ import Foundation
     self.sink = sink
     self.configuration = configuration
     self.lastChangeCount = pasteboard.changeCount
+  }
+
+  /// Starts polling on the main run loop. Copies made before this call are
+  /// not captured, also after a `stop()`.
+  public func start() {
+    guard timer == nil else { return }
+    lastChangeCount = pasteboard.changeCount
+    timer = ticker.every(configuration.pollInterval) { [weak self] in self?.poll() }
+  }
+
+  public func stop() {
+    timer?.cancel()
+    timer = nil
   }
 
   @discardableResult public func poll() -> CaptureOutcome {
