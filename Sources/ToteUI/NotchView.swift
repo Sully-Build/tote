@@ -12,6 +12,8 @@ public struct NotchView<Content: View>: View {
   let phase: NotchPhase
   let content: Content
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   public init(
     geometry: NotchGeometry, phase: NotchPhase, @ViewBuilder content: () -> Content
   ) {
@@ -43,7 +45,8 @@ public struct NotchView<Content: View>: View {
       width: geometry.windowFrame.width, height: geometry.windowFrame.height,
       alignment: .topLeading
     )
-    .animation(NotchSpring.toward(phase).animation, value: phase)
+    .animation(
+      reduceMotion ? NotchSpring.reducedMotion : NotchSpring.toward(phase).animation, value: phase)
   }
 }
 
@@ -54,6 +57,10 @@ extension NotchView where Content == EmptyView {
 }
 
 extension NotchSpring {
+  /// With "Reduce motion" on, the shape changes with a short ease instead of
+  /// a spring that moves and overshoots. The spring values stay as they are.
+  static let reducedMotion = Animation.easeInOut(duration: 0.15)
+
   /// The SwiftUI animation for these spring values.
   var animation: Animation {
     interactive

@@ -40,7 +40,7 @@ public enum NotchMetrics {
   /// camera housing when the user picks the pill on a notch screen).
   public static let pillSize = CGSize(width: 160, height: 20)
   public static let pillTopInset: CGFloat = 2
-  public static let openPillRadius: CGFloat = 20
+  public static let openPillRadius: CGFloat = 24
 }
 
 /// The outline of the shape in one phase, in screen coordinates.

@@ -294,16 +294,20 @@ private struct LoadingRow: View {
         .fill(Color.white.opacity(0.1))
         .frame(width: 48, height: 10)
         .frame(height: ShelfView.Layout.header)
-      HStack(spacing: 12) {
-        ForEach(0..<4, id: \.self) { _ in
-          RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
-            .fill(Color.white.opacity(0.07))
-            .frame(width: theme.cardSize.width, height: theme.cardSize.height)
+      // A scroll view takes the width it is given; a plain row of four
+      // cards would be wider than the shelf and push the layout sideways.
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 12) {
+          ForEach(0..<4, id: \.self) { _ in
+            RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+              .fill(Color.white.opacity(0.07))
+              .frame(width: theme.cardSize.width, height: theme.cardSize.height)
+          }
         }
       }
+      .scrollDisabled(true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .clipped()
     .accessibilityLabel("Loading clips")
   }
 }
