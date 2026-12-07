@@ -1,6 +1,11 @@
 import Foundation
 
-/// Watches the pasteboard and hands every new copy to a sink.
+/// Watches the pasteboard and hands every new copy, read whole, to a sink.
+///
+/// macOS has no "pasteboard changed" event, so the watcher polls
+/// `changeCount` (DESIGN.md section 4). Everything runs on the main actor:
+/// with Apple's pasteboard privacy preview on, reads off the main thread
+/// crashed (RESEARCH.md section 6).
 @MainActor public final class ClipboardWatcher {
   public struct Configuration: Sendable {
     public var pollInterval: Duration = .milliseconds(250)
@@ -71,6 +76,9 @@ import Foundation
 
   private func read(changeCount count: Int) -> CaptureOutcome {
     let started = clock.uptime()
+    // Taken before the reads, which can be slow, so it is the app in front
+    // when the change was seen.
+    let front = frontmost.frontmostApp
     guard let types = pasteboard.itemTypes() else { return .skipped(.unreadable) }
     let allTypes = types.flatMap(\.self)
     if allTypes.isEmpty { return .skipped(.empty) }
@@ -105,7 +113,7 @@ import Foundation
     if items.isEmpty { return .skipped(.unreadable) }
     return .captured(
       CapturedCopy(
-        changeCount: count, capturedAt: clock.now(), sourceApp: sourceApp(of: items),
+        changeCount: count, capturedAt: clock.now(), sourceApp: sourceApp(of: items) ?? front,
         items: items))
   }
 
@@ -117,8 +125,8 @@ import Foundation
     return nil
   }
 
-  /// The copying app's own `org.nspasteboard.source` marker is exact; the app
-  /// in front is a guess (the copy may have been made by a background app, or
+  /// The copying app's own `org.nspasteboard.source` marker, if set. It is
+  /// exact; the app in front, the fallback, is a guess (the copy may have been made by a background app, or
   /// up to one poll interval before the user switched apps).
   private func sourceApp(of items: [CapturedCopy.Item]) -> SourceApp? {
     for item in items {
@@ -129,6 +137,6 @@ import Foundation
       else { continue }
       return SourceApp(bundleID: marker)
     }
-    return frontmost.frontmostApp
+    return nil
   }
 }

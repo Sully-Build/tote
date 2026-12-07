@@ -325,4 +325,16 @@ private let notes = SourceApp(bundleID: "com.apple.Notes", name: "Notes")
     #expect(
       copy.items == [.init(representations: [.init(type: .plainText, data: Data(utf8: "second"))])])
   }
+
+  @Test func theFrontmostAppIsTheOneInFrontWhenTheChangeWasSeen() {
+    let watcher = makeWatcher()
+    pasteboard.onDataRead = { _ in frontmost.frontmostApp = SourceApp(bundleID: "com.other") }
+    pasteboard.copy([(.plainText, Data(utf8: "x"))])
+
+    guard case .captured(let copy) = watcher.poll() else {
+      Issue.record("expected a capture")
+      return
+    }
+    #expect(copy.sourceApp == notes)
+  }
 }
