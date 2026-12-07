@@ -138,6 +138,31 @@ import os
     #expect(log.withLock { $0 } == ["capture", "ocr"])
   }
 
+  /// A screenshot taken while the worker waits is read first after the
+  /// close (newest first, as always): the worker asks the store again.
+  @Test func aNewerClipStoredWhileWaitingIsReadFirst() async throws {
+    let (store, ids) = try store(images: 1)
+    let waiting = CountSignal()
+    let hold = OCRHold(didWait: { waiting.add() })
+    hold.notchOpened()
+    let recognizer = FakeRecognizer(text: "x")
+    let worker = worker(store, recognizer, hold: hold)
+
+    let drain = Task { await worker.drain() }
+    await waiting.wait(until: 1)
+    clock.advance(seconds: 60)
+    try store.insert(
+      NewClip(
+        items: [[.init(type: .init("public.png"), data: Data([77, 9, 9]))]], kind: .image,
+        text: nil, sourceApp: nil))
+    hold.notchClosed()
+
+    #expect(await drain.value == 2)
+    #expect(ids.count == 1)
+    // Small images are kept inline, so Vision gets their bytes.
+    #expect(recognizer.images == [.data(Data([77, 9, 9])), .data(Data([0, 9, 9]))])
+  }
+
   /// A drain cancelled while it waits for the close ends; the clip stays
   /// waiting for the next drain.
   @Test func aCancelWhileWaitingEndsTheDrain() async throws {

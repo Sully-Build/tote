@@ -82,11 +82,12 @@ import ToteUI
       await settle(seconds: 3)
       report("p3t", "\(OCRRun.count) short texts copied, view still open (no OCR)")
     } else if options.ocrWhileOpen {
+      // R14c rule A: OCR waits while the notch is open; the reads come
+      // after the close (p4o).
       try await copyTextScreenshots(OCRRun.count)
-      await ocr.waitUntilIdle()
       await shelf.settle()
       await settle(seconds: 3)
-      report("p3o", "\(OCRRun.count) text-heavy screenshots read by OCR, view still open")
+      report("p3o", "\(OCRRun.count) text-heavy screenshots copied, view still open")
     }
 
     host?.window.contentView = nil
@@ -96,6 +97,11 @@ import ToteUI
     await shelf.settle()
     await settle(seconds: 5)
     report("p4", "closed, 5 s later")
+    if options.ocrWhileOpen && !options.textInsteadOfScreenshots {
+      await ocr.waitUntilIdle()
+      await settle(seconds: 3)
+      report("p4o", "the \(OCRRun.count) screenshots read by OCR after the close")
+    }
 
     pictures = (0..<4).map { Seeder.screenshotPNG(variant: $0) }
     let imageCopies = Self.copies / 50
