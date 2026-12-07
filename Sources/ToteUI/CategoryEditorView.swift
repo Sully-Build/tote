@@ -17,14 +17,14 @@ struct CategoryEditorView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(editor.title)
-        .font(.system(size: 13, weight: .semibold))
+        .font(theme.font(size: 13, weight: .semibold))
         .foregroundStyle(.white)
       TextField(
         "Name",
         text: Binding(get: { model.editor?.name ?? "" }, set: { model.setEditorName($0) })
       )
       .textFieldStyle(.plain)
-      .font(.system(size: 13))
+      .font(theme.font(size: 13))
       .foregroundStyle(.white)
       .lineLimit(1)
       .padding(.horizontal, 10)
@@ -37,7 +37,7 @@ struct CategoryEditorView: View {
       swatches
       if let problem = editor.problem {
         Text(problem.message)
-          .font(.system(size: 11.5))
+          .font(theme.font(size: 11.5))
           .foregroundStyle(Color(.sRGB, red: 1, green: 0.58, blue: 0.52, opacity: 1))
           .lineLimit(2)
       }
@@ -71,30 +71,31 @@ struct CategoryEditorView: View {
           // The name on a line of its own, so a long one is cut in the
           // middle and the question mark stays.
           Text("Delete “\(categoryName)”?")
-            .font(.system(size: 12, weight: .semibold))
+            .font(theme.font(size: 12, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .truncationMode(.middle)
           Text("Its clips stay in your history.")
-            .font(.system(size: 12))
+            .font(theme.font(size: 12))
             .foregroundStyle(.white.opacity(0.7))
             .lineLimit(1)
         }
         HStack(spacing: 8) {
           Spacer()
-          EditorButton(title: "Keep", style: .plain) { model.escape() }
-          EditorButton(title: "Delete", style: .destructive) { model.confirmDelete() }
+          EditorButton(title: "Keep", style: .plain, theme: theme) { model.escape() }
+          EditorButton(title: "Delete", style: .destructive, theme: theme) { model.confirmDelete() }
         }
       }
     } else {
       HStack(spacing: 8) {
         if editor.canDelete {
-          EditorButton(title: "Delete…", style: .plain) { model.askToDelete() }
+          EditorButton(title: "Delete…", style: .plain, theme: theme) { model.askToDelete() }
         }
         Spacer()
-        EditorButton(title: "Cancel", style: .plain) { model.cancelEditor() }
+        EditorButton(title: "Cancel", style: .plain, theme: theme) { model.cancelEditor() }
         EditorButton(
-          title: editor.canDelete ? "Save" : "Create", style: .primary(theme.accent)
+          title: editor.canDelete ? "Save" : "Create",
+          style: .primary(theme.accent, text: theme.onAccent), theme: theme
         ) { model.saveEditor() }
       }
     }
@@ -143,18 +144,20 @@ private struct Swatch: View {
 private struct EditorButton: View {
   enum Style {
     case plain
-    case primary(Color)
+    /// The accent fill and its readable text colour (S16 contrast guard).
+    case primary(Color, text: Color)
     case destructive
   }
 
   let title: String
   let style: Style
+  var theme = ShelfTheme()
   let action: () -> Void
 
   var body: some View {
     Button(action: action) {
       Text(title)
-        .font(.system(size: 12.5, weight: .semibold))
+        .font(theme.font(size: 12.5, weight: .semibold))
         .foregroundStyle(foreground)
         .padding(.horizontal, 12)
         .frame(height: 26)
@@ -167,14 +170,15 @@ private struct EditorButton: View {
   private var foreground: Color {
     switch style {
     case .plain: .white.opacity(0.85)
-    case .primary, .destructive: .white
+    case .primary(_, let text): text
+    case .destructive: .white
     }
   }
 
   private var background: Color {
     switch style {
     case .plain: .white.opacity(0.12)
-    case .primary(let accent): accent
+    case .primary(let accent, _): accent
     case .destructive: Color(.sRGB, red: 0.85, green: 0.25, blue: 0.27, opacity: 1)
     }
   }

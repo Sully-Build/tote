@@ -24,7 +24,8 @@ export const PROTOCOL_VERSION = 1;
 export type HostMessage =
   | SettingsGetMessage
   | SettingsSetMessage
-  | PasteboardRequestAccessMessage;
+  | PasteboardRequestAccessMessage
+  | ActionsSetMessage;
 
 /**
  * Checks that `value` is a valid HostMessage and returns a copy with only
@@ -39,6 +40,8 @@ export function decodeHostMessage(value: unknown, path = "$"): HostMessage {
       return decodeSettingsSetMessage(object, path);
     case "pasteboard.requestAccess":
       return decodePasteboardRequestAccessMessage(object, path);
+    case "actions.set":
+      return decodeActionsSetMessage(object, path);
     default:
       return fail(`${path}.type`, "a HostMessage type", object["type"]);
   }
@@ -51,7 +54,8 @@ export type HelperMessage =
   | SettingsMessage
   | ActionEventMessage
   | ErrorEventMessage
-  | PasteboardAccessMessage;
+  | PasteboardAccessMessage
+  | ActionsMessage;
 
 /**
  * Checks that `value` is a valid HelperMessage and returns a copy with only
@@ -72,6 +76,8 @@ export function decodeHelperMessage(value: unknown, path = "$"): HelperMessage {
       return decodeErrorEventMessage(object, path);
     case "pasteboard.access":
       return decodePasteboardAccessMessage(object, path);
+    case "actions":
+      return decodeActionsMessage(object, path);
     default:
       return fail(`${path}.type`, "a HelperMessage type", object["type"]);
   }
@@ -204,8 +210,125 @@ export function decodeSettingsMessage(value: unknown, path = "$"): SettingsMessa
 }
 
 /**
+ * Replaces the host actions the notch offers on clips (DESIGN.md section
+ * 5). The client sends the host's actions after every start, before its
+ * settings, so a restarted helper has them again. The helper answers with
+ * an actions message whose replyTo is this id, or an event.error with code
+ * badMessage and that replyTo (then the actions it had stay).
+ */
+export interface ActionsSetMessage {
+  /** Message type. */
+  type: "actions.set";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+  /**
+   * Every host action, in the order the notch lists them. Empty: none. At
+   * most 12. Ids must be unique and not empty, and every label must have
+   * text (limits in HostAction).
+   */
+  actions: HostAction[];
+}
+
+/**
+ * Checks that `value` is a valid ActionsSetMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeActionsSetMessage(value: unknown, path = "$"): ActionsSetMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "actions.set"),
+    id: readString(object["id"], `${path}.id`),
+    actions: readArray(object["actions"], `${path}.actions`, decodeHostAction),
+  };
+}
+
+/** The host actions now in force, in answer to actions.set. */
+export interface ActionsMessage {
+  /** Message type. */
+  type: "actions";
+  /** The id of the request this answers. */
+  replyTo: string;
+  /** The host actions now in force. */
+  actions: HostAction[];
+}
+
+/**
+ * Checks that `value` is a valid ActionsMessage and returns a copy with
+ * only its known fields.
+ */
+export function decodeActionsMessage(value: unknown, path = "$"): ActionsMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "actions"),
+    replyTo: readString(object["replyTo"], `${path}.replyTo`),
+    actions: readArray(object["actions"], `${path}.actions`, decodeHostAction),
+  };
+}
+
+/**
+ * A command the host adds to clips in the notch, for example Send to chat.
+ * When the user picks it, the helper sends event.action with the clip. The
+ * action with id quick-note also runs from the quick note button in the
+ * shelf's top row (DESIGN.md decision 17); without one, that button is
+ * hidden.
+ */
+export interface HostAction {
+  /**
+   * Comes back as actionId in event.action. Not empty, at most 100
+   * characters, unique among the host's actions.
+   */
+  id: string;
+  /**
+   * The text the notch shows, for example Send to chat. Not empty, at most
+   * 40 characters.
+   */
+  label: string;
+  /**
+   * The clip kinds the action shows on; any shows it on every clip. Empty:
+   * on no clip.
+   */
+  types: HostActionType[];
+}
+
+/**
+ * Checks that `value` is a valid HostAction and returns a copy with only
+ * its known fields.
+ */
+export function decodeHostAction(value: unknown, path = "$"): HostAction {
+  const object = readObject(value, path);
+  return {
+    id: readString(object["id"], `${path}.id`),
+    label: readString(object["label"], `${path}.label`),
+    types: readArray(object["types"], `${path}.types`, decodeHostActionType),
+  };
+}
+
+/**
+ * A clip kind a host action applies to (see ClipKind), or any for every
+ * kind.
+ */
+export type HostActionType =
+  | "any"
+  | "text"
+  | "link"
+  | "image"
+  | "file"
+  | "color"
+  | "code"
+  | "json";
+
+/** Every HostActionType, in schema order. */
+export const hostActionTypeValues: readonly HostActionType[] = ["any", "text", "link", "image", "file", "color", "code", "json"];
+
+/** Checks that `value` is a valid HostActionType. */
+export function decodeHostActionType(value: unknown, path = "$"): HostActionType {
+  return readEnum(value, path, hostActionTypeValues);
+}
+
+/**
  * The user picked a host action (for example Send to chat) on a clip in the
- * notch.
+ * notch. Sent only on that pick (DESIGN.md decision 5). Images and files go
+ * by path, never as bytes.
  */
 export interface ActionEventMessage {
   /** Message type. */
@@ -443,6 +566,11 @@ export interface Settings {
    * Screenshots copied to the clipboard are captured either way.
    */
   screenshotHistory?: boolean;
+  /**
+   * The host's look for the notch (DESIGN.md decision 25). Absent: Tote's
+   * own look.
+   */
+  theme?: Theme;
 }
 
 /**
@@ -467,6 +595,9 @@ export function decodeSettings(value: unknown, path = "$"): Settings {
     ...(object["screenshotHistory"] == null
       ? {}
       : { screenshotHistory: readBoolean(object["screenshotHistory"], `${path}.screenshotHistory`) }),
+    ...(object["theme"] == null
+      ? {}
+      : { theme: decodeTheme(object["theme"], `${path}.theme`) }),
   };
 }
 
@@ -499,6 +630,47 @@ export function decodeShortcuts(value: unknown, path = "$"): Shortcuts {
     ...(object["pasteRecent"] == null
       ? {}
       : { pasteRecent: decodeDigitHotkeys(object["pasteRecent"], `${path}.pasteRecent`) }),
+  };
+}
+
+/**
+ * The host's look, so the notch fits the host app. Each field that is
+ * absent keeps Tote's own value. The helper refuses a theme that breaks a
+ * rule below with badSettings.
+ */
+export interface Theme {
+  /**
+   * The accent colour (the selected card's outline, buttons), as #rrggbb in
+   * sRGB, for example #3b82f6.
+   */
+  accent?: string;
+  /**
+   * The family name of a font installed on the Mac, for example Avenir
+   * Next. Code stays in the system monospaced font. A font that is not
+   * installed falls back to the system font. Not empty, at most 100
+   * characters.
+   */
+  fontFamily?: string;
+  /** The corner radius of cards, in points, from 0 to 32. */
+  cornerRadius?: number;
+}
+
+/**
+ * Checks that `value` is a valid Theme and returns a copy with only its
+ * known fields.
+ */
+export function decodeTheme(value: unknown, path = "$"): Theme {
+  const object = readObject(value, path);
+  return {
+    ...(object["accent"] == null
+      ? {}
+      : { accent: readString(object["accent"], `${path}.accent`) }),
+    ...(object["fontFamily"] == null
+      ? {}
+      : { fontFamily: readString(object["fontFamily"], `${path}.fontFamily`) }),
+    ...(object["cornerRadius"] == null
+      ? {}
+      : { cornerRadius: readInteger(object["cornerRadius"], `${path}.cornerRadius`) }),
   };
 }
 
@@ -786,7 +958,12 @@ export interface Clip {
    * clip.
    */
   text?: string;
-  /** Absolute paths of the clip's image or files. Empty for text-only clips. */
+  /**
+   * Absolute paths of the clip's image or files. An image is one file the
+   * helper writes under <dataDir>/exports/ with the extension of its type
+   * (kept about a day); files are the paths that were copied. Empty for
+   * text-only clips.
+   */
   paths: string[];
   /** Bundle id of the app the clip was copied from, if known. */
   sourceApp?: string;

@@ -1,0 +1,158 @@
+import Foundation
+
+/// Where the files of exported clips go: `dataDir/exports/`. Behind a
+/// protocol (AGENTS.md rule 2) so exporter tests do not write to disk.
+public protocol ExportFolder: Sendable {
+  /// Writes `data` as `name`, replacing a file of that name. Returns its
+  /// absolute URL.
+  func write(_ data: Data, named name: String) throws -> URL
+  /// Removes every file last written before `date`.
+  func removeFiles(olderThan date: Date) throws
+}
+
+/// The production export folder.
+public struct DiskExportFolder: ExportFolder {
+  public let folder: URL
+
+  public init(folder: URL) throws {
+    self.folder = folder
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  }
+
+  public func write(_ data: Data, named name: String) throws -> URL {
+    // The folder may have been removed while the helper ran.
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appendingPathComponent(name, isDirectory: false)
+    // Atomic: a host that reads the file while the same clip is sent again
+    // keeps reading the whole old file, never half a new one.
+    try data.write(to: url, options: .atomic)
+    return url
+  }
+
+  public func removeFiles(olderThan date: Date) throws {
+    let names: [String]
+    do {
+      names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    } catch CocoaError.fileReadNoSuchFile {
+      return
+    }
+    for name in names {
+      let url = folder.appendingPathComponent(name, isDirectory: false)
+      let written = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+      if let written, written < date {
+        try? FileManager.default.removeItem(at: url)
+      }
+    }
+  }
+}
+
+/// Builds the clip a host action sends (`event.action`), from the store.
+///
+/// Large data never crosses stdio (AGENTS.md rule 4): an image goes as a
+/// file the exporter writes with the extension of its type (a blob file has
+/// none, and the host decides what a file is by its name); files go as the
+/// paths that were copied. Text is cut to the wire limit on a whole
+/// character. Runs only when the user picks an action (DESIGN.md
+/// decision 5); nothing here logs content (rule 7).
+public struct HostClipExporter: Sendable {
+  /// How long an exported image stays. The host has the path for that
+  /// long; after it, the copy goes, so it does not outlive the clip's own
+  /// retention by more than a day.
+  public static let keepFor: TimeInterval = 86_400
+
+  public let store: ClipStore
+  public let folder: any ExportFolder
+  let now: @Sendable () -> Date
+
+  public init(
+    store: ClipStore, folder: any ExportFolder, now: @escaping @Sendable () -> Date = Date.init
+  ) {
+    self.store = store
+    self.folder = folder
+    self.now = now
+  }
+
+  /// Removes exports older than `keepFor`. The helper calls it at start
+  /// and after each retention sweep, so a copy goes after about a day even
+  /// when no other image is ever sent. Errors are ignored: a folder that
+  /// cannot be read must not stop the helper.
+  public func removeOldExports() {
+    try? folder.removeFiles(olderThan: now().addingTimeInterval(-Self.keepFor))
+  }
+
+  /// Sweeps the exports when the pipeline has just run its retention sweep
+  /// (hourly, and when retention changes); other events do nothing.
+  public func removeOldExports(after event: PipelineEvent) {
+    if case .swept = event { removeOldExports() }
+  }
+
+  /// The message for a picked action. Throws when the clip is gone or its
+  /// data cannot be read; then nothing is sent.
+  public func event(actionID: String, clipID: Clip.ID) throws -> ToteProtocol.HelperMessage {
+    .eventAction(ToteProtocol.ActionEventMessage(actionId: actionID, clip: try clip(clipID)))
+  }
+
+  public func clip(_ id: Clip.ID) throws -> ToteProtocol.Clip {
+    guard let clip = try store.clip(id: id) else { throw ClipStoreError.clipNotFound(id) }
+    let paths: [String]
+    switch clip.kind {
+    case .image: paths = try imagePath(of: clip).map { [$0] } ?? []
+    case .file: paths = try filePaths(of: clip)
+    case .text, .link, .color, .code, .json: paths = []
+    }
+    return .forHost(
+      id: String(id), kind: ToteProtocol.ClipKind(clip.kind), text: clip.text, paths: paths,
+      sourceApp: clip.sourceApp)
+  }
+
+  /// File name extensions for the picture types a card draws.
+  static let imageExtensions: [PasteboardType: String] = [
+    "public.png": "png", "public.tiff": "tiff", "public.jpeg": "jpg", "public.heic": "heic",
+    "com.compuserve.gif": "gif", "org.webmproject.webp": "webp",
+  ].reduce(into: [:]) { $0[PasteboardType($1.key)] = $1.value }
+
+  /// The first picture type in pasteboard order, the one the card shows.
+  private func imagePath(of clip: Clip) throws -> String? {
+    guard
+      let picture = try store.representations(clipID: clip.id).first(where: {
+        Self.imageExtensions[$0.type] != nil
+      }), let ext = Self.imageExtensions[picture.type]
+    else { return nil }
+    let data = try store.data(of: picture)
+    // Old exports go first; a failed sweep must not stop the user's send.
+    removeOldExports()
+    return try folder.write(data, named: "clip-\(clip.id).\(ext)").path
+  }
+
+  /// Every `public.file-url` that names a file, in pasteboard order.
+  private func filePaths(of clip: Clip) throws -> [String] {
+    try store.representations(clipID: clip.id)
+      .filter { $0.type == ClipStore.fileURLType }
+      .compactMap { representation in
+        let data = try store.data(of: representation)
+        guard
+          let text = String(data: data.prefix(64 * 1024), encoding: .utf8),
+          let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+          url.isFileURL
+        else { return nil }
+        return url.path
+      }
+  }
+}
+
+extension ToteProtocol.ClipKind {
+  /// Raw values match; the switch makes a new kind on either side a build
+  /// error here instead of a crash.
+  public init(_ kind: ClipKind) {
+    switch kind {
+    case .text: self = .text
+    case .link: self = .link
+    case .image: self = .image
+    case .file: self = .file
+    case .color: self = .color
+    case .code: self = .code
+    case .json: self = .json
+    }
+  }
+}

@@ -40,6 +40,9 @@ import Testing
     let model = ShelfModel(
       source: StaticShelfSource(items, categories: categories),
       now: { ShelfFixtures.now }, calendar: ShelfFixtures.calendar)
+    // A host with a quick note action (S16), so the quick note button shows
+    // as it did when these were recorded.
+    model.hostActions = ShelfViewSnapshotTests.hostActions
     model.opened()
     await model.settle()
     if expanded { model.use(.expand) }
@@ -90,6 +93,7 @@ import Testing
     let model = ShelfModel(
       source: StaticShelfSource(Self.items), now: { ShelfFixtures.now },
       calendar: ShelfFixtures.calendar)
+    model.hostActions = ShelfViewSnapshotTests.hostActions
     model.opened()
     model.use(.expand)
     #expect(model.display == .loading)

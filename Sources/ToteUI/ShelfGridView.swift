@@ -36,7 +36,7 @@ struct ShelfGridView: View {
           ForEach(ShelfSection.group(model.entries)) { section in
             VStack(alignment: .leading, spacing: 6) {
               Text(section.title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(resources.theme.font(size: 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.6))
                 .frame(height: ShelfView.Layout.header)
               LazyVGrid(
@@ -123,8 +123,10 @@ struct ShelfCardCell: View {
     ShelfCardView(
       card: card, isSelected: model.isSelected(card.id),
       showsButtons: model.showsButtons(on: card.id), resources: resources,
+      actions: model.actions(for: card.id),
       onPreview: { model.togglePreview(of: card.id) },
-      onFavourite: { model.toggleFavourite(card.id) }
+      onFavourite: { model.toggleFavourite(card.id) },
+      onPick: { model.pick($0, on: card.id) }
     )
     .onTapGesture { model.click(card.id) }
     // Drag-out (S13), from the shelf row and the expanded grid alike.
@@ -137,27 +139,36 @@ struct ShelfCardCell: View {
   }
 }
 
-/// A card's right-click menu (S12): pin, favourite, and the categories the
-/// clip is in, ticked. Every title and tick comes from `ShelfCardMenu`.
+/// A card's right-click menu (S12, S16): draws `ShelfCardMenu.items` in
+/// order and sends each pick to `ShelfModel.choose`. Which entries show,
+/// their order and every title are decided in ToteCore.
 private struct CardMenuContent: View {
   let model: ShelfModel
   let id: Clip.ID
 
   var body: some View {
     if let menu = model.menu(for: id) {
-      Button(menu.pinTitle) { model.togglePin(id) }
-      Button(menu.favouriteTitle) { model.toggleFavourite(id) }
-      Divider()
-      Menu("Categories") {
-        ForEach(menu.categories) { category in
-          Toggle(
-            category.name,
-            isOn: Binding(
-              get: { category.isMember },
-              set: { _ in model.toggle(category: category.id, for: id) }))
+      ForEach(Array(menu.items.enumerated()), id: \.offset) { _, item in
+        switch item {
+        case .host(let action):
+          Button(action.label) { model.choose(item, on: id) }
+        case .pin(let title), .favourite(let title):
+          Button(title) { model.choose(item, on: id) }
+        case .divider:
+          Divider()
+        case .categories:
+          Menu("Categories") {
+            ForEach(menu.categories) { category in
+              Toggle(
+                category.name,
+                isOn: Binding(
+                  get: { category.isMember },
+                  set: { _ in model.toggle(category: category.id, for: id) }))
+            }
+            if !menu.categories.isEmpty { Divider() }
+            Button("New Category…") { model.newCategory(adding: id) }
+          }
         }
-        if !menu.categories.isEmpty { Divider() }
-        Button("New Category…") { model.newCategory(adding: id) }
       }
     }
   }

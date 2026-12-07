@@ -10,7 +10,8 @@
       "oneOf": [
         { "$ref": "#/$defs/SettingsGetMessage" },
         { "$ref": "#/$defs/SettingsSetMessage" },
-        { "$ref": "#/$defs/PasteboardRequestAccessMessage" }
+        { "$ref": "#/$defs/PasteboardRequestAccessMessage" },
+        { "$ref": "#/$defs/ActionsSetMessage" }
       ]
     },
     "HelperMessage": {
@@ -21,7 +22,8 @@
         { "$ref": "#/$defs/SettingsMessage" },
         { "$ref": "#/$defs/ActionEventMessage" },
         { "$ref": "#/$defs/ErrorEventMessage" },
-        { "$ref": "#/$defs/PasteboardAccessMessage" }
+        { "$ref": "#/$defs/PasteboardAccessMessage" },
+        { "$ref": "#/$defs/ActionsMessage" }
       ]
     },
     "HelloMessage": {
@@ -87,8 +89,67 @@
       },
       "required": ["type", "replyTo", "settings"]
     },
+    "ActionsSetMessage": {
+      "description": "Replaces the host actions the notch offers on clips (DESIGN.md section 5). The client sends the host's actions after every start, before its settings, so a restarted helper has them again. The helper answers with an actions message whose replyTo is this id, or an event.error with code badMessage and that replyTo (then the actions it had stay).",
+      "type": "object",
+      "properties": {
+        "type": { "const": "actions.set", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        },
+        "actions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HostAction" },
+          "description": "Every host action, in the order the notch lists them. Empty: none. At most 12. Ids must be unique and not empty, and every label must have text (limits in HostAction)."
+        }
+      },
+      "required": ["type", "id", "actions"]
+    },
+    "ActionsMessage": {
+      "description": "The host actions now in force, in answer to actions.set.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "actions", "description": "Message type." },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the request this answers."
+        },
+        "actions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HostAction" },
+          "description": "The host actions now in force."
+        }
+      },
+      "required": ["type", "replyTo", "actions"]
+    },
+    "HostAction": {
+      "description": "A command the host adds to clips in the notch, for example Send to chat. When the user picks it, the helper sends event.action with the clip. The action with id quick-note also runs from the quick note button in the shelf's top row (DESIGN.md decision 17); without one, that button is hidden.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Comes back as actionId in event.action. Not empty, at most 100 characters, unique among the host's actions."
+        },
+        "label": {
+          "type": "string",
+          "description": "The text the notch shows, for example Send to chat. Not empty, at most 40 characters."
+        },
+        "types": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/HostActionType" },
+          "description": "The clip kinds the action shows on; any shows it on every clip. Empty: on no clip."
+        }
+      },
+      "required": ["id", "label", "types"]
+    },
+    "HostActionType": {
+      "description": "A clip kind a host action applies to (see ClipKind), or any for every kind.",
+      "type": "string",
+      "enum": ["any", "text", "link", "image", "file", "color", "code", "json"]
+    },
     "ActionEventMessage": {
-      "description": "The user picked a host action (for example Send to chat) on a clip in the notch.",
+      "description": "The user picked a host action (for example Send to chat) on a clip in the notch. Sent only on that pick (DESIGN.md decision 5). Images and files go by path, never as bytes.",
       "type": "object",
       "properties": {
         "type": { "const": "event.action", "description": "Message type." },
@@ -221,6 +282,10 @@
         "screenshotHistory": {
           "type": "boolean",
           "description": "Save each screenshot macOS writes to its screenshot folder as a clip. Absent or false: off, and the helper never reads that folder (it is often the Desktop, which macOS guards with a permission prompt). Screenshots copied to the clipboard are captured either way."
+        },
+        "theme": {
+          "$ref": "#/$defs/Theme",
+          "description": "The host's look for the notch (DESIGN.md decision 25). Absent: Tote's own look."
         }
       },
       "required": ["paused", "retention", "ignoredApps", "skippedTypes", "clickAction", "screens"]
@@ -236,6 +301,24 @@
         "pasteRecent": {
           "$ref": "#/$defs/DigitHotkeys",
           "description": "Pastes one of the last 10 clips with no window: the modifiers with 1 paste the newest clip, 2 the one before, up to 9, and 0 the tenth. Absent: off."
+        }
+      }
+    },
+    "Theme": {
+      "description": "The host's look, so the notch fits the host app. Each field that is absent keeps Tote's own value. The helper refuses a theme that breaks a rule below with badSettings.",
+      "type": "object",
+      "properties": {
+        "accent": {
+          "type": "string",
+          "description": "The accent colour (the selected card's outline, buttons), as #rrggbb in sRGB, for example #3b82f6."
+        },
+        "fontFamily": {
+          "type": "string",
+          "description": "The family name of a font installed on the Mac, for example Avenir Next. Code stays in the system monospaced font. A font that is not installed falls back to the system font. Not empty, at most 100 characters."
+        },
+        "cornerRadius": {
+          "type": "integer",
+          "description": "The corner radius of cards, in points, from 0 to 32."
         }
       }
     },
@@ -379,7 +462,7 @@
         "paths": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Absolute paths of the clip's image or files. Empty for text-only clips."
+          "description": "Absolute paths of the clip's image or files. An image is one file the helper writes under <dataDir>/exports/ with the extension of its type (kept about a day); files are the paths that were copied. Empty for text-only clips."
         },
         "sourceApp": {
           "type": "string",

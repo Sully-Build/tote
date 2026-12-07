@@ -11,8 +11,11 @@ struct ShelfCardView: View {
   let isSelected: Bool
   let showsButtons: Bool
   let resources: ShelfResources
+  /// The host actions this card offers (S16), in the hover menu.
+  var actions: [ShelfHostAction] = []
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
+  var onPick: (ShelfHostAction.ID) -> Void = { _ in }
 
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
@@ -36,7 +39,7 @@ struct ShelfCardView: View {
     .overlay(alignment: .topTrailing) { corner }
     .overlay {
       shape.strokeBorder(
-        isSelected ? theme.accent : Color.white.opacity(0.08), lineWidth: isSelected ? 2.5 : 1)
+        isSelected ? theme.outline : Color.white.opacity(0.08), lineWidth: isSelected ? 2.5 : 1)
     }
     .contentShape(shape)
   }
@@ -55,7 +58,7 @@ struct ShelfCardView: View {
     case .text(let text):
       plain {
         Text(text)
-          .font(.system(size: 13))
+          .font(theme.font(size: 13))
           .foregroundStyle(.white.opacity(0.88))
           .lineLimit(6)
       }
@@ -73,7 +76,7 @@ struct ShelfCardView: View {
             .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(.white.opacity(0.7))
           Text(url)
-            .font(.system(size: 12))
+            .font(theme.font(size: 12))
             .foregroundStyle(.white.opacity(0.6))
             .lineLimit(3)
         }
@@ -118,7 +121,7 @@ struct ShelfCardView: View {
           .foregroundStyle(.white.opacity(0.55))
         if let caption {
           Text(caption)
-            .font(.system(size: 12, weight: .medium))
+            .font(theme.font(size: 12, weight: .medium))
             .foregroundStyle(.white.opacity(0.6))
         }
       }
@@ -132,7 +135,7 @@ struct ShelfCardView: View {
     VStack(alignment: .leading, spacing: 3) {
       if card.showsTitle {
         Text(card.title)
-          .font(.system(size: 13, weight: .semibold))
+          .font(theme.font(size: 13, weight: .semibold))
           .foregroundStyle(.white)
           .lineLimit(1)
           .truncationMode(.tail)
@@ -145,7 +148,7 @@ struct ShelfCardView: View {
             .accessibilityLabel(card.sourceAppName ?? bundleID)
         }
         Text(card.age)
-          .font(.system(size: 11))
+          .font(theme.font(size: 11))
           // Brighter on a colour or photo, where grey text loses contrast.
           .foregroundStyle(.white.opacity(isFullBleed ? 0.75 : 0.62))
           .lineLimit(1)
@@ -182,6 +185,14 @@ struct ShelfCardView: View {
   @ViewBuilder private var corner: some View {
     if showsButtons {
       HStack(spacing: 6) {
+        if !actions.isEmpty {
+          // A plain button that opens an AppKit menu: a SwiftUI `Menu`
+          // draws its label faded in this panel, so the button would be
+          // hard to see on a dark card.
+          CardButton(symbol: "arrowshape.turn.up.right", help: "Send to the app") {
+            ActionsMenu.show(actions, onPick: onPick)
+          }
+        }
         CardButton(symbol: "eye", help: "Preview", action: onPreview)
         CardButton(
           symbol: card.isFavourite ? "star.fill" : "star",
@@ -207,15 +218,53 @@ private struct CardButton: View {
 
   var body: some View {
     Button(action: action) {
-      Image(systemName: symbol)
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(.white)
-        .frame(width: 28, height: 28)
-        .background(.black.opacity(0.5), in: Circle())
+      CardButtonFace(symbol: symbol)
     }
     .buttonStyle(.plain)
     .help(help)
     .accessibilityLabel(help)
+  }
+}
+
+/// The host actions as an AppKit menu under the pointer, opened by the
+/// click that is being handled. The items call back into the shelf model,
+/// which decides what is sent (`ShelfModel.pick`).
+@MainActor enum ActionsMenu {
+  static func show(_ actions: [ShelfHostAction], onPick: @escaping (ShelfHostAction.ID) -> Void) {
+    guard let event = NSApp.currentEvent, let view = event.window?.contentView else { return }
+    let menu = NSMenu()
+    for action in actions {
+      menu.addItem(ClosureMenuItem(title: action.label) { onPick(action.id) })
+    }
+    NSMenu.popUpContextMenu(menu, with: event, for: view)
+  }
+}
+
+/// A menu item that runs a closure.
+private final class ClosureMenuItem: NSMenuItem {
+  private let run: () -> Void
+
+  init(title: String, run: @escaping () -> Void) {
+    self.run = run
+    super.init(title: title, action: #selector(fire), keyEquivalent: "")
+    target = self
+  }
+
+  required init(coder: NSCoder) { fatalError("not used") }
+
+  @objc private func fire() { run() }
+}
+
+/// The round look of every hover button.
+private struct CardButtonFace: View {
+  let symbol: String
+
+  var body: some View {
+    Image(systemName: symbol)
+      .font(.system(size: 12, weight: .semibold))
+      .foregroundStyle(.white)
+      .frame(width: 28, height: 28)
+      .background(.black.opacity(0.5), in: Circle())
   }
 }
 

@@ -31,6 +31,12 @@ public final class HelperSession {
   public static let maxLineBytes = 1 << 20
 
   public private(set) var settings: ToteProtocol.Settings
+  /// The host actions in force (S16). Empty until the host sends its own;
+  /// like the settings, the client sends them after every start.
+  public private(set) var actions: [ToteProtocol.HostAction] = []
+  /// Called after `actions.set` changes the actions, before the answer is
+  /// returned. Not called when the new list equals the old one.
+  public var onActionsChange: (([ToteProtocol.HostAction]) -> Void)?
   /// Called after `settings.set` changes the settings, before the answer is
   /// returned. Not called when the new settings equal the old ones.
   public var onSettingsChange: ((ToteProtocol.Settings) -> Void)?
@@ -116,6 +122,16 @@ public final class HelperSession {
         return error(.internal, "clipboard capture is not running", replyTo: request.id)
       }
       return onPasteboardRequestAccess(request)
+    case .actionsSet(let request):
+      // Refused whole, the old list stays: the same rule as settings.
+      if let problem = HostActionCheck.problem(in: request.actions) {
+        return error(.badMessage, problem, replyTo: request.id)
+      }
+      if request.actions != actions {
+        actions = request.actions
+        onActionsChange?(actions)
+      }
+      return .actions(ToteProtocol.ActionsMessage(replyTo: request.id, actions: actions))
     }
   }
 
@@ -170,6 +186,7 @@ public enum HelperOutput {
     case .eventAction: ToteProtocol.ActionEventMessage.messageType
     case .eventError: ToteProtocol.ErrorEventMessage.messageType
     case .pasteboardAccess: ToteProtocol.PasteboardAccessMessage.messageType
+    case .actions: ToteProtocol.ActionsMessage.messageType
     }
   }
 

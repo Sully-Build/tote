@@ -27,3 +27,10 @@ document.getElementById("toggle-pause").addEventListener("click", () => {
     .then((value) => (settings.textContent = JSON.stringify(value, null, 2)))
     .catch(showError);
 });
+
+document.getElementById("toggle-theme").addEventListener("click", () => {
+  window.tote
+    .toggleTheme()
+    .then((value) => (settings.textContent = JSON.stringify(value, null, 2)))
+    .catch(showError);
+});

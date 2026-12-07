@@ -396,12 +396,13 @@ import Testing
   }
 
   /// Since S12 the shelf handles expand and "+" itself
-  /// (`ShelfExpandedModelTests`, `ShelfCategoryModelTests`).
+  /// (`ShelfExpandedModelTests`, `ShelfCategoryModelTests`); quick note is
+  /// a host action since S16 (`ShelfHostActionModelTests`).
   @Test func toolsGoToTheHost() async {
     await open()
-    model.use(.quickNote)
+    model.use(.textCapture)
     model.tap(.types)
-    #expect(actions == [.tool(.quickNote)])
+    #expect(actions == [.tool(.textCapture)])
   }
 
   // MARK: pages

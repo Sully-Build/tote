@@ -260,9 +260,12 @@ struct PreviewHostView: View {
     let preview = model.canShowPreview(on: screen) ? shelf.preview.state : nil
     ZStack {
       if let preview {
+        // The host's look and actions (S16), as on the shelf.
         ShelfPreviewView(
-          preview: preview, theme: theme,
-          onToggleCategory: { shelf.preview.toggleCategory($0) }
+          preview: preview, theme: ShelfTheme(host: shelf.theme, cardSize: theme.cardSize),
+          actions: shelf.actions(for: preview.id),
+          onToggleCategory: { shelf.preview.toggleCategory($0) },
+          onPick: { shelf.pick($0, on: preview.id) }
         )
         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -10)))
       }

@@ -28,6 +28,7 @@ extension ToteProtocol {
     case settingsGet(SettingsGetMessage)
     case settingsSet(SettingsSetMessage)
     case pasteboardRequestAccess(PasteboardRequestAccessMessage)
+    case actionsSet(ActionsSetMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -42,6 +43,8 @@ extension ToteProtocol {
         self = .settingsSet(try SettingsSetMessage(from: decoder))
       case PasteboardRequestAccessMessage.messageType:
         self = .pasteboardRequestAccess(try PasteboardRequestAccessMessage(from: decoder))
+      case ActionsSetMessage.messageType:
+        self = .actionsSet(try ActionsSetMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HostMessage type")
@@ -56,6 +59,8 @@ extension ToteProtocol {
         try message.encode(to: encoder)
       case .pasteboardRequestAccess(let message):
         try message.encode(to: encoder)
+      case .actionsSet(let message):
+        try message.encode(to: encoder)
       }
     }
   }
@@ -68,6 +73,7 @@ extension ToteProtocol {
     case eventAction(ActionEventMessage)
     case eventError(ErrorEventMessage)
     case pasteboardAccess(PasteboardAccessMessage)
+    case actions(ActionsMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -88,6 +94,8 @@ extension ToteProtocol {
         self = .eventError(try ErrorEventMessage(from: decoder))
       case PasteboardAccessMessage.messageType:
         self = .pasteboardAccess(try PasteboardAccessMessage(from: decoder))
+      case ActionsMessage.messageType:
+        self = .actions(try ActionsMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HelperMessage type")
@@ -107,6 +115,8 @@ extension ToteProtocol {
       case .eventError(let message):
         try message.encode(to: encoder)
       case .pasteboardAccess(let message):
+        try message.encode(to: encoder)
+      case .actions(let message):
         try message.encode(to: encoder)
       }
     }
@@ -314,8 +324,156 @@ extension ToteProtocol {
     }
   }
 
+  /// Replaces the host actions the notch offers on clips (DESIGN.md section 5).
+  /// The client sends the host's actions after every start, before its settings,
+  /// so a restarted helper has them again. The helper answers with an actions
+  /// message whose replyTo is this id, or an event.error with code badMessage and
+  /// that replyTo (then the actions it had stay).
+  public struct ActionsSetMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "actions.set"
+
+    /// Request id chosen by the host, unique while the request is open.
+    public var id: String
+
+    /// Every host action, in the order the notch lists them. Empty: none. At most
+    /// 12. Ids must be unique and not empty, and every label must have text
+    /// (limits in HostAction).
+    public var actions: [HostAction]
+
+    /// Creates a `ActionsSetMessage` from its fields.
+    public init(id: String, actions: [HostAction]) {
+      self.id = id
+      self.actions = actions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case id
+      case actions
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type actions.set")
+      }
+      self.id = try container.decode(String.self, forKey: .id)
+      self.actions = try container.decode([HostAction].self, forKey: .actions)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(id, forKey: .id)
+      try container.encode(actions, forKey: .actions)
+    }
+  }
+
+  /// The host actions now in force, in answer to actions.set.
+  public struct ActionsMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "actions"
+
+    /// The id of the request this answers.
+    public var replyTo: String
+
+    /// The host actions now in force.
+    public var actions: [HostAction]
+
+    /// Creates a `ActionsMessage` from its fields.
+    public init(replyTo: String, actions: [HostAction]) {
+      self.replyTo = replyTo
+      self.actions = actions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case replyTo
+      case actions
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type actions")
+      }
+      self.replyTo = try container.decode(String.self, forKey: .replyTo)
+      self.actions = try container.decode([HostAction].self, forKey: .actions)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(replyTo, forKey: .replyTo)
+      try container.encode(actions, forKey: .actions)
+    }
+  }
+
+  /// A command the host adds to clips in the notch, for example Send to chat.
+  /// When the user picks it, the helper sends event.action with the clip. The
+  /// action with id quick-note also runs from the quick note button in the
+  /// shelf's top row (DESIGN.md decision 17); without one, that button is hidden.
+  public struct HostAction: Codable, Equatable, Sendable {
+    /// Comes back as actionId in event.action. Not empty, at most 100 characters,
+    /// unique among the host's actions.
+    public var id: String
+
+    /// The text the notch shows, for example Send to chat. Not empty, at most 40
+    /// characters.
+    public var label: String
+
+    /// The clip kinds the action shows on; any shows it on every clip. Empty: on
+    /// no clip.
+    public var types: [HostActionType]
+
+    /// Creates a `HostAction` from its fields.
+    public init(id: String, label: String, types: [HostActionType]) {
+      self.id = id
+      self.label = label
+      self.types = types
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case id
+      case label
+      case types
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.id = try container.decode(String.self, forKey: .id)
+      self.label = try container.decode(String.self, forKey: .label)
+      self.types = try container.decode([HostActionType].self, forKey: .types)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(id, forKey: .id)
+      try container.encode(label, forKey: .label)
+      try container.encode(types, forKey: .types)
+    }
+  }
+
+  /// A clip kind a host action applies to (see ClipKind), or any for every kind.
+  public enum HostActionType: String, CaseIterable, Codable, Equatable, Sendable {
+    case any
+    case text
+    case link
+    case image
+    case file
+    case color
+    case code
+    case json
+  }
+
   /// The user picked a host action (for example Send to chat) on a clip in the
-  /// notch.
+  /// notch. Sent only on that pick (DESIGN.md decision 5). Images and files go by
+  /// path, never as bytes.
   public struct ActionEventMessage: Codable, Equatable, Sendable {
     /// The value of this message's `type` key on the wire.
     public static let messageType = "event.action"
@@ -607,11 +765,15 @@ extension ToteProtocol {
     /// copied to the clipboard are captured either way.
     public var screenshotHistory: Bool?
 
+    /// The host's look for the notch (DESIGN.md decision 25). Absent: Tote's own
+    /// look.
+    public var theme: Theme?
+
     /// Creates a `Settings` from its fields.
     public init(
       paused: Bool, retention: Retention, maxItemSizeMB: Int? = nil, ignoredApps: [String],
       skippedTypes: [String], clickAction: ClickAction, screens: [ScreenSetting],
-      shortcuts: Shortcuts? = nil, screenshotHistory: Bool? = nil
+      shortcuts: Shortcuts? = nil, screenshotHistory: Bool? = nil, theme: Theme? = nil
     ) {
       self.paused = paused
       self.retention = retention
@@ -622,6 +784,7 @@ extension ToteProtocol {
       self.screens = screens
       self.shortcuts = shortcuts
       self.screenshotHistory = screenshotHistory
+      self.theme = theme
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -634,6 +797,7 @@ extension ToteProtocol {
       case screens
       case shortcuts
       case screenshotHistory
+      case theme
     }
 
     public init(from decoder: any Decoder) throws {
@@ -647,6 +811,7 @@ extension ToteProtocol {
       self.screens = try container.decode([ScreenSetting].self, forKey: .screens)
       self.shortcuts = try container.decodeIfPresent(Shortcuts.self, forKey: .shortcuts)
       self.screenshotHistory = try container.decodeIfPresent(Bool.self, forKey: .screenshotHistory)
+      self.theme = try container.decodeIfPresent(Theme.self, forKey: .theme)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -660,6 +825,7 @@ extension ToteProtocol {
       try container.encode(screens, forKey: .screens)
       try container.encodeIfPresent(shortcuts, forKey: .shortcuts)
       try container.encodeIfPresent(screenshotHistory, forKey: .screenshotHistory)
+      try container.encodeIfPresent(theme, forKey: .theme)
     }
   }
 
@@ -695,6 +861,50 @@ extension ToteProtocol {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encodeIfPresent(openNotch, forKey: .openNotch)
       try container.encodeIfPresent(pasteRecent, forKey: .pasteRecent)
+    }
+  }
+
+  /// The host's look, so the notch fits the host app. Each field that is absent
+  /// keeps Tote's own value. The helper refuses a theme that breaks a rule below
+  /// with badSettings.
+  public struct Theme: Codable, Equatable, Sendable {
+    /// The accent colour (the selected card's outline, buttons), as #rrggbb in
+    /// sRGB, for example #3b82f6.
+    public var accent: String?
+
+    /// The family name of a font installed on the Mac, for example Avenir Next.
+    /// Code stays in the system monospaced font. A font that is not installed
+    /// falls back to the system font. Not empty, at most 100 characters.
+    public var fontFamily: String?
+
+    /// The corner radius of cards, in points, from 0 to 32.
+    public var cornerRadius: Int?
+
+    /// Creates a `Theme` from its fields.
+    public init(accent: String? = nil, fontFamily: String? = nil, cornerRadius: Int? = nil) {
+      self.accent = accent
+      self.fontFamily = fontFamily
+      self.cornerRadius = cornerRadius
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case accent
+      case fontFamily
+      case cornerRadius
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.accent = try container.decodeIfPresent(String.self, forKey: .accent)
+      self.fontFamily = try container.decodeIfPresent(String.self, forKey: .fontFamily)
+      self.cornerRadius = try container.decodeIfPresent(Int.self, forKey: .cornerRadius)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encodeIfPresent(accent, forKey: .accent)
+      try container.encodeIfPresent(fontFamily, forKey: .fontFamily)
+      try container.encodeIfPresent(cornerRadius, forKey: .cornerRadius)
     }
   }
 
@@ -1009,7 +1219,10 @@ extension ToteProtocol {
     /// (AGENTS.md rule 4). The helper cuts longer text before it sends the clip.
     public var text: String?
 
-    /// Absolute paths of the clip's image or files. Empty for text-only clips.
+    /// Absolute paths of the clip's image or files. An image is one file the
+    /// helper writes under <dataDir>/exports/ with the extension of its type
+    /// (kept about a day); files are the paths that were copied. Empty for
+    /// text-only clips.
     public var paths: [String]
 
     /// Bundle id of the app the clip was copied from, if known.

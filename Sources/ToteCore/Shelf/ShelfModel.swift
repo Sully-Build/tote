@@ -18,11 +18,19 @@ public struct ShelfSettings: Sendable, Hashable {
     self.clickAction = clickAction
     self.canPaste = canPaste
   }
+
+  /// The host's click setting. `canPaste` stays on: the paster copies
+  /// instead when Accessibility is missing, and asks for it on the first
+  /// paste (DESIGN.md section 6), which a copy-only shelf would never do.
+  public init(_ settings: ToteProtocol.Settings) {
+    self.init(clickAction: settings.clickAction == .copy ? .copy : .paste, canPaste: true)
+  }
 }
 
 /// The shelf's buttons in row 1 (DESIGN.md section 3).
 public enum ShelfTool: Sendable, Hashable, CaseIterable {
-  /// Calls the host app (decision 17; S16).
+  /// Calls the host app (decision 17): the host's `quick-note` action on
+  /// the selected clip (S16). Never sent as `.tool`.
   case quickNote
   /// Select a screen area and OCR it (S15).
   case textCapture
@@ -40,6 +48,10 @@ public enum ShelfAction: Sendable, Hashable {
   case paste(Clip.ID)
   case copy(Clip.ID)
   case tool(ShelfTool)
+  /// The user picked a host action on a clip (S16): the helper sends
+  /// `event.action` with the clip. The only way a clip reaches the host
+  /// (DESIGN.md decision 5).
+  case host(actionID: String, clipID: Clip.ID)
 }
 
 /// What the card area shows.
@@ -99,9 +111,24 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The preview panel's state: the previewed card and its details (S11).
   public let preview: ShelfPreviewModel
   public var settings = ShelfSettings()
+  /// The host's actions, in its order (S16). The cards offer the ones that
+  /// fit their kind; the action with the quick note id also runs from the
+  /// quick note button.
+  public var hostActions: [ShelfHostAction] = []
+  /// The host's look (S16, DESIGN.md decision 25).
+  public var theme: HostTheme = .tote
+  /// The one-time notice, while it shows (S16). The card area shows it
+  /// instead of the cards.
+  public var notice: ShelfNotice? { noticeHiddenThisOpen ? nil : pendingNotice }
+  /// The notice until "Got it" (S16 review 1 ruling: only "Got it", or
+  /// Enter, its key, marks it seen for good).
+  private var pendingNotice: ShelfNotice?
+  /// Another key hid the notice for this open only; the next open shows it
+  /// again.
+  private var noticeHiddenThisOpen = false
   /// The category editor (S12), when open. It takes the keyboard.
   public internal(set) var editor: CategoryEditor?
-  /// Receives paste, copy and tool requests.
+  /// Receives paste, copy, tool and host action requests.
   @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
 
   public var cards: [ShelfCard] { entries.map(\.card) }
@@ -135,6 +162,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored private var loadingMore = false
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
+  @ObservationIgnored private var noticeLedger: (any NoticeLedger)?
 
   /// `preview` reads the preview panel's details; without one, a source
   /// that is also a `ClipPreviewSource` (the store's) serves both.
@@ -154,6 +182,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    noticeHiddenThisOpen = false
     focus = .cards
     size = .shelf
     editor = nil
@@ -316,6 +345,24 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
 
   public func perform(_ command: ShelfCommand) {
+    if notice != nil {
+      // The cards are hidden behind the notice: a card command must not
+      // act on a card the user cannot see. Enter is "Got it". Any other
+      // card key only hides the notice until the next open; typing hides it
+      // and goes on into the search field.
+      switch command {
+      case .activate:
+        dismissNotice()
+        return
+      case .move, .togglePreview, .copy:
+        noticeHiddenThisOpen = true
+        return
+      case .focusSearch, .deleteBackwardInSearch:
+        noticeHiddenThisOpen = true
+      case .focusCards:
+        break
+      }
+    }
     switch command {
     case .move(let move):
       self.move(move)
@@ -433,10 +480,67 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   }
 
   public func use(_ tool: ShelfTool) {
-    if tool == .expand {
+    switch tool {
+    case .expand:
       size = size == .shelf ? .expanded : .shelf
-    } else {
+      return
+    case .textCapture, .colorPicker:
       onAction?(.tool(tool))
+      return
+    case .quickNote:
+      break
     }
+    guard notice == nil, let selection, let quickNote = hostActions.quickNote else { return }
+    pick(quickNote.id, on: selection)
+  }
+
+  // MARK: - Host actions (S16)
+
+  /// The quick note button shows only when the host has something to call.
+  public var showsQuickNote: Bool { hostActions.quickNote != nil }
+
+  /// The host actions a card offers, for its menu (and S11's preview).
+  public func actions(for id: Clip.ID) -> [ShelfHostAction] {
+    guard let kind = entries.first(where: { $0.id == id })?.card.kind else { return [] }
+    return hostActions.for(kind)
+  }
+
+  /// The user picked a host action on a card. Sends nothing for an action
+  /// the card does not offer now: a menu drawn before the host changed its
+  /// list must not send a clip the host did not ask for.
+  public func pick(_ actionID: ShelfHostAction.ID, on id: Clip.ID) {
+    // Behind the notice no card is shown, so nothing can be sent from one.
+    guard notice == nil, actions(for: id).contains(where: { $0.id == actionID }) else { return }
+    select(id)
+    onAction?(.host(actionID: actionID, clipID: id))
+  }
+
+  /// An entry of a card's right-click menu (`ShelfCardMenu.items`). A host
+  /// entry goes through `pick`, so its guard holds for menus too; the
+  /// dividers and the Categories submenu do nothing here.
+  public func choose(_ item: ShelfCardMenu.Item, on id: Clip.ID) {
+    switch item {
+    case .host(let action): pick(action.id, on: id)
+    case .pin: togglePin(id)
+    case .favourite: toggleFavourite(id)
+    case .divider, .categories: break
+    }
+  }
+
+  // MARK: - Notice (S16)
+
+  /// Shows the one-time notice unless the ledger says the user has seen
+  /// it. Call once at start; the notice then waits for the first open.
+  public func offerFirstRunNotice(ledger: any NoticeLedger, hostName: String?) {
+    guard !ledger.hasSeenFirstRunNotice() else { return }
+    noticeLedger = ledger
+    pendingNotice = .firstRun(hostName: hostName)
+  }
+
+  /// "Got it": hides the notice for good.
+  public func dismissNotice() {
+    guard pendingNotice != nil else { return }
+    pendingNotice = nil
+    noticeLedger?.markFirstRunNoticeSeen()
   }
 }

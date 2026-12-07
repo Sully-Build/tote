@@ -42,12 +42,12 @@ import Testing
     #expect(recorder.actions.isEmpty)
   }
 
+  /// Quick note is a host action since S16 (`ShelfHostActionModelTests`).
   @Test func theOtherToolsStillGoToTheHost() async {
     await open(expanded: false)
-    model.use(.quickNote)
     model.use(.textCapture)
     model.use(.colorPicker)
-    #expect(recorder.actions == [.tool(.quickNote), .tool(.textCapture), .tool(.colorPicker)])
+    #expect(recorder.actions == [.tool(.textCapture), .tool(.colorPicker)])
   }
 
   @Test func openingAgainShowsTheShelf() async {

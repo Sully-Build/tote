@@ -9,26 +9,18 @@ import {
   PROTOCOL_VERSION,
   ProtocolDecodeError,
   decodeHelperMessage,
+  decodeHostAction,
   decodeSettings,
   type Clip,
-  type ClipKind,
   type ErrorCode,
   type HelperMessage,
+  type HostAction,
   type HostMessage,
   type PasteboardAccess,
   type PasteboardRequestResult,
   type Settings,
   type Status,
 } from "./protocol.generated.ts";
-
-/** A button the host adds to clips in the notch ("Send to chat"). */
-export interface HostAction {
-  /** Comes back as `ActionEvent.id` when the user picks it. */
-  id: string;
-  label: string;
-  /** The clip kinds it shows on; "any" for all. */
-  types: ReadonlyArray<ClipKind | "any">;
-}
 
 export interface StartToteOptions {
   /**
@@ -46,8 +38,15 @@ export interface StartToteOptions {
    */
   settings?: Settings;
   /**
-   * Host actions for the notch. Kept by the client; the protocol message
-   * that carries them to the helper arrives with BUILD_PLAN slice S16.
+   * Commands the notch offers on clips, for example
+   * `{ id: "send-to-chat", label: "Send to chat", types: ["any"] }`. When the
+   * user picks one, the "action" event carries the clip. The action with id
+   * "quick-note" also runs from the notch's quick note button; without one,
+   * that button is hidden. Sent after every start, before the settings.
+   * The helper refuses a list with an empty or repeated id, an id over 100
+   * characters, a blank label, a label over 40 characters or more than 12
+   * actions; that is reported through `on("error")` with code "badMessage",
+   * and the notch keeps the actions it had (none after a start).
    */
   actions?: readonly HostAction[];
 }
@@ -68,7 +67,12 @@ export interface ToteStatus {
   helper: Status | null;
 }
 
-/** The user picked a host action on a clip. Files and images arrive as paths. */
+/**
+ * The user picked a host action on a clip. This is the only way a clip
+ * reaches the host. Files and images arrive as paths (an image as a file the
+ * helper writes under `<dataDir>/exports/`, kept about a day); text is cut to
+ * 16384 UTF-16 units.
+ */
 export interface ActionEvent {
   id: string;
   clip: Clip;
@@ -86,7 +90,8 @@ export interface ActionEvent {
  * - badHelperOutput: the helper wrote a line that is not a protocol message.
  * - timedOut: a request got no answer in time.
  * - stopped: the request was made after, or cut short by, `stop()`.
- * - badOptions: `startTote` was called with options it cannot use.
+ * - badOptions: `startTote` was called with options it cannot use (for
+ *   example actions that do not match the schema).
  */
 export type ToteErrorCode =
   | ErrorCode
@@ -209,6 +214,7 @@ const maxLineBytes = 1 << 20;
 /** The value each helper answer type carries to the awaiting request. */
 interface AnswerValues {
   settings: Settings;
+  actions: HostAction[];
   "pasteboard.access": PasteboardAccessAnswer;
 }
 
@@ -251,7 +257,26 @@ export function startToteWith(options: StartToteOptions, timing: Timing): Tote {
     options.settings === undefined
       ? undefined
       : checkedSettings(options.settings);
-  return new ToteClient(options, settings, timing);
+  const actions =
+    options.actions === undefined
+      ? undefined
+      : checkedActions(options.actions);
+  return new ToteClient(options, settings, actions, timing);
+}
+
+/** Checks the host actions against the schema at start, so a JS caller gets the path of a bad field at once. */
+function checkedActions(actions: readonly HostAction[]): HostAction[] {
+  if (!Array.isArray(actions))
+    throw new ToteError("badOptions", "$.actions: expected an array");
+  return actions.map((action, index) => {
+    try {
+      return decodeHostAction(action, `$.actions[${index}]`);
+    } catch (error) {
+      if (error instanceof ProtocolDecodeError)
+        throw new ToteError("badOptions", error.message);
+      throw error;
+    }
+  });
 }
 
 /** Checks settings against the schema before they cross stdio, so a JS caller gets the path of a bad field at once. */
@@ -276,6 +301,7 @@ class ToteClient implements Tote {
   readonly #dataDir: string;
   readonly #timing: Timing;
   #settings: Settings | undefined;
+  readonly #actions: HostAction[] | undefined;
   #state: ToteState = "starting";
   #helper: Status | null = null;
   #run: Run | undefined;
@@ -295,11 +321,13 @@ class ToteClient implements Tote {
   constructor(
     options: StartToteOptions,
     settings: Settings | undefined,
+    actions: HostAction[] | undefined,
     timing: Timing,
   ) {
     this.#executable = executable(options.helperPath);
     this.#dataDir = options.dataDir;
     this.#settings = settings;
+    this.#actions = actions;
     this.#timing = timing;
     this.#spawn();
   }
@@ -505,6 +533,12 @@ class ToteClient implements Tote {
           value: message.settings,
         });
         break;
+      case "actions":
+        this.#answer(message.replyTo, {
+          type: "actions",
+          value: message.actions,
+        });
+        break;
       case "pasteboard.access":
         this.#answer(message.replyTo, {
           type: "pasteboard.access",
@@ -553,7 +587,18 @@ class ToteClient implements Tote {
     }
     this.#setState("running", this.#helper);
     // A restarted helper starts from its defaults: give it the host's
-    // settings before any request that was waiting for it.
+    // actions and settings before any request that was waiting for it.
+    if (this.#actions !== undefined) {
+      const actions = this.#actions;
+      this.#queue(
+        "actions",
+        (id) => ({ type: "actions.set", id, actions }),
+        this.#timing.requestTimeoutMs,
+        true,
+        () => {},
+        () => {},
+      );
+    }
     if (this.#settings !== undefined) {
       const settings = this.#settings;
       this.#queue(

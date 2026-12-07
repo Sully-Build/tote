@@ -40,6 +40,10 @@ case .notchDemo:
   shelf?.onAction = { action in
     FileHandle.standardError.write(Data("ToteHelper demo: \(action)\n".utf8))
   }
+  // S16: sample host actions and the one-time notice (shown on every demo
+  // run, so a person can check it), as a host like Sully would set them.
+  shelf?.hostActions = DemoShelf.hostActions
+  shelf?.offerFirstRunNotice(ledger: DemoShelf.UnseenLedger(), hostName: "the demo")
   let controller = NotchWindowController(
     shelf: shelf, resources: .live(dragSource: dragSource))
   controller.start()
@@ -116,8 +120,27 @@ case .run(let dataDir, let headless):
   let paster = Paster(
     pasteboard: SystemPasteboard(.general), keystroke: CGEventPasteKeystroke(),
     accessibility: SystemAccessibility(), scheduler: TaskNotchScheduler())
+  // MARK: S16 shelf and host actions (begin)
+  // The shelf over the live store (S10's seam), the one-time notice, and
+  // the host's actions and theme. Every decision is in ToteCore
+  // (`ShelfModel`, `ShelfActionHandler`, `HostClipExporter`); this block
+  // only connects them. Without a store there is no shelf (empty notch).
+  let shelf = store.map { ShelfModel(source: StoreShelfSource(store: $0)) }
+  if let shelf, let store {
+    // The app that started the helper is the host (Sully); the notice
+    // names it as the place to turn Tote off. Its name, not content.
+    let hostName = NSRunningApplication(processIdentifier: getppid())?.localizedName
+    shelf.offerFirstRunNotice(ledger: StoreNoticeLedger(store: store), hostName: hostName)
+  }
+  let exportFolder = try? DiskExportFolder(
+    folder: URL(fileURLWithPath: dataDir, isDirectory: true).appendingPathComponent(
+      "exports", isDirectory: true))
+  // MARK: S16 shelf and host actions (end)
+
+  // Cards drag out of the live shelf (S13) from the same store.
   let notch = NotchWindowController(
-    settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens))
+    settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens), shelf: shelf,
+    resources: shelf == nil ? nil : .live(dragSource: store.map(StoreDragSource.init)))
 
   /// After every paste or copy from history: close the notch, tell the
   /// host about a failure, and send the new status (needsAccessibility) now
@@ -127,6 +150,38 @@ case .run(let dataDir, let headless):
     if let error = result.errorEvent { StdioHost.current?.send([.eventError(error)]) }
     StdioHost.current?.refreshStatus()
   }
+
+  // MARK: S16 shelf actions (begin)
+  // Without an exports folder, paste and copy still work; only a host
+  // action reports an error (ShelfActionHandler).
+  let exporter = exportFolder.flatMap { folder in
+    store.map { HostClipExporter(store: $0, folder: folder) }
+  }
+  // Copies of sent images go after about a day: at start, and after each
+  // retention sweep (not only on the next image sent).
+  exporter?.removeOldExports()
+  if let exporter {
+    let logEvent = pipeline?.onEvent
+    pipeline?.onEvent = { event in
+      logEvent?(event)
+      exporter.removeOldExports(after: event)
+    }
+  }
+  if let shelf, let store {
+    let handler = ShelfActionHandler(
+      store: store, paster: paster, exporter: exporter,
+      send: { StdioHost.current?.send($0) }, finishPaste: finish,
+      closeNotch: { notch.model.didPaste() })
+    shelf.onAction = { handler.handle($0) }
+  }
+  // A new clip or a sweep changes what the shelf shows.
+  if let shelf {
+    pipeline?.onChange = {
+      StdioHost.current?.refreshStatus()
+      shelf.refresh()
+    }
+  }
+  // MARK: S16 shelf actions (end)
 
   let hotkeys = HotkeyController(registrar: CarbonHotkeyRegistrar()) { command in
     switch command {
@@ -154,7 +209,13 @@ case .run(let dataDir, let headless):
     }
   }
   hotkeys.apply(session.settings.shortcutsInForce)
+  // S16: the host's actions and look reach the shelf.
+  session.onActionsChange = { actions in
+    MainActor.assumeIsolated { shelf?.hostActions = ShelfHostAction.list(actions) }
+  }
   session.onSettingsChange = { settings in
+    shelf?.settings = ShelfSettings(settings)
+    shelf?.theme = HostTheme(settings.theme)
     notch.update(settings: NotchScreenSettings(screens: settings.screens))
     hotkeys.apply(settings.shortcutsInForce)
     // A clash shows in status at once. Sent after the settings answer, not
