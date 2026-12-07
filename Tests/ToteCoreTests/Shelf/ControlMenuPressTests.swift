@@ -104,6 +104,30 @@ import Testing
     #expect(model.controlMenu == nil)
   }
 
+  /// The hold timer of a control's press runs on the shelf's clock: a
+  /// menu pushed over its own button (kept on a small screen) has a row
+  /// under the press point; a release there picks only after the hold.
+  @Test func theHoldTimerOfAControlPressRuns() async {
+    await open()
+    model.pressControl(.types, at: Self.press)
+    let height = ToteMenuMetrics.height(of: model.openMenu?.levels.first?.rows.map(\.kind) ?? [])
+    // The menu laid over the button: "Text" (5 + 24 + 11 + 12 pt from the
+    // top) under the press point.
+    let frame = CGRect(x: 380, y: Self.press.y + 52 - height, width: 200, height: height)
+    model.setOpenMenuFrames([frame])
+    model.menuPointerUp(at: Self.press)
+    #expect(model.controlMenu != nil)
+    #expect(model.filter == .all)
+    model.closeControlMenu()
+
+    model.menuPointerDown(at: Self.press)
+    model.pressControl(.types, at: Self.press)
+    model.setOpenMenuFrames([frame])
+    scheduler.advance(by: ToteMenuTiming.holdToPick)
+    model.menuPointerUp(at: Self.press)
+    #expect(model.filter == .kind(.text))
+  }
+
   @Test func thePreviewCategoriesDraggedOntoARowPick() async {
     await preview()
     #expect(model.pressControl(.previewCategories(1), at: Self.press))
