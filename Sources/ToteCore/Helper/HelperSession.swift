@@ -31,6 +31,14 @@ public final class HelperSession {
   /// Called after `settings.set` changes the settings, before the answer is
   /// returned. Not called when the new settings equal the old ones.
   public var onSettingsChange: ((ToteProtocol.Settings) -> Void)?
+  /// Answers `pasteboard.requestAccess` (S17). The helper sets it to
+  /// `ClipboardWatcher.answer(_:)` once capture runs. While it is `nil`
+  /// (`--headless`, or before capture is connected) the request fails at
+  /// once with an `internal` error, so the host does not wait out its
+  /// timeout. The answer can take up to about 60 s while the macOS alert is
+  /// open; the helper's main thread waits with it.
+  public var onPasteboardRequestAccess:
+    ((ToteProtocol.PasteboardRequestAccessMessage) -> ToteProtocol.HelperMessage)?
 
   private let currentStatus: () -> ToteProtocol.Status
   private var lastStatus: ToteProtocol.Status?
@@ -88,6 +96,11 @@ public final class HelperSession {
         onSettingsChange?(settings)
       }
       return .settings(ToteProtocol.SettingsMessage(replyTo: request.id, settings: settings))
+    case .pasteboardRequestAccess(let request):
+      guard let onPasteboardRequestAccess else {
+        return error(.internal, "clipboard capture is not running", replyTo: request.id)
+      }
+      return onPasteboardRequestAccess(request)
     }
   }
 
@@ -141,6 +154,7 @@ public enum HelperOutput {
     case .settings: ToteProtocol.SettingsMessage.messageType
     case .eventAction: ToteProtocol.ActionEventMessage.messageType
     case .eventError: ToteProtocol.ErrorEventMessage.messageType
+    case .pasteboardAccess: ToteProtocol.PasteboardAccessMessage.messageType
     }
   }
 
