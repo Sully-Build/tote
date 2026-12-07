@@ -75,7 +75,7 @@ import Foundation
       items.append(.init(representations: representations))
     }
     let copy = CapturedCopy(
-      changeCount: count, capturedAt: clock.now(), sourceApp: frontmost.frontmostApp,
+      changeCount: count, capturedAt: clock.now(), sourceApp: sourceApp(of: items),
       items: items)
     sink.didCapture(copy)
     return .captured(copy)
@@ -87,5 +87,20 @@ import Foundation
       return .skippedType(type)
     }
     return nil
+  }
+
+  /// The copying app's own `org.nspasteboard.source` marker is exact; the app
+  /// in front is a guess (the copy may have been made by a background app, or
+  /// up to one poll interval before the user switched apps).
+  private func sourceApp(of items: [CapturedCopy.Item]) -> SourceApp? {
+    for item in items {
+      guard let data = item.data(for: .source),
+        let marker = String(data: data, encoding: .utf8)?
+          .trimmingCharacters(in: .whitespacesAndNewlines),
+        !marker.isEmpty
+      else { continue }
+      return SourceApp(bundleID: marker)
+    }
+    return frontmost.frontmostApp
   }
 }
