@@ -61,6 +61,8 @@ export interface FakeLogEntry {
   at?: number;
   type?: string;
   id?: string;
+  /** For a received settings.set: the settings it carried. */
+  settings?: Settings;
 }
 
 const args = process.argv.slice(2);
@@ -166,7 +168,12 @@ function handle(line: string): void {
     });
     return;
   }
-  log({ event: "received", type: message.type, id: message.id });
+  log({
+    event: "received",
+    type: message.type,
+    id: message.id,
+    ...(message.type === "settings.set" ? { settings: message.settings } : {}),
+  });
   if (scenario.exitOnRequest) process.exit(1);
   if (scenario.ignoreRequests) return;
   switch (message.type) {

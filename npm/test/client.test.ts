@@ -294,6 +294,56 @@ test("restarts a helper that exits, and sends the settings again", async () => {
   assert.equal(secondRun[0]?.type, "settings.set");
 });
 
+/** Kills the helper's first run and waits until run 2 is up. */
+async function restartFirstRun(tote: Tote, dataDir: string): Promise<void> {
+  process.kill(readLog(dataDir)[0]?.pid ?? 0, "SIGKILL");
+  await until(
+    () =>
+      readLog(dataDir).filter((entry) => entry.event === "start").length === 2,
+  );
+  // Run 1 has exited by now, so "running" can only mean run 2.
+  await running(tote);
+}
+
+function firstReceivedInRun2(dataDir: string): FakeLogEntry | undefined {
+  return readLog(dataDir).find(
+    (entry) => entry.run === 2 && entry.event === "received",
+  );
+}
+
+// A host that paused capture must stay paused when the helper restarts: the
+// settings sent after a restart are the latest from setSettings, not the
+// ones startTote got.
+const changed: Settings = { ...custom, paused: false, retention: "days90" };
+
+test("settings changed with setSettings are the ones sent after a restart", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { settings: custom });
+  await running(tote);
+  assert.deepEqual(await tote.setSettings(changed), changed);
+  await restartFirstRun(tote, dataDir);
+  // The fake answers in order, so once get is answered the set before it
+  // is in the log.
+  assert.deepEqual(await tote.getSettings(), changed);
+  const first = firstReceivedInRun2(dataDir);
+  assert.equal(first?.type, "settings.set");
+  assert.deepEqual(first?.settings, changed);
+});
+
+test("a host that started with no settings gets its setSettings back after a restart", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir);
+  await running(tote);
+  assert.deepEqual(await tote.setSettings(changed), changed);
+  await restartFirstRun(tote, dataDir);
+  // The fake answers in order, so once get is answered the set before it
+  // is in the log.
+  assert.deepEqual(await tote.getSettings(), changed);
+  const first = firstReceivedInRun2(dataDir);
+  assert.equal(first?.type, "settings.set");
+  assert.deepEqual(first?.settings, changed);
+});
+
 test("waits longer before each restart while the helper keeps failing", async () => {
   const dataDir = dataDirWith({ crashRuns: 3 });
   const tote = start(dataDir, { timing: { backoffMs: [100, 300, 600] } });

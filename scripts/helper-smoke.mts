@@ -54,11 +54,14 @@ function runHelper(
   ms = 10000,
 ): Promise<Result> {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { stdio: ["pipe", "pipe", "pipe"] });
+    // stderr goes straight to the gate's output, so a failure shows the
+    // helper's own reason. The helper logs no clipboard content (rule 7).
+    const child = spawn(executable, args, {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
     let out = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => (out += chunk));
-    child.stderr.resume();
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       reject(new Error(`helper did not exit within ${ms} ms`));
@@ -192,6 +195,9 @@ try {
   check(result.code === 0, "stdio: exits 0 when stdin closes");
   check(existsSync(dataDir), "data dir: created with its parents");
 
+  console.log(
+    "(the next stderr line is expected: the helper refuses no arguments)",
+  );
   const noArgs = await runHelper(executable, [], []);
   check(noArgs.code === 64, "started without --data-dir: exits 64 at once");
 } catch (error) {
