@@ -12,7 +12,10 @@ import Testing
 
   static func store() throws -> (ClipStore, FakeBlobStore) {
     let blobs = FakeBlobStore()
-    return (try ClipStore.inMemory(blobs: blobs, now: { Date(timeIntervalSince1970: 1_800_000_000) }), blobs)
+    return (
+      try ClipStore.inMemory(blobs: blobs, now: { Date(timeIntervalSince1970: 1_800_000_000) }),
+      blobs
+    )
   }
 
   @Test func aTextClipOffersItsStoredBytes() throws {

@@ -49,7 +49,9 @@ import Testing
       expected: DragPlan(items: [DragItem(representations: [bytes(plain, "hello")])])),
     Case(
       name: "rich text keeps every type in pasteboard order", kind: .text, text: "hi",
-      stored: [inline(0, rtf, "{\\rtf1 hi}"), inline(0, html, "<b>hi</b>"), inline(0, plain, "hi")],
+      stored: [
+        inline(0, rtf, "{\\rtf1 hi}"), inline(0, html, "<b>hi</b>"), inline(0, plain, "hi"),
+      ],
       expected: DragPlan(items: [
         DragItem(representations: [
           bytes(rtf, "{\\rtf1 hi}"), bytes(html, "<b>hi</b>"), bytes(plain, "hi"),
@@ -65,7 +67,8 @@ import Testing
       name: "Tote's own-write marker is not offered; the source marker is", kind: .text,
       text: "hi",
       stored: [
-        inline(0, plain, "hi"), inline(0, .toteOwnWrite, ""), inline(0, .source, "com.example.notes"),
+        inline(0, plain, "hi"), inline(0, .toteOwnWrite, ""),
+        inline(0, .source, "com.example.notes"),
       ],
       expected: DragPlan(items: [
         DragItem(representations: [bytes(plain, "hi"), bytes(.source, "com.example.notes")])

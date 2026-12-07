@@ -80,9 +80,10 @@ import os
     #expect(writers.count == 2)
     let offers = writers.compactMap { ($0 as? ShelfDragWriter)?.offer }
     #expect(offers.count == 2)
-    #expect(offers.map { $0.data(for: Self.pb(Self.fileURL)) } == [
-      Data("file:///Users/me/Report.pdf".utf8), Data("file:///Users/me/Notes.txt".utf8),
-    ])
+    #expect(
+      offers.map { $0.data(for: Self.pb(Self.fileURL)) } == [
+        Data("file:///Users/me/Report.pdf".utf8), Data("file:///Users/me/Notes.txt".utf8),
+      ])
   }
 
   @Test func aColourOffersAnNSColor() throws {
@@ -205,14 +206,16 @@ import os
 
   @Test func aClipWithNothingToDragDoesNotStart() {
     let launcher = FakeDragLauncher()
-    let drag = ShelfDrag(source: FakeDragSource(plans: [:]), files: FakeDragFiles(), launcher: launcher)
+    let drag = ShelfDrag(
+      source: FakeDragSource(plans: [:]), files: FakeDragFiles(), launcher: launcher)
     #expect(!drag.start(Self.card, grabbedAt: .zero, resources: ShelfFixtures.resources))
     #expect(launcher.launches.isEmpty)
   }
 
   @Test func aStoreErrorDoesNotStart() {
     let launcher = FakeDragLauncher()
-    let drag = ShelfDrag(source: FakeDragSource(fails: true), files: FakeDragFiles(), launcher: launcher)
+    let drag = ShelfDrag(
+      source: FakeDragSource(fails: true), files: FakeDragFiles(), launcher: launcher)
     #expect(!drag.start(Self.card, grabbedAt: .zero, resources: ShelfFixtures.resources))
     #expect(launcher.launches.isEmpty)
   }
@@ -220,9 +223,12 @@ import os
   @Test func aGrabOutsideTheCardIsKeptOnThePreview() {
     let launcher = FakeDragLauncher()
     let drag = ShelfDrag(
-      source: FakeDragSource(plans: [7: DragPlan(items: [DragItem(representations: [Self.bytes(Self.plain, "x")])])]),
+      source: FakeDragSource(plans: [
+        7: DragPlan(items: [DragItem(representations: [Self.bytes(Self.plain, "x")])])
+      ]),
       files: FakeDragFiles(), launcher: launcher)
-    _ = drag.start(Self.card, grabbedAt: CGPoint(x: -20, y: 900), resources: ShelfFixtures.resources)
+    _ = drag.start(
+      Self.card, grabbedAt: CGPoint(x: -20, y: 900), resources: ShelfFixtures.resources)
     let scale = ShelfDragPreview.scale
     #expect(launcher.launches.first?.grab == CGPoint(x: 0, y: 172 * scale))
   }

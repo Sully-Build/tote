@@ -27,8 +27,12 @@ case .notchDemo:
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   let shelf: ShelfModel?
+  // Cards drag out of the demo shelf too (S13), from the same temp store.
+  var dragSource: StoreDragSource?
   do {
-    shelf = ShelfModel(source: StoreShelfSource(store: try DemoShelf.makeStore()))
+    let store = try DemoShelf.makeStore()
+    shelf = ShelfModel(source: StoreShelfSource(store: store))
+    dragSource = StoreDragSource(store: store)
   } catch {
     FileHandle.standardError.write(Data("ToteHelper: demo store failed, empty notch\n".utf8))
     shelf = nil
@@ -36,7 +40,8 @@ case .notchDemo:
   shelf?.onAction = { action in
     FileHandle.standardError.write(Data("ToteHelper demo: \(action)\n".utf8))
   }
-  let controller = NotchWindowController(shelf: shelf)
+  let controller = NotchWindowController(
+    shelf: shelf, resources: .live(dragSource: dragSource))
   controller.start()
   app.run()
 

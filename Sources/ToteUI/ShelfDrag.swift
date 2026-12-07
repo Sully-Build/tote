@@ -308,7 +308,8 @@ struct ShelfDragPreview: View {
     let size = resources.theme.cardSize
     ShelfCardView(card: card, isSelected: false, showsButtons: false, resources: resources)
       .scaleEffect(Self.scale, anchor: .topLeading)
-      .frame(width: size.width * Self.scale, height: size.height * Self.scale, alignment: .topLeading)
+      .frame(
+        width: size.width * Self.scale, height: size.height * Self.scale, alignment: .topLeading)
   }
 }
 
