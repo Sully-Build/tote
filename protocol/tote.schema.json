@@ -11,7 +11,8 @@
         { "$ref": "#/$defs/SettingsGetMessage" },
         { "$ref": "#/$defs/SettingsSetMessage" },
         { "$ref": "#/$defs/PasteboardRequestAccessMessage" },
-        { "$ref": "#/$defs/ActionsSetMessage" }
+        { "$ref": "#/$defs/ActionsSetMessage" },
+        { "$ref": "#/$defs/HistoryClearMessage" }
       ]
     },
     "HelperMessage": {
@@ -23,7 +24,8 @@
         { "$ref": "#/$defs/ActionEventMessage" },
         { "$ref": "#/$defs/ErrorEventMessage" },
         { "$ref": "#/$defs/PasteboardAccessMessage" },
-        { "$ref": "#/$defs/ActionsMessage" }
+        { "$ref": "#/$defs/ActionsMessage" },
+        { "$ref": "#/$defs/HistoryClearedMessage" }
       ]
     },
     "HelloMessage": {
@@ -122,6 +124,34 @@
         }
       },
       "required": ["type", "replyTo", "actions"]
+    },
+    "HistoryClearMessage": {
+      "description": "The user clicked Clear history in the host's settings (DESIGN.md decision 24). The helper deletes every clip that is not pinned or favourite, with its stored data, and empties <dataDir>/exports/ and <dataDir>/damaged/. Pinned and favourite clips and the categories stay. The helper answers with history.cleared whose replyTo is this id, or an event.error with code internal and that replyTo (no history is open, or the delete failed).",
+      "type": "object",
+      "properties": {
+        "type": { "const": "history.clear", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        }
+      },
+      "required": ["type", "id"]
+    },
+    "HistoryClearedMessage": {
+      "description": "The answer to history.clear: the history is cleared. A status with the new clipCount follows.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "history.cleared", "description": "Message type." },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the request this answers."
+        },
+        "deleted": {
+          "type": "integer",
+          "description": "How many clips were deleted. Pinned and favourite clips are kept and not counted."
+        }
+      },
+      "required": ["type", "replyTo", "deleted"]
     },
     "HostAction": {
       "description": "A command the host adds to clips in the notch, for example Send to chat. When the user picks it, the helper sends event.action with the clip. The action with id quick-note also runs from the quick note button in the shelf's top row (DESIGN.md decision 17); without one, that button is hidden.",
@@ -467,9 +497,19 @@
         "sourceApp": {
           "type": "string",
           "description": "Bundle id of the app the clip was copied from, if known."
+        },
+        "tags": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ClipTag" },
+          "description": "The auto-tags Tote found in the clip's content, in ClipTag order. Empty: none. Absent from a helper older than this field."
         }
       },
       "required": ["id", "kind", "paths"]
+    },
+    "ClipTag": {
+      "description": "An auto-tag, computed from a clip's content when it is copied (DESIGN.md decisions 4 and 7): error (an error message), stackTrace, terminalOutput (a shell prompt or command output), json, url, color, code. A clip can have several, for example a stack trace has error and stackTrace.",
+      "type": "string",
+      "enum": ["error", "stackTrace", "terminalOutput", "json", "url", "color", "code"]
     },
     "ClipKind": {
       "description": "What a clip holds.",

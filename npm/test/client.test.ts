@@ -643,6 +643,30 @@ test("a pasteboard request the helper refuses rejects with its code", async () =
   });
 });
 
+// Clear history (audit finding 1): the host's Settings button. The helper
+// decides what goes; the client only sends and waits.
+
+test("clearHistory sends history.clear and resolves with the number deleted", async () => {
+  const dataDir = dataDirWith({ clearedCount: 12 });
+  const tote = start(dataDir);
+  assert.equal(await tote.clearHistory(), 12);
+  assert.deepEqual(
+    readLog(dataDir)
+      .filter((entry) => entry.event === "received")
+      .map((entry) => entry.type),
+    ["history.clear"],
+  );
+});
+
+test("a clear the helper refuses rejects with its code", async () => {
+  const tote = start(dataDirWith({ refuseClear: true }));
+  await assert.rejects(tote.clearHistory(), {
+    name: "ToteError",
+    code: "internal",
+    message: "no clip history is open",
+  });
+});
+
 test("an answer of the wrong kind rejects the request and is reported", async () => {
   const tote = start(dataDirWith({ answerGetWithPasteboardAccess: true }));
   await running(tote);

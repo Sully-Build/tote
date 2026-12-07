@@ -41,6 +41,15 @@
     "message": { "type": "event.error", "code": "teapot", "message": "x" }
   },
   {
+    "name": "unknown clip tag",
+    "direction": "helper",
+    "message": {
+      "type": "event.action",
+      "actionId": "send-to-chat",
+      "clip": { "id": "c1", "kind": "text", "paths": [], "tags": ["stack-trace"] }
+    }
+  },
+  {
     "name": "missing field in a nested object",
     "direction": "helper",
     "message": {

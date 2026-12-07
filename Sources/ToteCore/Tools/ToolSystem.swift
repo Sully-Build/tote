@@ -51,6 +51,9 @@ public struct PickedColor: Sendable, Equatable {
   /// return soon (`nil` or `CancellationError`): `ShelfTools` cancels it at
   /// its time limit and waits for it to end.
   func captureArea() async throws -> Data?
+  /// Ends a selection still on screen, now. The helper calls it as it
+  /// exits, so a crosshair never outlives the helper with no owner.
+  func stop()
 }
 
 /// Whether Tote has already asked macOS for Screen Recording. Kept across

@@ -186,6 +186,9 @@ import ToteCore
     let open = Set(panels.keys.filter { model.phase(on: $0) == .open })
     if !open.subtracting(openScreens).isEmpty {
       shelf?.opened()
+    } else if open.isEmpty && !openScreens.isEmpty {
+      // Drops the pages scrolled to; later copies only mark it stale.
+      shelf?.closed()
     }
     openScreens = open
     // The shelf's expand button decides the size (S12); the notch follows.

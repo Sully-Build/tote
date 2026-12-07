@@ -29,6 +29,7 @@ extension ToteProtocol {
     case settingsSet(SettingsSetMessage)
     case pasteboardRequestAccess(PasteboardRequestAccessMessage)
     case actionsSet(ActionsSetMessage)
+    case historyClear(HistoryClearMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -45,6 +46,8 @@ extension ToteProtocol {
         self = .pasteboardRequestAccess(try PasteboardRequestAccessMessage(from: decoder))
       case ActionsSetMessage.messageType:
         self = .actionsSet(try ActionsSetMessage(from: decoder))
+      case HistoryClearMessage.messageType:
+        self = .historyClear(try HistoryClearMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HostMessage type")
@@ -61,6 +64,8 @@ extension ToteProtocol {
         try message.encode(to: encoder)
       case .actionsSet(let message):
         try message.encode(to: encoder)
+      case .historyClear(let message):
+        try message.encode(to: encoder)
       }
     }
   }
@@ -74,6 +79,7 @@ extension ToteProtocol {
     case eventError(ErrorEventMessage)
     case pasteboardAccess(PasteboardAccessMessage)
     case actions(ActionsMessage)
+    case historyCleared(HistoryClearedMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -96,6 +102,8 @@ extension ToteProtocol {
         self = .pasteboardAccess(try PasteboardAccessMessage(from: decoder))
       case ActionsMessage.messageType:
         self = .actions(try ActionsMessage(from: decoder))
+      case HistoryClearedMessage.messageType:
+        self = .historyCleared(try HistoryClearedMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HelperMessage type")
@@ -117,6 +125,8 @@ extension ToteProtocol {
       case .pasteboardAccess(let message):
         try message.encode(to: encoder)
       case .actions(let message):
+        try message.encode(to: encoder)
+      case .historyCleared(let message):
         try message.encode(to: encoder)
       }
     }
@@ -411,6 +421,90 @@ extension ToteProtocol {
       try container.encode(Self.messageType, forKey: .type)
       try container.encode(replyTo, forKey: .replyTo)
       try container.encode(actions, forKey: .actions)
+    }
+  }
+
+  /// The user clicked Clear history in the host's settings (DESIGN.md decision
+  /// 24). The helper deletes every clip that is not pinned or favourite, with its
+  /// stored data, and empties <dataDir>/exports/ and <dataDir>/damaged/. Pinned
+  /// and favourite clips and the categories stay. The helper answers with
+  /// history.cleared whose replyTo is this id, or an event.error with code
+  /// internal and that replyTo (no history is open, or the delete failed).
+  public struct HistoryClearMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "history.clear"
+
+    /// Request id chosen by the host, unique while the request is open.
+    public var id: String
+
+    /// Creates a `HistoryClearMessage` from its fields.
+    public init(id: String) {
+      self.id = id
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case id
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type history.clear")
+      }
+      self.id = try container.decode(String.self, forKey: .id)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(id, forKey: .id)
+    }
+  }
+
+  /// The answer to history.clear: the history is cleared. A status with the new
+  /// clipCount follows.
+  public struct HistoryClearedMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "history.cleared"
+
+    /// The id of the request this answers.
+    public var replyTo: String
+
+    /// How many clips were deleted. Pinned and favourite clips are kept and not
+    /// counted.
+    public var deleted: Int
+
+    /// Creates a `HistoryClearedMessage` from its fields.
+    public init(replyTo: String, deleted: Int) {
+      self.replyTo = replyTo
+      self.deleted = deleted
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case replyTo
+      case deleted
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type history.cleared")
+      }
+      self.replyTo = try container.decode(String.self, forKey: .replyTo)
+      self.deleted = try container.decode(Int.self, forKey: .deleted)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(replyTo, forKey: .replyTo)
+      try container.encode(deleted, forKey: .deleted)
     }
   }
 
@@ -1228,15 +1322,21 @@ extension ToteProtocol {
     /// Bundle id of the app the clip was copied from, if known.
     public var sourceApp: String?
 
+    /// The auto-tags Tote found in the clip's content, in ClipTag order. Empty:
+    /// none. Absent from a helper older than this field.
+    public var tags: [ClipTag]?
+
     /// Creates a `Clip` from its fields.
     public init(
-      id: String, kind: ClipKind, text: String? = nil, paths: [String], sourceApp: String? = nil
+      id: String, kind: ClipKind, text: String? = nil, paths: [String], sourceApp: String? = nil,
+      tags: [ClipTag]? = nil
     ) {
       self.id = id
       self.kind = kind
       self.text = text
       self.paths = paths
       self.sourceApp = sourceApp
+      self.tags = tags
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1245,6 +1345,7 @@ extension ToteProtocol {
       case text
       case paths
       case sourceApp
+      case tags
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1254,6 +1355,7 @@ extension ToteProtocol {
       self.text = try container.decodeIfPresent(String.self, forKey: .text)
       self.paths = try container.decode([String].self, forKey: .paths)
       self.sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)
+      self.tags = try container.decodeIfPresent([ClipTag].self, forKey: .tags)
       guard (self.text?.utf16.count ?? 0) <= 16_384 else {
         throw DecodingError.dataCorruptedError(
           forKey: .text, in: container, debugDescription: "longer than 16384 UTF-16 code units")
@@ -1274,7 +1376,22 @@ extension ToteProtocol {
       try container.encodeIfPresent(text, forKey: .text)
       try container.encode(paths, forKey: .paths)
       try container.encodeIfPresent(sourceApp, forKey: .sourceApp)
+      try container.encodeIfPresent(tags, forKey: .tags)
     }
+  }
+
+  /// An auto-tag, computed from a clip's content when it is copied (DESIGN.md
+  /// decisions 4 and 7): error (an error message), stackTrace, terminalOutput (a
+  /// shell prompt or command output), json, url, color, code. A clip can have
+  /// several, for example a stack trace has error and stackTrace.
+  public enum ClipTag: String, CaseIterable, Codable, Equatable, Sendable {
+    case error
+    case stackTrace
+    case terminalOutput
+    case json
+    case url
+    case color
+    case code
   }
 
   /// What a clip holds.

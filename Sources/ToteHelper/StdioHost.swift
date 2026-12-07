@@ -46,11 +46,6 @@ import ToteCore
     }
   }
 
-  /// Sends the status if it changed since the last one sent.
-  func refreshStatus() {
-    send(session.refreshStatus())
-  }
-
   private func handle(_ items: [LineBuffer.Item]) {
     for item in items {
       send(session.receive(item))

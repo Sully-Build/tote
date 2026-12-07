@@ -45,7 +45,9 @@ public enum ShelfTool: Sendable, Hashable, CaseIterable {
 /// writes the clipboard or sends keys itself: S8 pastes and copies, and
 /// closes the notch after a paste (`NotchModel.didPaste`).
 public enum ShelfAction: Sendable, Hashable {
-  case paste(Clip.ID)
+  /// `as` is the card menu's "Paste As" pick (audit finding 2); every
+  /// other paste is `.original`.
+  case paste(Clip.ID, as: PasteVariant = .original)
   case copy(Clip.ID)
   case tool(ShelfTool)
   /// The user picked a host action on a clip (S16): the helper sends
@@ -163,6 +165,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
   @ObservationIgnored private var noticeLedger: (any NoticeLedger)?
+  /// Cards built since start, so tests can see what a reload costs.
+  @ObservationIgnored private(set) var cardsBuilt = 0
 
   /// `preview` reads the preview panel's details; without one, a source
   /// that is also a `ClipPreviewSource` (the store's) serves both.
@@ -196,8 +200,28 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
   }
 
+  /// The notch closed. Keeps only the first page, so the cards the user
+  /// scrolled to do not stay in memory, and stops any load still running,
+  /// which would put the dropped pages back. Without this, every later copy
+  /// in any app reloaded and rebuilt all those cards on the main actor
+  /// (audit finding 4: about 177 ms at 10,000 cards). The first page stays,
+  /// so the next open shows cards at once while it loads again; `refresh()`
+  /// keeps that page true to the store while closed.
+  public func closed() {
+    generation += 1
+    loadingMore = false
+    next = nil
+    guard items.count > Self.pageSize else { return }
+    items.removeSubrange(Self.pageSize...)
+    entries.removeSubrange(Self.pageSize...)
+    followEntries(keepSelection: true)
+  }
+
   /// Loads again and keeps the selected card if it is still there. Call it
   /// when the history changes under the shelf (a new copy, a deletion).
+  /// It reloads every loaded card, which after `closed()` is one page; it
+  /// still runs while closed, or a Clear history or sweep made then would
+  /// show the deleted clips again on the next open (review round 1).
   public func refresh() {
     reload(keepSelection: true)
   }
@@ -288,10 +312,31 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
   }
 
+  /// A refresh (`keepSelection`) reuses the card of every item that did not
+  /// change: a copy made with the shelf open must not rebuild the thousands
+  /// of cards the user scrolled to.
   private func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
+    var known: [Clip.ID: (item: ShelfItem, card: ShelfCard)] = [:]
+    if keepSelection {
+      known.reserveCapacity(self.items.count)
+      for (item, entry) in zip(self.items, entries) { known[item.clip.id] = (item, entry.card) }
+    }
     self.items = items
     self.next = next
-    let entries = Self.entries(for: items, slots: slots, now: now(), calendar: calendar)
+    var built = 0
+    let entries = Self.entries(
+      for: items, slots: slots, now: now(), calendar: calendar,
+      reusing: { item, now, slot in
+        guard let old = known[item.clip.id], old.item == item,
+          old.card.shortcut == slot?.label,
+          old.card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
+        else {
+          built += 1
+          return nil
+        }
+        return old.card
+      })
+    cardsBuilt += built
     self.entries = entries
     followEntries(keepSelection: keepSelection)
   }
@@ -308,6 +353,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
     items += added
     self.next = next
+    cardsBuilt += added.count
     entries += Self.entries(
       for: added, after: lastDay, slots: slots, now: now, calendar: calendar)
     followEntries(keepSelection: true)
@@ -337,17 +383,20 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The cards of `items` in order, with a day header on the first card of
   /// each day. Plain and synchronous, so its cost can be measured alone.
   /// `after` is the day of the card before the first item, so a page that
-  /// goes on with that day gets no second header.
+  /// goes on with that day gets no second header. `reusing` returns a card
+  /// already built for the item, or `nil` to build one.
   nonisolated static func entries(
     for items: [ShelfItem], after previousDay: ShelfSectionDay? = nil,
-    slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar
+    slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar,
+    reusing: (ShelfItem, Date, QuickPasteSlot?) -> ShelfCard? = { _, _, _ in nil }
   ) -> [ShelfEntry] {
     var entries: [ShelfEntry] = []
     entries.reserveCapacity(items.count)
     var day = previousDay
     for item in items {
       let itemDay = ShelfSectionDay(for: item.clip.copiedAt, now: now, calendar: calendar)
-      let card = ShelfCard(item, now: now, slot: slots[item.clip.id])
+      let slot = slots[item.clip.id]
+      let card = reusing(item, now, slot) ?? ShelfCard(item, now: now, slot: slot)
       entries.append(ShelfEntry(card: card, sectionTitle: itemDay == day ? nil : itemDay.title))
       day = itemDay
     }
@@ -542,14 +591,25 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   /// An entry of a card's right-click menu (`ShelfCardMenu.items`). A host
   /// entry goes through `pick`, so its guard holds for menus too; the
-  /// dividers and the Categories submenu do nothing here.
+  /// dividers and the Paste As and Categories submenus do nothing here.
   public func choose(_ item: ShelfCardMenu.Item, on id: Clip.ID) {
     switch item {
     case .host(let action): pick(action.id, on: id)
     case .pin: togglePin(id)
     case .favourite: toggleFavourite(id)
-    case .divider, .categories: break
+    case .divider, .pasteAs, .categories: break
     }
+  }
+
+  /// A pick in the card's "Paste As" submenu. Pastes nothing for a variant
+  /// the card does not offer, or while the notice hides the cards: the same
+  /// guard as a host action (`pick`).
+  public func paste(_ id: Clip.ID, as variant: PasteVariant) {
+    guard notice == nil, let card = entries.first(where: { $0.id == id })?.card,
+      ShelfCardMenu.PasteOption.offered(for: card.kind).contains(where: { $0.variant == variant })
+    else { return }
+    select(id)
+    onAction?(.paste(id, as: variant))
   }
 
   // MARK: - Notice (S16)

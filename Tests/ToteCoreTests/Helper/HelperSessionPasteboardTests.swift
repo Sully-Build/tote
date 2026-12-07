@@ -48,6 +48,29 @@ import Testing
       ])
   }
 
+  // MARK: history.clear (audit finding 1)
+
+  /// The answer comes later, from the pipeline's worker, so the session
+  /// returns nothing now and the handler sends it.
+  @Test func clearHistoryGoesToItsHandlerAndAnswersLater() {
+    let session = makeSession()
+    var requests: [String] = []
+    session.onClearHistory = { requests.append($0.id) }
+
+    #expect(session.receive(line(#"{"type":"history.clear","id":"r3"}"#)) == [])
+    #expect(requests == ["r3"])
+  }
+
+  @Test func withoutAHistoryClearHistoryIsAnInternalError() {
+    let session = makeSession()
+
+    #expect(
+      session.receive(line(#"{"type":"history.clear","id":"r4"}"#)) == [
+        .eventError(
+          P.ErrorEventMessage(code: .internal, message: "no clip history is open", replyTo: "r4"))
+      ])
+  }
+
   @Test func thePasteboardAccessAnswerIsOneLine() throws {
     let message = P.HelperMessage.pasteboardAccess(
       P.PasteboardAccessMessage(

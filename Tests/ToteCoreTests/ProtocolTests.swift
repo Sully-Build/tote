@@ -215,7 +215,8 @@ let expectedMessages: [String: AnyMessage] = [
           id: "c8",
           kind: .text,
           text: "naïve café \"quoted\" line one\nline two 東京 🧳 / \\",
-          paths: []
+          paths: [],
+          tags: [.error, .stackTrace]
         )
       )
     )
@@ -316,6 +317,9 @@ let expectedMessages: [String: AnyMessage] = [
           sourceApp: "com.apple.finder"))
     )
   ),
+  "history.clear": .host(.historyClear(ToteProtocol.HistoryClearMessage(id: "r9"))),
+  "history.cleared": .helper(
+    .historyCleared(ToteProtocol.HistoryClearedMessage(replyTo: "r9", deleted: 42))),
 ]
 
 @Suite struct ProtocolTests {

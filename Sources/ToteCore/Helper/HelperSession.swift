@@ -54,6 +54,13 @@ public final class HelperSession {
   public var onPasteboardRequestAccess:
     ((ToteProtocol.PasteboardRequestAccessMessage) -> ToteProtocol.HelperMessage)?
 
+  /// Runs `history.clear` (audit finding 1). The delete runs on the
+  /// pipeline's worker, so the handler sends the answer itself
+  /// (`history.cleared` or `event.error` with the request's id) when it is
+  /// done. While it is `nil` (`--headless`, or no store) the request fails at
+  /// once with an `internal` error.
+  public var onClearHistory: ((ToteProtocol.HistoryClearMessage) -> Void)?
+
   private let currentStatus: () -> ToteProtocol.Status
   private var lastStatus: ToteProtocol.Status?
 
@@ -96,11 +103,12 @@ public final class HelperSession {
       } catch {
         return [refusal(of: data, error)]
       }
-      return [handle(message)]
+      return handle(message).map { [$0] } ?? []
     }
   }
 
-  private func handle(_ message: ToteProtocol.HostMessage) -> ToteProtocol.HelperMessage {
+  /// The answer to send now, or `nil` when the handler answers later.
+  private func handle(_ message: ToteProtocol.HostMessage) -> ToteProtocol.HelperMessage? {
     switch message {
     case .settingsGet(let request):
       return .settings(ToteProtocol.SettingsMessage(replyTo: request.id, settings: settings))
@@ -132,6 +140,12 @@ public final class HelperSession {
         onActionsChange?(actions)
       }
       return .actions(ToteProtocol.ActionsMessage(replyTo: request.id, actions: actions))
+    case .historyClear(let request):
+      guard let onClearHistory else {
+        return error(.internal, "no clip history is open", replyTo: request.id)
+      }
+      onClearHistory(request)
+      return nil
     }
   }
 
@@ -187,6 +201,7 @@ public enum HelperOutput {
     case .eventError: ToteProtocol.ErrorEventMessage.messageType
     case .pasteboardAccess: ToteProtocol.PasteboardAccessMessage.messageType
     case .actions: ToteProtocol.ActionsMessage.messageType
+    case .historyCleared: ToteProtocol.HistoryClearedMessage.messageType
     }
   }
 

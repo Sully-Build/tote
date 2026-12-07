@@ -57,6 +57,18 @@ extension ClipStore {
 
   static let damagedFolderName = "damaged"
 
+  /// Removes the damaged database copy kept in `dataDir/damaged/` (Clear
+  /// history): it holds clipboard history the user asked to clear. No
+  /// folder is not an error.
+  public static func removeDamagedCopy(in dataDir: URL) throws {
+    let aside = dataDir.appendingPathComponent(damagedFolderName, isDirectory: true)
+    do {
+      try FileManager.default.removeItem(at: aside)
+    } catch CocoaError.fileNoSuchFile {
+      return
+    }
+  }
+
   private static func moveDamagedDatabaseAside(in dataDir: URL) throws {
     let files = FileManager.default
     let aside = dataDir.appendingPathComponent(damagedFolderName, isDirectory: true)

@@ -206,7 +206,8 @@
         "id": "c8",
         "kind": "text",
         "text": "naïve café \"quoted\" line one\nline two 東京 🧳 / \\",
-        "paths": []
+        "paths": [],
+        "tags": ["error", "stackTrace"]
       }
     }
   },
@@ -335,5 +336,15 @@
         "sourceApp": "com.apple.finder"
       }
     }
+  },
+  {
+    "name": "history.clear",
+    "direction": "host",
+    "message": { "type": "history.clear", "id": "r9" }
+  },
+  {
+    "name": "history.cleared",
+    "direction": "helper",
+    "message": { "type": "history.cleared", "replyTo": "r9", "deleted": 42 }
   }
 ]

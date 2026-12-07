@@ -32,10 +32,10 @@ extension ToteProtocol.Clip {
   /// encoder then refuses.
   public static func forHost(
     id: String, kind: ToteProtocol.ClipKind, text: String?, paths: [String],
-    sourceApp: String? = nil
+    sourceApp: String? = nil, tags: [ToteProtocol.ClipTag]? = nil
   ) -> Self {
     Self(
       id: id, kind: kind, text: text.map { WireText.cut($0) }, paths: paths,
-      sourceApp: sourceApp)
+      sourceApp: sourceApp, tags: tags)
   }
 }

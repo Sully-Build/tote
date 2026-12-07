@@ -2,7 +2,7 @@ import Foundation
 
 /// How a clip is pasted (DESIGN.md section 2: paste as plain text,
 /// uppercase, lowercase or capitalised).
-public enum PasteVariant: Sendable, CaseIterable {
+public enum PasteVariant: Sendable, Hashable, CaseIterable {
   case original, plainText, uppercase, lowercase, capitalised
 }
 

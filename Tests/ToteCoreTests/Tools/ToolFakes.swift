@@ -88,6 +88,13 @@ struct FakeCaptureError: Error {}
   /// Times the task of a held selection was cancelled. The contract: a
   /// cancel ends the selection (the real one ends `screencapture`).
   private(set) var cancels = 0
+  /// Times the helper ended a selection because it is exiting.
+  private(set) var stops = 0
+
+  func stop() {
+    stops += 1
+    finish(nil)
+  }
 
   var isSelecting: Bool { waiting != nil }
 

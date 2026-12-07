@@ -12,6 +12,8 @@ public enum PipelineEvent: Equatable, Sendable {
   /// or a pattern check. It was not stored.
   case skippedByRules(CopySkipReason)
   case swept(deleted: Int)
+  /// Clear history deleted this many clips (audit finding 1).
+  case cleared(deleted: Int)
   case failed(PipelineFailure)
 }
 
@@ -20,6 +22,8 @@ public enum PipelineEvent: Equatable, Sendable {
 public enum PipelineFailure: Equatable, Sendable {
   case store
   case sweep
+  /// Clear history could not delete the clips.
+  case clear
   /// A screenshot file could not be read (the user denied folder access,
   /// the file is gone or empty). Never the file name: users name
   /// screenshots after what they show.
@@ -173,6 +177,32 @@ public enum PipelineFailure: Equatable, Sendable {
         }
       },
       then: { [weak self] outcome in self?.finish(outcome) })
+  }
+
+  /// Clear history (DESIGN.md decision 24): `ClipStore.clearHistory()` on
+  /// the worker, so it runs after any copy still being stored and never
+  /// blocks the main thread. `also` runs on the worker after it (the helper
+  /// empties its exports and the damaged copy there). `done` gets the
+  /// number deleted, or `nil` when the delete failed, before the new count
+  /// goes out, so the host has its answer before the status.
+  public func clearHistory(
+    also: @escaping @Sendable () -> Void = {}, then done: @escaping @MainActor (Int?) -> Void
+  ) {
+    let store = self.store
+    worker.run(
+      { () -> Outcome in
+        defer { also() }
+        do {
+          let deleted = try store.clearHistory()
+          return Outcome(event: .cleared(deleted: deleted), count: try? store.clipCount())
+        } catch {
+          return Outcome(event: .failed(.clear), count: nil)
+        }
+      },
+      then: { [weak self] outcome in
+        if case .cleared(let deleted) = outcome.event { done(deleted) } else { done(nil) }
+        self?.finish(outcome)
+      })
   }
 
   func finish(_ outcome: Outcome) {

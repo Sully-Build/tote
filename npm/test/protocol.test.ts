@@ -150,6 +150,7 @@ const hostExpected: Record<string, HostMessage> = {
       theme: {},
     },
   },
+  "history.clear": { type: "history.clear", id: "r9" },
 };
 
 const helperExpected: Record<string, HelperMessage> = {
@@ -193,7 +194,13 @@ const helperExpected: Record<string, HelperMessage> = {
   "event.action with text": {
     type: "event.action",
     actionId: "quick-note",
-    clip: { id: "c8", kind: "text", text: 'naïve café "quoted" line one\nline two 東京 🧳 / \\', paths: [] },
+    clip: {
+      id: "c8",
+      kind: "text",
+      text: 'naïve café "quoted" line one\nline two 東京 🧳 / \\',
+      paths: [],
+      tags: ["error", "stackTrace"],
+    },
   },
   "event.action with text at the limit": {
     type: "event.action",
@@ -237,6 +244,7 @@ const helperExpected: Record<string, HelperMessage> = {
       sourceApp: "com.apple.finder",
     },
   },
+  "history.cleared": { type: "history.cleared", replyTo: "r9", deleted: 42 },
 };
 
 function decode(fixture: Fixture): HostMessage | HelperMessage {
