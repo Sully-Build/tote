@@ -375,6 +375,17 @@ test("a helper that never says hello is killed and restarted", async () => {
   await until(() => !isAlive(firstPid));
 });
 
+test("a helper that closed its stdin does not crash the host on write", async () => {
+  // Without an "error" listener on the child's stdin, EPIPE here would be
+  // an uncaught exception in the host process (and fail this test run).
+  const tote = start(dataDirWith({ closeStdin: true }), {
+    timing: { requestTimeoutMs: 300 },
+  });
+  await running(tote);
+  await assert.rejects(tote.getSettings(), { code: "timedOut" });
+  await assert.rejects(tote.getSettings(), { code: "timedOut" });
+});
+
 test("a request the helper never answers times out", async () => {
   const tote = start(dataDirWith({ ignoreRequests: true }), {
     timing: { requestTimeoutMs: 200 },

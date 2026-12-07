@@ -375,18 +375,20 @@ class ToteClient implements Tote {
     run.done = true;
     clearTimeout(run.helloTimer);
     for (const [id, pending] of this.#pending) {
-      if (pending.sent)
+      if (pending.sent) {
         this.#settle(
           id,
           new ToteError("helperExited", "the helper exited before it answered"),
         );
+      }
     }
     if (this.#state === "stopped" || run !== this.#run) return;
     if (
       run.helloAt !== undefined &&
       Date.now() - run.helloAt >= this.#timing.stableMs
-    )
+    ) {
       this.#failures = 0;
+    }
     const delays = this.#timing.backoffMs;
     const delay = delays[Math.min(this.#failures, delays.length - 1)] ?? 0;
     this.#failures += 1;

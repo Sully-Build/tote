@@ -10,6 +10,7 @@
 // so tests can check what the helper saw.
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   readFileSync,
   writeFileSync,
@@ -43,6 +44,11 @@ export interface FakeScenario {
   ignoreStdinClose?: boolean;
   /** Ignore SIGTERM too (tests the client's SIGKILL). */
   ignoreSigterm?: boolean;
+  /**
+   * Close stdin right after hello but keep running, so the host's next
+   * write fails with EPIPE.
+   */
+  closeStdin?: boolean;
   /** Exit with code 1 when a request arrives, before answering it. */
   exitOnRequest?: boolean;
 }
@@ -118,25 +124,34 @@ if (!scenario.silent) {
   if (run <= (scenario.crashRuns ?? 0)) process.exit(1);
 }
 
-let buffered = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk: string) => {
-  buffered += chunk;
-  let newline = buffered.indexOf("\n");
-  while (newline !== -1) {
-    handle(buffered.slice(0, newline));
-    buffered = buffered.slice(newline + 1);
-    newline = buffered.indexOf("\n");
-  }
-});
-process.stdin.on("end", () => {
-  log({ event: "stdin-closed" });
-  if (scenario.ignoreStdinClose) {
-    setInterval(() => {}, 1000); // stay alive until a signal
-  } else {
-    process.exit(0);
-  }
-});
+if (scenario.closeStdin) {
+  closeSync(0); // the pipe's only read end: the host's writes now fail
+  setInterval(() => {}, 1000); // stay alive until a signal
+} else {
+  readStdin();
+}
+
+function readStdin(): void {
+  let buffered = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    buffered += chunk;
+    let newline = buffered.indexOf("\n");
+    while (newline !== -1) {
+      handle(buffered.slice(0, newline));
+      buffered = buffered.slice(newline + 1);
+      newline = buffered.indexOf("\n");
+    }
+  });
+  process.stdin.on("end", () => {
+    log({ event: "stdin-closed" });
+    if (scenario.ignoreStdinClose) {
+      setInterval(() => {}, 1000); // stay alive until a signal
+    } else {
+      process.exit(0);
+    }
+  });
+}
 
 function handle(line: string): void {
   let message;
