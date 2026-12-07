@@ -20,6 +20,17 @@ public struct ShelfPage: Sendable, Equatable {
 public protocol ShelfSource: Sendable {
   func page(_ query: SearchQuery, limit: Int, after cursor: SearchCursor?) async throws
     -> ShelfPage
+  /// R14d: the ids of the clips that match `query`, newest first, from just
+  /// after `cursor` down to and including the clip at `end` (to the end of
+  /// the history when `nil`). Ids only, no text and no card extras: a
+  /// refresh checks the cards the user scrolled to with this, so a copy
+  /// while 10,000 cards are loaded reads one page of clips, not 10,000.
+  func ids(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+    async throws -> [Clip.ID]
+  /// R14d: the items of these clips, read as `page` reads them (the text
+  /// prefix the card reads, the card extras). A clip that is gone is left
+  /// out; the order is not kept.
+  func items(_ ids: [Clip.ID]) async throws -> [ShelfItem]
   /// Ids of the newest clips of the whole history, for the `^⌘N` badges.
   func newest(limit: Int) async throws -> [Clip.ID]
   func categories() async throws -> [ClipCategory]
@@ -55,6 +66,19 @@ public struct StoreShelfSource: ShelfSource {
       query, limit: limit, after: cursor, textPrefix: ShelfCard.scanLimit)
     let items = try store.shelfItems(for: page.clips, fileNameLimit: Self.fileNameLimit)
     return ShelfPage(items: items, next: page.next)
+  }
+
+  @concurrent
+  public func ids(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+    async throws -> [Clip.ID]
+  {
+    try store.searchIDs(query, after: cursor, through: end)
+  }
+
+  @concurrent
+  public func items(_ ids: [Clip.ID]) async throws -> [ShelfItem] {
+    let clips = try store.clips(ids: ids, textPrefix: ShelfCard.scanLimit)
+    return try store.shelfItems(for: clips, fileNameLimit: Self.fileNameLimit)
   }
 
   @concurrent

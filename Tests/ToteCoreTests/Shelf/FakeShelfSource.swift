@@ -31,6 +31,13 @@ final class FakeShelfSource: ShelfSource {
     /// first file.
     var images: [Clip.ID: ShelfImage] = [:]
     var firstFiles: [Clip.ID: URL] = [:]
+    /// R14d: clips the source handed out with their text (pages and
+    /// `items`), and ids handed out alone (`ids`).
+    var itemsRead = 0
+    var idsRead = 0
+    /// R14d review 1: `items` calls wait until `releaseItems()`.
+    var holdingItems = false
+    var heldItems: [CheckedContinuation<Void, Never>] = []
   }
 
   /// A write the shelf asked for, in order (S12).
@@ -62,10 +69,20 @@ final class FakeShelfSource: ShelfSource {
   /// Every query the shelf sent, in order.
   var queries: [SearchQuery] { state.withLock { $0.queries } }
 
+  /// R14d: how many clips the source read with their text and card
+  /// extras (every page and `items` call), and how many ids it read alone.
+  var itemsRead: Int { state.withLock { $0.itemsRead } }
+  var idsRead: Int { state.withLock { $0.idsRead } }
+
   /// Every page call, in the order it reached the source, with its cursor.
   var calls: [(query: SearchQuery, cursor: SearchCursor?)] { state.withLock { $0.calls } }
 
   func set(clips: [Clip]) { state.withLock { $0.clips = clips } }
+  /// A store change made outside the shelf (a copy, a sweep, Clear
+  /// history), R14d.
+  func changeClips(_ change: (inout [Clip]) -> Void) {
+    state.withLockUnchecked { change(&$0.clips) }
+  }
   func set(categories: [ClipCategory]) { state.withLock { $0.categories = categories } }
   func add(_ clip: Clip.ID, to category: ClipCategory.ID) {
     state.withLock { _ = $0.members[category, default: []].insert(clip) }
@@ -79,6 +96,15 @@ final class FakeShelfSource: ShelfSource {
   var categoryList: [ClipCategory] { state.withLock { $0.categories } }
   func members(of category: ClipCategory.ID) -> Set<Clip.ID> {
     state.withLock { $0.members[category] ?? [] }
+  }
+  /// Every clip that matches `query`, newest first, as paging to the end
+  /// would show them. Not counted as a read (R14d tests use it as the
+  /// expected answer).
+  func ordered(_ query: SearchQuery = SearchQuery()) -> [Clip] {
+    state.withLock { state in
+      state.clips.filter { Self.matches($0, query, state.members) }
+        .sorted { ($0.copiedAt, $0.id) > ($1.copiedAt, $1.id) }
+    }
   }
   func clip(_ id: Clip.ID) -> Clip? { state.withLock { $0.clips.first { $0.id == id } } }
 
@@ -149,15 +175,79 @@ final class FakeShelfSource: ShelfSource {
     }
     let slice = Array(sorted[start...].prefix(limit))
     let hasMore = start + slice.count < sorted.count
+    state.withLock { $0.itemsRead += slice.count }
     return ShelfPage(
-      items: slice.map { clip in
-        ShelfItem(
-          clip: clip, image: images[clip.id],
-          categoryIDs: categories.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
-            .map(\.id).filter { members[$0]?.contains(clip.id) == true },
-          firstFileURL: firstFiles[clip.id])
-      },
+      items: slice.map { Self.item($0, members, categories, images, firstFiles) },
       next: hasMore ? slice.last.map(SearchCursor.init(after:)) : nil)
+  }
+
+  private static func item(
+    _ clip: Clip, _ members: [ClipCategory.ID: Set<Clip.ID>], _ categories: [ClipCategory],
+    _ images: [Clip.ID: ShelfImage], _ firstFiles: [Clip.ID: URL]
+  ) -> ShelfItem {
+    ShelfItem(
+      clip: clip, image: images[clip.id],
+      categoryIDs: categories.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+        .map(\.id).filter { members[$0]?.contains(clip.id) == true },
+      firstFileURL: firstFiles[clip.id])
+  }
+
+  func ids(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+    async throws -> [Clip.ID]
+  {
+    try state.withLockUnchecked { state in
+      if state.failing { throw Failure() }
+      let ids = state.clips
+        .filter { clip in
+          Self.matches(clip, query, state.members)
+            && (clip.copiedAt, clip.id) < (cursor.copiedAt, cursor.id)
+            && end.map { (clip.copiedAt, clip.id) >= ($0.copiedAt, $0.id) } ?? true
+        }
+        .sorted { ($0.copiedAt, $0.id) > ($1.copiedAt, $1.id) }
+        .map(\.id)
+      state.idsRead += ids.count
+      return ids
+    }
+  }
+
+  /// From now on, `items` calls wait until `releaseItems()`.
+  func holdItems() { state.withLock { $0.holdingItems = true } }
+
+  func waitForHeldItems(_ count: Int) async {
+    while state.withLock({ $0.heldItems.count }) < count {
+      await Task.yield()
+    }
+  }
+
+  func releaseItems() {
+    let held = state.withLock { state in
+      defer {
+        state.heldItems.removeAll()
+        state.holdingItems = false
+      }
+      return state.heldItems
+    }
+    for continuation in held { continuation.resume() }
+  }
+
+  func items(_ ids: [Clip.ID]) async throws -> [ShelfItem] {
+    await withCheckedContinuation { continuation in
+      let parked = state.withLock { state -> Bool in
+        guard state.holdingItems else { return false }
+        state.heldItems.append(continuation)
+        return true
+      }
+      if !parked { continuation.resume() }
+    }
+    return try state.withLockUnchecked { state in
+      if state.failing { throw Failure() }
+      let wanted = Set(ids)
+      let clips = state.clips.filter { wanted.contains($0.id) }
+      state.itemsRead += clips.count
+      return clips.map {
+        Self.item($0, state.members, state.categories, state.images, state.firstFiles)
+      }
+    }
   }
 
   func newest(limit: Int) async throws -> [Clip.ID] {
@@ -319,6 +409,13 @@ extension FakeShelfSource: ClipDeleteSource {
       state.writes.append(.restore(deleted.id))
       guard let (clip, categories) = state.trash.removeValue(forKey: deleted.id) else {
         throw ClipStoreError.clipNotFound(deleted.id)
+      }
+      // As the store: the same content copied again in the window gets
+      // back the pin and the star, under its own (new) id.
+      if let again = state.clips.firstIndex(where: { $0.contentHash == clip.contentHash }) {
+        state.clips[again].isPinned = state.clips[again].isPinned || clip.isPinned
+        state.clips[again].isFavourite = state.clips[again].isFavourite || clip.isFavourite
+        return state.clips[again].id
       }
       state.clips.append(clip)
       for category in categories { state.members[category, default: []].insert(clip.id) }

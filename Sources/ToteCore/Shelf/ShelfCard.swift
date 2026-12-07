@@ -125,17 +125,17 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   public let kind: ClipKind
   public let title: String
   /// "1 min ago".
-  public let age: String
+  public private(set) var age: String
   public let content: ShelfCardContent
   /// Bundle id, for the app icon.
   public let sourceAppID: String?
   public let sourceAppName: String?
   /// "^⌘3" for one of the 10 newest clips.
-  public let shortcut: String?
+  public private(set) var shortcut: String?
   public let isFavourite: Bool
   public let isPinned: Bool
   /// The categories the clip is in, in shelf order.
-  public let categoryIDs: [ClipCategory.ID]
+  public private(set) var categoryIDs: [ClipCategory.ID]
   /// The first file of a file card, whose picture the card shows (item
   /// R8). `nil` for every other kind.
   public let firstFileURL: URL?
@@ -223,6 +223,23 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
       title = item.fileNames.first.map(Self.cut) ?? "File"
       content = .files(count: max(item.fileCount, item.fileNames.count))
     }
+  }
+
+  /// This card as it reads at `now` with `slot`, in only the categories
+  /// that still exist (R14d). A refresh does not read the cards below the
+  /// first page again, and their clips' text, picture and files cannot
+  /// change under the same id; their age, badge and categories can (time
+  /// moves on, a new copy takes a badge, a category is deleted). A pin, a
+  /// star or a category the shelf sets is read again instead
+  /// (`ShelfModel.refresh(changed:)`).
+  func restamped(
+    copiedAt: Date, now: Date, slot: QuickPasteSlot?, categories: Set<ClipCategory.ID>
+  ) -> ShelfCard {
+    var card = self
+    card.age = RelativeTime.text(for: copiedAt, now: now)
+    card.shortcut = slot?.label
+    card.categoryIDs.removeAll { !categories.contains($0) }
+    return card
   }
 
   /// At most `scanLimit` unicode scalars, in whole characters. Counted in

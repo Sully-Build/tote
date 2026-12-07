@@ -191,6 +191,14 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// (`ShelfItem.keptOnShelf`): the card holds the only copy. Never build a
   /// card from these.
   var items: [ShelfItem] = []
+  /// The last page load said no page comes after the loaded cards, so a
+  /// refresh checks them down to the end of the history (R14d).
+  @ObservationIgnored private var loadedToEnd = false
+  /// Clips the shelf changed (a star, a pin, a category) that no refresh
+  /// has read again yet (R14d). Kept until a refresh that read them shows,
+  /// so a copy's refresh that replaces the star's refresh still reads the
+  /// starred card.
+  @ObservationIgnored private var changedIDs: Set<Clip.ID> = []
   /// Where each day section starts in `entries`, for the grid's arrows.
   @ObservationIgnored private var sectionStarts: [Int] = []
 
@@ -235,7 +243,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     self.now = now
     self.calendar = calendar
     self.preview = ShelfPreviewModel(source: previewSource ?? source as? any ClipPreviewSource)
-    preview.onCategoriesChanged = { [weak self] in self?.refresh() }
+    preview.onCategoriesChanged = { [weak self] id in self?.refresh(changed: [id]) }
   }
 
   // MARK: - Opening and loading
@@ -281,6 +289,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     if items.count > Self.pageSize {
       items.removeSubrange(Self.pageSize...)
       entries.removeSubrange(Self.pageSize...)
+      loadedToEnd = false
       followEntries(keepSelection: true)
     }
     // R14b: only the first cards' pictures stay while closed.
@@ -290,10 +299,24 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
 
   /// Loads again and keeps the selected card if it is still there. Call it
   /// when the history changes under the shelf (a new copy, a deletion).
-  /// It reloads every loaded card, which after `closed()` is one page; it
-  /// still runs while closed, or a Clear history or sweep made then would
-  /// show the deleted clips again on the next open (review round 1).
+  /// It still runs while closed, or a Clear history or sweep made then
+  /// would show the deleted clips again on the next open (review round 1).
+  ///
+  /// R14d: it reads only the first page again. The cards the user scrolled
+  /// to below it are checked by id (`ShelfSource.ids`) and keep their
+  /// place and their built card; a clip that is gone leaves, a clip put
+  /// back or never loaded in that range is read. Reloading every loaded
+  /// card after each copy cost about 80 MB of peak memory at 10,000 cards
+  /// (R14c).
   public func refresh() {
+    refresh(changed: [])
+  }
+
+  /// `refresh()` after the shelf wrote to these clips (a star, a pin, a
+  /// category): they are read again wherever they are, since a card below
+  /// the first page is otherwise not read.
+  func refresh(changed: Set<Clip.ID>) {
+    changedIDs.formUnion(changed)
     reload(keepSelection: true)
   }
 
@@ -328,9 +351,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     generation += 1
     let generation = generation
     let query = filter.query(searchText: searchText)
-    // A refresh reloads every card already loaded, so a new copy does not
-    // drop the pages the user scrolled to (and the selection with them).
-    let limit = keepSelection ? max(Self.pageSize, items.count) : Self.pageSize
+    // A refresh keeps the pages the user scrolled to (and the selection
+    // with them), but reads only the first page again (R14d): the cards
+    // below it are checked by id, down to the last loaded card (or to the
+    // end of the history, if the loads reached it).
+    let checksTail = keepSelection && items.count > Self.pageSize
+    let tailEnd = loadedToEnd ? nil : items.last.map { SearchCursor(after: $0.clip) }
+    let changed = changedIDs
     self.query = query
     // The old cursor belongs to the old query. Until the new first page
     // sets its own, no page load may start, or it would page the new query
@@ -343,10 +370,14 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
         async let categories = source.categories()
         let page =
           if let query {
-            try await source.page(query, limit: limit, after: nil)
+            try await source.page(query, limit: Self.pageSize, after: nil)
           } else {
             ShelfPage(items: [], next: nil)
           }
+        var tail: Tail?
+        if checksTail, let query, let first = page.next, generation == self.generation {
+          tail = try await self.tail(of: query, after: first, through: tailEnd, changed: changed)
+        }
         let (newestIDs, categoryList) = try await (newest, categories)
         guard generation == self.generation else { return }
         if case .category(let id) = self.filter, !categoryList.contains(where: { $0.id == id }) {
@@ -361,7 +392,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
         self.slots = QuickPasteSlot.slots(newestFirst: newestIDs)
         self.failed = false
         self.loaded = true
-        self.show(page.items, next: page.next, keepSelection: keepSelection)
+        self.changedIDs.subtract(changed)
+        if let tail {
+          self.show(
+            page.items, then: tail.ids, reread: tail.reread, next: tail.next, keepSelection: true)
+        } else {
+          self.show(page.items, next: page.next, keepSelection: keepSelection)
+        }
       } catch {
         guard generation == self.generation else { return }
         self.failed = true
@@ -369,6 +406,40 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
         self.show([], next: nil, keepSelection: false)
       }
     }
+  }
+
+  /// The cards below the first page, after a store change (R14d).
+  private struct Tail {
+    /// Every clip that matches, after the first page down to the loaded
+    /// end, newest first.
+    var ids: [Clip.ID]
+    /// The clips among them read again: not loaded before, or changed by
+    /// the shelf.
+    var reread: [ShelfItem]
+    /// Paging goes on from the old end.
+    var next: SearchCursor?
+  }
+
+  /// The ids from just after the first page (`first`) down to the last
+  /// loaded card (`end`; `nil`: the loads reached the end of the history),
+  /// and the few clips among them the shelf must read. `nil` when the
+  /// first page already reaches past the loaded cards, or when more clips
+  /// than a page are new there (many copies at once): the shelf then
+  /// starts again from the first page, as a new search does, rather than
+  /// read them all.
+  private func tail(
+    of query: SearchQuery, after first: SearchCursor, through end: SearchCursor?,
+    changed: Set<Clip.ID>
+  ) async throws -> Tail? {
+    if let end, (end.copiedAt, end.id) >= (first.copiedAt, first.id) { return nil }
+    let ids = try await source.ids(query, after: first, through: end)
+    let loaded = Set(items.map(\.clip.id))
+    let unread = ids.filter {
+      (!loaded.contains($0) || changed.contains($0)) && !deletedIDs.contains($0)
+    }
+    guard unread.count <= Self.pageSize else { return nil }
+    let reread = unread.isEmpty ? [] : try await source.items(unread)
+    return Tail(ids: ids, reread: reread, next: end)
   }
 
   private func loadMoreIfNear(_ id: Clip.ID) {
@@ -402,27 +473,65 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// A refresh (`keepSelection`) reuses the card of every item that did not
   /// change: a copy made with the shelf open must not rebuild the thousands
   /// of cards the user scrolled to.
-  func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
-    let items = deletedIDs.isEmpty ? items : items.filter { !deletedIDs.contains($0.clip.id) }
-    var known: [Clip.ID: (item: ShelfItem, card: ShelfCard)] = [:]
+  ///
+  /// `tail` (R14d): the ids of the cards below `items`, in order. A loaded
+  /// card keeps its card (only its age, badge and categories follow,
+  /// `ShelfCard.restamped`), a clip in `reread` gets its card from the new
+  /// item, and an id that is neither (deleted while the ids were read) is
+  /// left out. Kept items have no text, so none of these cards is built
+  /// from them.
+  func show(
+    _ items: [ShelfItem], then tail: [Clip.ID] = [], reread: [ShelfItem] = [],
+    next: SearchCursor?, keepSelection: Bool
+  ) {
+    var items = deletedIDs.isEmpty ? items : items.filter { !deletedIDs.contains($0.clip.id) }
+    // Where each loaded clip is, not a copy of it: with 10,000 cards
+    // loaded a dictionary of items and cards was about 5 MB more on every
+    // refresh (R14d).
+    let oldItems = self.items
+    let oldEntries = self.entries
+    var known: [Clip.ID: Int] = [:]
     if keepSelection {
-      known.reserveCapacity(self.items.count)
-      for (item, entry) in zip(self.items, entries) { known[item.clip.id] = (item, entry.card) }
+      known.reserveCapacity(oldItems.count)
+      for (index, item) in oldItems.enumerated() { known[item.clip.id] = index }
+    }
+    let categoryIDs = Set(categories.map(\.id))
+    var kept: Set<Clip.ID> = []
+    if !tail.isEmpty {
+      let fresh = Dictionary(
+        reread.map { ($0.clip.id, $0) }, uniquingKeysWith: { first, _ in first })
+      var shown = Set(items.map(\.clip.id))
+      for id in tail where !deletedIDs.contains(id) && shown.insert(id).inserted {
+        if let item = fresh[id] {
+          items.append(item)
+        } else if let index = known[id] {
+          var item = oldItems[index]
+          item.categoryIDs.removeAll { !categoryIDs.contains($0) }
+          items.append(item)
+          kept.insert(id)
+        }
+      }
     }
     self.items = items.map(\.keptOnShelf)
     self.next = next
+    loadedToEnd = next == nil
     var built = 0
     let entries = Self.entries(
       for: items, slots: slots, now: now(), calendar: calendar,
       reusing: { item, now, slot in
-        guard let old = known[item.clip.id], old.item == item.keptOnShelf,
-          old.card.shortcut == slot?.label,
-          old.card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
+        let index = known[item.clip.id]
+        if kept.contains(item.clip.id), let index {
+          return oldEntries[index].card.restamped(
+            copiedAt: item.clip.copiedAt, now: now, slot: slot, categories: categoryIDs)
+        }
+        guard let index, oldItems[index] == item.keptOnShelf,
+          oldEntries[index].card.shortcut == slot?.label,
+          oldEntries[index].card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
         else {
           built += 1
           return nil
         }
-        return old.card
+        return oldEntries[index].card
       })
     cardsBuilt += built
     self.entries = entries
@@ -442,6 +551,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     }
     items += added.map(\.keptOnShelf)
     self.next = next
+    loadedToEnd = next == nil
     cardsBuilt += added.count
     entries += Self.entries(
       for: added, after: lastDay, slots: slots, now: now, calendar: calendar)
@@ -675,7 +785,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     guard let card = entries.first(where: { $0.id == id })?.card else { return }
     run { [source] in
       try? await source.setFavourite(!card.isFavourite, clipID: id)
-      self.refresh()
+      self.refresh(changed: [id])
     }
   }
 
