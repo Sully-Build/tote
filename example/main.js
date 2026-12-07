@@ -42,6 +42,12 @@ app.whenReady().then(() => {
       { id: "log", label: "Log in example", types: ["any"] },
       { id: "quick-note", label: "Quick note", types: ["text", "image"] },
     ],
+    // R5: added the first time Tote sees each id, then the user's to rename,
+    // recolour or delete. Keep the ids the same in every release.
+    defaultCategories: [
+      { id: "example-prompts", name: "Prompts", color: "purple" },
+      { id: "example-reading-list", name: "Reading list", color: "green" },
+    ],
   });
   // The helper captures nothing until the host's first settings arrive (a
   // real host passes its saved settings to startTote). This example has none
