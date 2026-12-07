@@ -21,7 +21,7 @@ struct ShelfCardView: View {
   /// The card's menu, the one its right click opens (`ShelfCardCell`). The
   /// three dots open exactly this, so the two can never list different
   /// entries. No menu, no three dots.
-  var moreMenu: CardMenuContent? = nil
+  var moreMenu: CardMenuOpener? = nil
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
   var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
@@ -222,7 +222,7 @@ struct ShelfCardView: View {
             action: onFavourite)
         }
         if let more {
-          MoreButton { more }
+          MoreButton(menu: more)
         }
       }
       .modifier(RowBacking(isOn: !isFullBleed))
@@ -317,28 +317,26 @@ private struct CardButton: View {
   }
 }
 
-/// The three dots (R3): a SwiftUI `Menu` with the card's own menu content,
-/// so it opens the same menu as a right click, anchored at the button. An
-/// AppKit menu built here would be a second copy of the card menu that a
-/// new entry (R6's Delete) could miss. Opening it changes nothing and sends
-/// nothing; only a pick does, through the same `ShelfModel` calls as the
-/// right click. The menu does not activate Tote, so the app in front keeps
-/// focus (AGENTS rule 5).
-struct MoreButton<Content: View>: View {
+/// The three dots (R3): open the card's menu, Tote's own black menu (R4a),
+/// under the button. It takes the menu by type (`CardMenuOpener`), so it
+/// can only open this card's menu, the same one the right click opens
+/// (R3 review mutation MB). Opening changes nothing and sends nothing; only
+/// a pick does, through the same `ShelfModel` calls as the right click.
+/// The menu does not activate Tote, so the app in front keeps focus
+/// (AGENTS rule 5).
+struct MoreButton: View {
   static var symbol: String { "ellipsis" }
   static var help: String { "More" }
 
-  @ViewBuilder let content: () -> Content
+  let menu: CardMenuOpener
 
   var body: some View {
-    Menu(content: content) {
+    Button(action: menu.open) {
       CardButtonFace(symbol: Self.symbol, isVertical: true)
     }
-    // A plain button style draws the label as it is: the default menu
-    // style fades it (S16 saw that in a snapshot).
-    .menuStyle(.button)
     .buttonStyle(.plain)
-    .menuIndicator(.hidden)
+    // Where the menu opens: found by this card's id when it opens.
+    .background(MenuAnchorProbe(clipID: menu.id))
     .fixedSize()
     .help(Self.help)
     .accessibilityLabel(Self.help)

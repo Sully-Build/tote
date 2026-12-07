@@ -1,0 +1,183 @@
+import AppKit
+import SwiftUI
+import ToteCore
+
+/// The card menu's panels (item R4a): one small panel per open level, the
+/// top level at the anchor and each submenu beside its row.
+///
+/// Its own panels, not drawn inside the notch panel: the notch window is
+/// clear outside the shelf's shape and takes the mouse only on the shape
+/// (`NotchInteraction.acceptsMouse`), so a menu hanging below the shelf, or
+/// a submenu past its side, would let clicks fall through to the app
+/// underneath. A panel per level is exactly the size of its menu, so no
+/// clear part of it can catch a click meant for something else.
+///
+/// The panels are `NotchPanel`s: non-activating, so the app in front stays
+/// active (AGENTS.md rule 5). They may become key only while the shelf may
+/// (`NotchModel.allowsKey`, B1), and `holdsKeyFocus` counts them, so a
+/// paste waits for them like for the shelf panel.
+@MainActor final class ToteMenuWindows {
+  /// Shows or hides a panel. Tests pass one that does nothing, so no
+  /// window reaches the screen.
+  struct Presenter {
+    var show: @MainActor (NSWindow) -> Void
+    var hide: @MainActor (NSWindow) -> Void
+
+    static let screen = Presenter(
+      show: { $0.orderFrontRegardless() }, hide: { $0.orderOut(nil) })
+  }
+
+  private let presenter: Presenter
+  private let isKey: @MainActor (NSWindow) -> Bool
+  private(set) var panels: [NotchPanel] = []
+  private var contents: [ToteMenuContentView] = []
+  private(set) var shownCount = 0
+  /// Measured widths by level content, so a highlight change does not
+  /// measure again.
+  private var widths: [WidthKey: CGFloat] = [:]
+  /// Keys typed while a menu panel is key (after a click in it).
+  var onKeyFirst: ((ShelfKeyPress) -> Bool)?
+  var onEscape: (() -> Void)?
+
+  init(
+    presenter: Presenter = .screen,
+    isKey: @escaping @MainActor (NSWindow) -> Bool = { $0.isKeyWindow }
+  ) {
+    self.presenter = presenter
+    self.isKey = isKey
+  }
+
+  /// A menu panel is key: a Cmd+V posted now would reach Tote (B1).
+  var holdsKeyFocus: Bool { panels.contains { isKey($0) } }
+
+  /// Shows every open level and returns their frames, root first.
+  @discardableResult
+  func show(
+    _ levels: [ToteMenuLevel], anchor: CGRect, screen: CGRect, theme: ShelfTheme,
+    cornerRadius: CGFloat, allowsKey: Bool, onPress: @escaping (_ level: Int, _ row: Int) -> Void
+  ) -> [CGRect] {
+    let widths = levels.map { width(of: $0, theme: theme, cornerRadius: cornerRadius) }
+    let frames = ToteMenuLayout.frames(of: levels, widths: widths, anchor: anchor, screen: screen)
+    while panels.count < frames.count { addPanel() }
+    for (index, frame) in frames.enumerated() {
+      let panel = panels[index]
+      contents[index].update(
+        ToteMenuLevelView(
+          level: levels[index], theme: theme, cornerRadius: cornerRadius, width: frame.width))
+      contents[index].onPress = { row in onPress(index, row) }
+      panel.allowsKey = allowsKey
+      if panel.frame != frame { panel.setFrame(frame, display: true) }
+      presenter.show(panel)
+    }
+    for panel in panels.dropFirst(frames.count) { hidePanel(panel) }
+    shownCount = frames.count
+    return frames
+  }
+
+  func hide() {
+    for panel in panels { hidePanel(panel) }
+    shownCount = 0
+  }
+
+  private func hidePanel(_ panel: NotchPanel) {
+    panel.allowsKey = false
+    presenter.hide(panel)
+  }
+
+  private func addPanel() {
+    let panel = NotchPanel(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+    // Above the notch and its preview, which it may cover.
+    panel.level = NSWindow.Level(rawValue: panel.level.rawValue + 1)
+    // The menu takes the mouse everywhere on it, so a click never falls
+    // through to the shelf or the app below.
+    panel.ignoresMouseEvents = false
+    // A window shadow follows the panel's rounded black shape.
+    panel.hasShadow = true
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.onKeyFirst = { [weak self] press in self?.onKeyFirst?(press) ?? false }
+    panel.onEscape = { [weak self] in self?.onEscape?() }
+    let content = ToteMenuContentView(
+      level: ToteMenuLevelView(level: ToteMenuLevel(rows: []), theme: ShelfTheme(), cornerRadius: 0)
+    )
+    panel.contentView = content
+    panels.append(panel)
+    contents.append(content)
+  }
+
+  private struct WidthKey: Hashable {
+    let titles: [String]
+    let kinds: [ToteMenuRowKind]
+    let font: String?
+  }
+
+  private func width(of level: ToteMenuLevel, theme: ShelfTheme, cornerRadius: CGFloat) -> CGFloat {
+    let key = WidthKey(
+      titles: level.rows.map(\.title), kinds: level.rows.map(\.kind), font: theme.fontFamily)
+    if let known = widths[key] { return known }
+    let measured = Self.measure(level, theme: theme, cornerRadius: cornerRadius)
+    widths[key] = measured
+    return measured
+  }
+
+  /// The menu's own width, between the minimum and maximum widths (a long
+  /// category name is cut with "…").
+  static func measure(_ level: ToteMenuLevel, theme: ShelfTheme, cornerRadius: CGFloat) -> CGFloat {
+    let host = NSHostingView(
+      rootView: ToteMenuLevelView(level: level, theme: theme, cornerRadius: cornerRadius))
+    let width = host.fittingSize.width.rounded(.up)
+    return min(max(width, ToteMenuMetrics.minimumWidth), ToteMenuMetrics.maximumWidth)
+  }
+}
+
+/// What the three-dot button opens: this card's menu, and nothing else
+/// (R3 review mutation MB). A type, not a closure or a generic view, so
+/// the button cannot be handed a different menu without a type change. The
+/// right click opens the same menu through `ShelfModel.rightClick`.
+struct CardMenuOpener {
+  let model: ShelfModel
+  let id: Clip.ID
+
+  /// Opens the card menu at this card's three dots.
+  @MainActor func open() {
+    model.openCardMenu(for: id, at: .moreButton)
+  }
+}
+
+/// Marks where a card's three dots are, so the menu can open under them.
+/// It takes no clicks and draws nothing.
+struct MenuAnchorProbe: NSViewRepresentable {
+  let clipID: Clip.ID
+
+  func makeNSView(context: Context) -> MenuAnchorView {
+    let view = MenuAnchorView()
+    view.clipID = clipID
+    return view
+  }
+
+  func updateNSView(_ view: MenuAnchorView, context: Context) {
+    view.clipID = clipID
+  }
+}
+
+final class MenuAnchorView: NSView {
+  var clipID: Clip.ID = 0
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func isAccessibilityElement() -> Bool { false }
+
+  /// The three dots on the screen, if this view is in a window.
+  var screenFrame: CGRect? {
+    guard let window else { return nil }
+    return window.convertToScreen(convert(bounds, to: nil))
+  }
+
+  /// The probe of `clip` in a window's views, if that card shows.
+  static func find(_ clip: Clip.ID, in view: NSView?) -> MenuAnchorView? {
+    guard let view else { return nil }
+    if let probe = view as? MenuAnchorView, probe.clipID == clip { return probe }
+    for subview in view.subviews {
+      if let found = find(clip, in: subview) { return found }
+    }
+    return nil
+  }
+}

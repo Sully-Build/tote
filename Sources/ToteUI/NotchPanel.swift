@@ -15,6 +15,14 @@ final class NotchPanel: NSPanel {
   /// Any other key while the panel is key and no text field took it: the
   /// shelf's card row (`ShelfModel.handle`). Returns whether it used it.
   var onKey: ((ShelfKeyPress) -> Bool)?
+  /// Every key, before a text field or the card row sees it: the open card
+  /// menu takes all keys, and Ctrl+Return opens it (item R4a,
+  /// `ShelfModel.handleBeforeText`). Returns whether it used the key.
+  var onKeyFirst: ((ShelfKeyPress) -> Bool)?
+  /// A right click (or Control-click) at a screen point: the card under the
+  /// pointer opens Tote's card menu (item R4a). Returns whether it did; if
+  /// not, the click goes on (a chip's own menu).
+  var onRightClick: ((CGPoint) -> Bool)?
   /// Whether the panel may become key: only while its shelf is open
   /// (`NotchWindowController.apply`). A closed panel that could still take
   /// key would get it back from AppKit when another Tote panel orders out,
@@ -52,6 +60,28 @@ final class NotchPanel: NSPanel {
   override var canBecomeKey: Bool { allowsKey }
   override var canBecomeMain: Bool { false }
 
+  /// The first stop of every event in this window. Keys go to the card
+  /// menu before the search field's editor can take them, and a right
+  /// click opens Tote's menu instead of an AppKit one.
+  override func sendEvent(_ event: NSEvent) {
+    if Self.isRightClick(event),
+      onRightClick?(convertPoint(toScreen: event.locationInWindow)) == true
+    {
+      return
+    }
+    if event.type == .keyDown, let press = ShelfKeyPress(event: event),
+      onKeyFirst?(press) == true
+    {
+      return
+    }
+    super.sendEvent(event)
+  }
+
+  static func isRightClick(_ event: NSEvent) -> Bool {
+    event.type == .rightMouseDown
+      || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+  }
+
   override func cancelOperation(_ sender: Any?) {
     onEscape?()
   }
@@ -75,6 +105,7 @@ final class NotchPanel: NSPanel {
   /// (it is an accessory app), so nothing would give the search field its
   /// cut, copy, paste, select all and undo; they are sent here instead.
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if let press = ShelfKeyPress(event: event), onKeyFirst?(press) == true { return true }
     if let press = ShelfKeyPress(event: event), onKey?(press) == true { return true }
     if firstResponder is NSText, let action = Self.editAction(for: event) {
       return NSApp.sendAction(action, to: nil, from: self)

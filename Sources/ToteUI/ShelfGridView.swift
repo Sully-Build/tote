@@ -135,9 +135,10 @@ struct ShelfCardCell: View {
     )
   }
 
-  /// The card's one menu: the right click and the three dots (R3) both
-  /// open this.
-  var cardMenu: CardMenuContent { CardMenuContent(model: model, id: card.id) }
+  /// The card's one menu, Tote's own (R4a), for the three dots (R3). The
+  /// right click reaches the same `ShelfModel.openCardMenu` through the
+  /// panel (`NotchPanel.onRightClick`, the hovered card).
+  var cardMenu: CardMenuOpener { CardMenuOpener(model: model, id: card.id) }
 
   var body: some View {
     cardView
@@ -146,49 +147,10 @@ struct ShelfCardCell: View {
       .shelfCardDrag(card, resources: resources)
       .onHover { inside in model.hover(card.id, inside: inside) }
       .onAppear { model.cardAppeared(card.id) }
-      .contextMenu { cardMenu }
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
-  }
-}
-
-/// A card's right-click menu (S12, S16, audit 2): draws `ShelfCardMenu.items` in
-/// order and sends each pick to `ShelfModel.choose`. Which entries show,
-/// their order and every title are decided in ToteCore.
-struct CardMenuContent: View {
-  let model: ShelfModel
-  let id: Clip.ID
-
-  var body: some View {
-    if let menu = model.menu(for: id) {
-      ForEach(Array(menu.items.enumerated()), id: \.offset) { _, item in
-        switch item {
-        case .host(let action):
-          Button(action.label) { model.choose(item, on: id) }
-        case .pin(let title), .favourite(let title):
-          Button(title) { model.choose(item, on: id) }
-        case .divider:
-          Divider()
-        case .pasteAs:
-          Menu("Paste As") {
-            ForEach(menu.pasteOptions, id: \.title) { option in
-              Button(option.title) { model.paste(id, as: option.variant) }
-            }
-          }
-        case .categories:
-          Menu("Categories") {
-            ForEach(menu.categories) { category in
-              Toggle(
-                category.name,
-                isOn: Binding(
-                  get: { category.isMember },
-                  set: { _ in model.toggle(category: category.id, for: id) }))
-            }
-            if !menu.categories.isEmpty { Divider() }
-            Button("New Category…") { model.newCategory(adding: id) }
-          }
-        }
-      }
-    }
+      // The native context menu gave VoiceOver "Show Menu"; Tote's menu
+      // keeps that action.
+      .accessibilityAction(named: "Show Menu") { cardMenu.open() }
   }
 }

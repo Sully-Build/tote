@@ -66,7 +66,8 @@ import Testing
   // MARK: the three dots (R3)
 
   /// The three dots open this card's menu, the very one its right click
-  /// opens. Opening it sends nothing, previews nothing and writes nothing.
+  /// opens (R4a: Tote's own menu, built from `ShelfCardMenu`). Opening it
+  /// sends nothing, previews nothing and writes nothing.
   @Test func theThreeDotsOpenThisCardsMenu() async throws {
     let cell = try await cell()
     model.hover(2, inside: true)
@@ -76,6 +77,16 @@ import Testing
     #expect(menu.id == 2)
     #expect(menu.model === model)
     #expect(cell.cardMenu.id == menu.id && cell.cardMenu.model === menu.model)
+    // The button's menu is the opener it holds; open it as the button does.
+    MoreButton(menu: menu).menu.open()
+    #expect(model.cardMenu?.clipID == 2)
+    #expect(model.cardMenu?.anchor == .moreButton)
+    #expect(model.cardMenu?.state.menu == model.menu(for: 2)?.toteMenu)
+    // The right click on the same card opens the same menu.
+    let threeDots = model.cardMenu?.state.menu
+    model.closeCardMenu()
+    #expect(model.rightClick(at: CGPoint(x: 1, y: 2)))
+    #expect(model.cardMenu?.state.menu == threeDots)
     #expect(recorder.actions.isEmpty)
     #expect(model.previewed == nil)
     await model.settle()
@@ -105,12 +116,17 @@ import Testing
     #expect(listed == ["send-to-chat", "quick-note"])
   }
 
-  /// A pick in the three-dot menu takes the right click's path
-  /// (`CardMenuContent` sends `model.choose` with the menu's card).
+  /// A pick in the three-dot menu takes the right click's path: the menu
+  /// row runs `model.choose` with the menu's card.
   @Test func aPickInTheThreeDotMenuSendsItsActionWithThisCard() async throws {
     let menu = try #require(try await cell().cardView.moreMenu)
-    menu.model.choose(.host(HostButtonSnapshotTests.quickNote), on: menu.id)
+    menu.open()
+    // Send to chat, Quick note: the second row.
+    model.handleBeforeText(ShelfKeyPress(.down))
+    model.handleBeforeText(ShelfKeyPress(.down))
+    model.handleBeforeText(ShelfKeyPress(.enter))
     #expect(recorder.actions == [.host(actionID: "quick-note", clipID: 2)])
+    #expect(model.cardMenu == nil)
   }
 
   @Test func theEyeOpensThePreviewOfThisCard() async throws {

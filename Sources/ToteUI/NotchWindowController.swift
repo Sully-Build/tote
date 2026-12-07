@@ -29,18 +29,36 @@ import ToteCore
   private var resignKeyObserver: NSObjectProtocol?
   /// Pastes waiting for Tote to give key focus back (B1, `KeyFocusHolder`).
   private let keyFocusWaiters = KeyFocusWaiters()
+  /// The card menu's panels (item R4a).
+  let menuWindows: ToteMenuWindows
+  /// Where the open card menu's three dots were when it opened. Kept for
+  /// the menu's life: the dots may hide under it (hover moves), and the
+  /// menu must not jump.
+  private var menuAnchor: (clip: Clip.ID, anchor: CardMenuAnchor, rect: CGRect)?
   private var running = false
 
-  public init(
+  public convenience init(
     model: NotchModel = NotchModel(scheduler: TaskNotchScheduler()),
     settings: NotchScreenSettings = NotchScreenSettings(),
     shelf: ShelfModel? = nil,
     resources: ShelfResources? = nil
   ) {
+    self.init(
+      model: model, settings: settings, shelf: shelf, resources: resources,
+      menuWindows: ToteMenuWindows())
+  }
+
+  init(
+    model: NotchModel, settings: NotchScreenSettings, shelf: ShelfModel?,
+    resources: ShelfResources?, menuWindows: ToteMenuWindows
+  ) {
     self.model = model
     self.settings = settings
     self.shelf = shelf
     self.resources = shelf == nil ? nil : (resources ?? .live())
+    self.menuWindows = menuWindows
+    menuWindows.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
+    menuWindows.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
   }
 
   /// Shows the notch on every screen and starts listening. Does not
@@ -79,6 +97,7 @@ import ToteCore
     resignKeyObserver = nil
     model.update(screens: [], settings: settings)
     removePanels()
+    menuWindows.hide()
   }
 
   public func update(settings: NotchScreenSettings) {
@@ -93,10 +112,11 @@ import ToteCore
 
   // MARK: - Key focus (B1)
 
-  /// Whether a shelf or preview panel is key: a Cmd+V posted now would
-  /// reach Tote, not the app in front.
+  /// Whether a shelf, preview or card menu panel is key: a Cmd+V posted
+  /// now would reach Tote, not the app in front.
   public var holdsKeyFocus: Bool {
     panels.values.contains { $0.isKeyWindow } || previewPanels.values.contains { $0.isKeyWindow }
+      || menuWindows.holdsKeyFocus
   }
 
   public func whenKeyFocusReleased(_ released: @escaping @MainActor () -> Void)
@@ -136,6 +156,8 @@ import ToteCore
       panel.contentView = host
       panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
       panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
+      panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
+      panel.onRightClick = { [weak self] point in self?.shelf?.rightClick(at: point) ?? false }
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
       if let shelf, let resources, let frame = placement.geometry.previewFrame {
@@ -158,6 +180,7 @@ import ToteCore
     // drive the shelf, and Esc goes the same way as from the shelf panel.
     panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
     panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
+    panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
     panel.orderFrontRegardless()
     return panel
   }
@@ -178,6 +201,18 @@ import ToteCore
   private func installMonitors() {
     let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
     let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    // A click on a card menu row ends with the button going up in Tote's
+    // own menu panel, so only the local monitor needs it.
+    if let monitor = NSEvent.addLocalMonitorForEvents(
+      matching: .leftMouseUp,
+      handler: { [weak self] event in
+        let location = NSEvent.mouseLocation
+        MainActor.assumeIsolated { self?.shelf?.menuPointerUp(at: location) }
+        return event
+      })
+    {
+      monitors.append(monitor)
+    }
     // Global monitors see events sent to other apps (the pointer over the
     // menu bar or another app); local ones see events sent to our panels.
     // Mouse monitors need no permission; key monitors would.
@@ -204,10 +239,14 @@ import ToteCore
     }
   }
 
+  /// The card menu first: a press outside it closes it, and the press
+  /// still goes on to the notch and to whatever is under it.
   private func pointer(at location: CGPoint, down: Bool) {
     if down {
+      shelf?.menuPointerDown(at: location)
       model.pointerDown(at: location)
     } else {
+      shelf?.menuPointerMoved(to: location)
       model.pointerMoved(to: location)
     }
   }
@@ -269,9 +308,61 @@ import ToteCore
         window.orderFrontRegardless()
       }
     }
+    showCardMenu()
     // After the whole pass, so no waiting paste runs while a panel later in
     // the loop is still key.
     checkKeyFocusReleased()
+  }
+
+  // MARK: - Card menu (R4a)
+
+  /// Shows the shelf's open card menu on the open screen, or hides it.
+  /// The panels' frames go back to the shelf (hover and clicks) and to the
+  /// notch (the menu counts as inside the open shelf).
+  private func showCardMenu() {
+    guard let shelf, let resources, let menu = shelf.cardMenu, let screen = model.openScreen,
+      let placement = model.placements.first(where: { $0.screen.id == screen })
+    else {
+      menuAnchor = nil
+      menuWindows.hide()
+      model.setMenuFrames([])
+      return
+    }
+    let anchor = anchorRect(for: menu, on: placement)
+    let frames = menuWindows.show(
+      menu.state.levels, anchor: anchor, screen: placement.screen.frame,
+      theme: ShelfTheme(host: shelf.theme, cardSize: resources.theme.cardSize),
+      cornerRadius: ToteMenuMetrics.cornerRadius(host: shelf.theme.cornerRadius),
+      allowsKey: model.allowsKey(on: screen),
+      onPress: { [weak shelf] level, row in shelf?.activateMenuRow(level: level, row: row) })
+    shelf.setCardMenuFrames(frames)
+    model.setMenuFrames(frames)
+  }
+
+  private func anchorRect(for menu: CardMenu, on placement: NotchPlacement) -> CGRect {
+    if let menuAnchor, menuAnchor.clip == menu.clipID, menuAnchor.anchor == menu.anchor {
+      return menuAnchor.rect
+    }
+    let rect: CGRect
+    switch menu.anchor {
+    case .point(let point):
+      rect = CGRect(origin: point, size: .zero)
+    case .moreButton:
+      let probe = MenuAnchorView.find(menu.clipID, in: panels[placement.screen.id]?.contentView)
+      rect =
+        probe?.screenFrame
+        ?? Self.fallbackAnchor(in: placement, size: model.size(on: placement.screen.id))
+    }
+    menuAnchor = (menu.clipID, menu.anchor, rect)
+    return rect
+  }
+
+  /// The selected card's dots are not on screen (scrolled away): under
+  /// the middle of the open shelf's top.
+  static func fallbackAnchor(in placement: NotchPlacement, size: NotchSize) -> CGRect {
+    let body = placement.geometry.outline(for: .open, size: size).body
+    return CGRect(
+      x: body.midX - ToteMenuMetrics.minimumWidth / 2, y: body.maxY - 48, width: 0, height: 0)
   }
 }
 

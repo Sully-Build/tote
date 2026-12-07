@@ -94,8 +94,10 @@ import Testing
   /// three dots must draw exactly like a plain button face.
   @Test func theThreeDotsDrawLikeTheOtherButtons() throws {
     let size = CGSize(width: 44, height: 44)
-    let menu = MoreButton { Button("x") {} }.padding(8).background(Color.black)
-    let face = CardButtonFace(symbol: MoreButton<EmptyView>.symbol, isVertical: true)
+    let model = ShelfModel(source: StaticShelfSource([]))
+    let menu = MoreButton(menu: CardMenuOpener(model: model, id: 1))
+      .padding(8).background(Color.black)
+    let face = CardButtonFace(symbol: MoreButton.symbol, isVertical: true)
       .padding(8).background(Color.black)
     let menuPixels = try #require(Self.pixels(SnapshotRenderer.image(of: menu, size: size)))
     let facePixels = try #require(Self.pixels(SnapshotRenderer.image(of: face, size: size)))
