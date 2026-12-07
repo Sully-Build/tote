@@ -31,7 +31,7 @@ public actor OCRWorker {
   /// `nil`: the real clock.
   private let sleep: (@Sendable (Duration) async throws -> Void)?
   /// The pause between two reads of one drain (R14c).
-  nonisolated let pacing: OCRPacing
+  public nonisolated let pacing: OCRPacing
   /// Waits out the pause. `nil`: the real clock. Tests pass a fake.
   private let pause: (@Sendable (Duration) async throws -> Void)?
   private var isDraining = false

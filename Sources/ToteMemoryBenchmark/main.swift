@@ -4,7 +4,10 @@
 //
 //   ToteMemoryBenchmark seed <folder>      fill <folder> with 10,000 clips
 //   ToteMemoryBenchmark measure <folder> [--inspect <dir>] [--no-view]
-//   ToteMemoryBenchmark ocr <folder>       OCR memory alone (20 text screenshots)
+//   ToteMemoryBenchmark ocr <folder> [--gap <ms>]   OCR memory alone (20 text
+//                                          screenshots, the helper's OCR worker)
+//   ToteMemoryBenchmark measure ... --ocr-open   adds p3o: the same OCR while
+//                                          the expanded view is open
 //   ToteMemoryBenchmark clean <folder>     remove a folder `seed` or `ocr` made
 //
 // `measure` changes the store (it adds 1,000 copies): give each run its
@@ -35,10 +38,16 @@ case "seed":
   print("seeded \(Seeder.clipCount) clips")
 
 case "ocr":
-  // `ocr <folder>`: OCR memory alone (a new or empty folder).
-  Task {
+  // `ocr <folder> [--gap <ms>]`: OCR memory alone (a new or empty folder).
+  var gap: Duration?
+  if arguments.first == "--gap", arguments.count == 2, let ms = Int(arguments[1]), ms >= 0 {
+    gap = .milliseconds(ms)
+  } else if !arguments.isEmpty {
+    fail(BenchError.usage)
+  }
+  Task { [gap] in
     do {
-      try await OCRRun.run(folder)
+      try await OCRRun.run(folder, gap: gap)
       exit(0)
     } catch {
       fail(error)
@@ -62,6 +71,8 @@ case "measure":
       options.inspect = URL(fileURLWithPath: arguments.removeFirst(), isDirectory: true)
     case "--no-view":
       options.hostView = false
+    case "--ocr-open":
+      options.ocrWhileOpen = true
     default:
       fail(BenchError.usage)
     }

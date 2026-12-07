@@ -17,6 +17,9 @@ import ToteUI
     /// Hosts the real expanded view (SwiftUI) in a window that is never
     /// shown, to see what its view state adds.
     var hostView = true
+    /// R14c: after p3v, 20 text-heavy screenshots are copied and read by
+    /// OCR while the expanded view is still open (state p3o).
+    var ocrWhileOpen = false
   }
 
   /// Cards a shelf row shows at once on a 14" screen (1,512 pt / 240 pt).
@@ -69,6 +72,13 @@ import ToteUI
     if options.hostView {
       host = await hostExpandedView()
       report("p3v", "expanded view drawn (SwiftUI, window never shown)")
+    }
+    if options.ocrWhileOpen {
+      try await copyTextScreenshots(OCRRun.count)
+      await ocr.waitUntilIdle()
+      await shelf.settle()
+      await settle(seconds: 3)
+      report("p3o", "\(OCRRun.count) text-heavy screenshots read by OCR, view still open")
     }
 
     host?.window.contentView = nil
@@ -265,6 +275,18 @@ import ToteUI
     }
   }
 
+  /// Screenshots full of text copied in another app (R14c), each read by
+  /// OCR in the background like any copied image.
+  private func copyTextScreenshots(_ count: Int) async throws {
+    let base = pipeline.clipCount
+    for index in 0..<count {
+      let png = try OCRRun.textScreenshot(index)
+      pasteboard.put([[.init(type: PasteboardType("public.png"), data: png)]])
+      ticker.fire()
+      try await waitFor(clipCount: base + index + 1)
+    }
+  }
+
   private func waitFor(clipCount: Int) async throws {
     let deadline = ContinuousClock.now + .seconds(30)
     while pipeline.clipCount < clipCount {
@@ -312,6 +334,7 @@ import ToteUI
     let fields = [
       "RESULT", id, label, "footprint=\(reading.footprint)", "malloc=\(reading.mallocInUse)",
       "purgeable=\(reading.purgeableInUse)",
+      "peak=\(MemoryReading.peakFootprint())",
       "cards=\(cards.count)", "cardText=\(cardText)", "thumbnails=\(thumbnails.count)",
       "thumbnailBytes=\(thumbnails.bytes)", "filePictures=\(filePictures.count)",
       "filePictureBytes=\(filePictures.bytes)", "filePictureWidest=\(filePictures.largest)",

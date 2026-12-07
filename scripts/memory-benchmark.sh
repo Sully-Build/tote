@@ -10,7 +10,7 @@
 # physical footprint (what Activity Monitor shows as "Memory"), the spread
 # (highest minus lowest) and each run's number.
 #
-# Usage:  scripts/memory-benchmark.sh [--inspect <dir>]
+# Usage:  scripts/memory-benchmark.sh [--inspect <dir>] [--ocr-open]
 #   --inspect <dir>  one more run that keeps `footprint`, `vmmap --summary`
 #                    and `heap -s` of the benchmark process at each state
 #                    in <dir> (its own pid only; slower, not in the table)
@@ -29,13 +29,22 @@ cd "$ROOT"
 RUNS="${TOTE_BENCH_RUNS:-3}"
 LIMIT="${TOTE_BENCH_RUN_TIMEOUT:-900}"
 INSPECT=""
-if [[ ${1:-} == --inspect && -n ${2:-} ]]; then
-  INSPECT="$2"
-  mkdir -p "$INSPECT"
-elif [[ $# -gt 0 ]]; then
-  echo "usage: scripts/memory-benchmark.sh [--inspect <dir>]" >&2
-  exit 64
-fi
+EXTRA=()
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == --inspect && -n ${2:-} ]]; then
+    INSPECT="$2"
+    mkdir -p "$INSPECT"
+    shift 2
+  elif [[ $1 == --ocr-open ]]; then
+    # R14c: adds state p3o, OCR of 20 text-heavy screenshots while the
+    # expanded view is open.
+    EXTRA+=(--ocr-open)
+    shift
+  else
+    echo "usage: scripts/memory-benchmark.sh [--inspect <dir>] [--ocr-open]" >&2
+    exit 64
+  fi
+done
 [[ $RUNS =~ ^[1-9][0-9]*$ && $LIMIT =~ ^[1-9][0-9]*$ ]] || {
   echo "TOTE_BENCH_RUNS and TOTE_BENCH_RUN_TIMEOUT must be positive whole numbers" >&2
   exit 64
@@ -99,7 +108,7 @@ measure() {
 
 for ((run = 1; run <= RUNS; run++)); do
   echo "memory-benchmark: run $run of $RUNS"
-  measure "run-$run"
+  measure "run-$run" ${EXTRA[@]+"${EXTRA[@]}"}
 done
 
 node - "$WORK"/run-*.txt <<'NODE'
@@ -119,8 +128,8 @@ const median = (values) => {
 };
 const runHeads = runs.map((_, index) => `run ${index + 1}`);
 console.log(`\nPhysical footprint in MB (Activity Monitor's "Memory"), ${runs.length} runs\n`);
-console.log(`| state | median | spread | ${runHeads.join(" | ")} | malloc in use | purgeable | cards | card text | thumbnails | file pictures |`);
-console.log(`|---|---|---|${runHeads.map(() => "---").join("|")}|---|---|---|---|---|---|`);
+console.log(`| state | median | spread | ${runHeads.join(" | ")} | peak so far | malloc in use | purgeable | cards | card text | thumbnails | file pictures |`);
+console.log(`|---|---|---|${runHeads.map(() => "---").join("|")}|---|---|---|---|---|---|---|`);
 for (const state of runs[0]) {
   const rows = runs.map((run) => run.find((row) => row.id === state.id));
   if (rows.some((row) => !row)) continue;
@@ -129,7 +138,7 @@ for (const state of runs[0]) {
   const pictures = (count, bytes) => `${median(all(count))} (${mb(median(all(bytes)))} MB)`;
   console.log(
     `| ${state.id} ${state.label} | ${mb(median(foot))} | ${mb(Math.max(...foot) - Math.min(...foot))} ` +
-      `| ${foot.map(mb).join(" | ")} | ${mb(median(all("malloc")))} | ${mb(median(all("purgeable") .map((v) => v || 0)))} | ${median(all("cards"))} ` +
+      `| ${foot.map(mb).join(" | ")} | ${mb(median(all("peak").map((v) => v || 0)))} | ${mb(median(all("malloc")))} | ${mb(median(all("purgeable") .map((v) => v || 0)))} | ${median(all("cards"))} ` +
       `| ${mb(median(all("cardText")))} | ${pictures("thumbnails", "thumbnailBytes")} ` +
       `| ${pictures("filePictures", "filePictureBytes")} |`);
 }
@@ -137,6 +146,6 @@ NODE
 
 if [[ -n $INSPECT ]]; then
   echo "memory-benchmark: inspect run (footprint, vmmap, heap) into $INSPECT"
-  measure "run-inspect" --inspect "$INSPECT"
+  measure "run-inspect" --inspect "$INSPECT" ${EXTRA[@]+"${EXTRA[@]}"}
   cp "$WORK/run-inspect.txt" "$INSPECT/results.txt"
 fi

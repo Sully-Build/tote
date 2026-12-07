@@ -6,39 +6,45 @@ import ToteBenchmarkSupport
 import ToteCore
 import UniformTypeIdentifiers
 
-/// R14b: the memory of OCR alone. The seeded screenshots of `measure` hold
-/// shapes, not text, so Vision does little work on them; real screenshots
-/// are full of text. This reads 20 screenshots of 40 lines each (26 px,
-/// 13 pt at 2x) one after another through the real `VisionTextRecognizer`
-/// in a utility task, as `BackgroundOCR` does, and prints the footprint
-/// after the reads and its peak. Counts only, never the text.
+/// R14b/R14c: the memory of OCR alone. The seeded screenshots of
+/// `measure` hold shapes, not text, so Vision does little work on them;
+/// real screenshots are full of text. This stores 20 screenshots of 40
+/// lines each (26 px, 13 pt at 2x) as image clips in a new store and drains
+/// them with the helper's `OCRWorker.live` (its pacing, R14c) in a utility
+/// task, as `BackgroundOCR` does. `gap` replaces the pacing's gap (`.zero`:
+/// reads back to back, as before R14c). Prints the footprint after the
+/// reads, its peak, the time taken and the characters read; never the text.
 enum OCRRun {
   static let count = 20
 
-  static func run(_ folder: BenchFolder) async throws {
+  static func run(_ folder: BenchFolder, gap: Duration?) async throws {
     try folder.prepareForSeed()
-    let urls = try (0..<count).map { index in
-      let url = folder.files.appendingPathComponent("text-shot-\(index).png")
-      try textScreenshot(index).write(to: url)
-      return url
+    let store = try ClipStore(dataDir: folder.data)
+    var ids: [Clip.ID] = []
+    for index in 0..<count {
+      ids.append(try store.insert(Seeder.screenshot(try textScreenshot(index))).clip.id)
     }
+    let worker =
+      gap.map {
+        OCRWorker(
+          store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief(),
+          pacing: OCRPacing(gap: $0))
+      } ?? OCRWorker.live(store: store)
     let start = MemoryReading.now()
-    let read = await Task.detached(priority: .utility) { () -> Int in
-      var characters = 0
-      for url in urls {
-        let text = (try? await VisionTextRecognizer().recognizeText(in: .file(url))) ?? ""
-        characters += text.count
-      }
-      return characters
-    }.value
+    let clock = ContinuousClock()
+    let began = clock.now
+    let read = await Task.detached(priority: .utility) { await worker.drain() }.value
+    let took = clock.now - began
     try? await Task.sleep(for: .seconds(2))
     let end = MemoryReading.now()
+    let characters = try ids.reduce(0) { $0 + (try store.clip(id: $1)?.ocrText?.count ?? 0) }
     print(
       [
-        "RESULT", "ocr", "\(count) text screenshots read",
+        "RESULT", "ocr", "\(read) text screenshots read, gap \(worker.pacing.gap)",
         "footprintStart=\(start.footprint)", "footprint=\(end.footprint)",
         "peak=\(MemoryReading.peakFootprint())", "malloc=\(end.mallocInUse)",
-        "purgeable=\(end.purgeableInUse)", "characters=\(read)",
+        "purgeable=\(end.purgeableInUse)", "characters=\(characters)",
+        "seconds=\(took.components.seconds)",
       ].joined(separator: "|"))
   }
 
