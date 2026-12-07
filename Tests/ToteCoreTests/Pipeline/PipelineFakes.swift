@@ -48,6 +48,16 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
   let pollTicker = FakeTicker()
   let sweepTicker = FakeTicker()
   let storeClock: ManualClock
+  /// Screenshot history parts (W2). Used only by a rig made with
+  /// `screenshots: true`.
+  let shotFolders = FakeFileSystem()
+  let shotEvents = FakeFolderEvents()
+  let shotSettings = FakeScreenshotSettings()
+  let shotFiles = FakeScreenshotFiles()
+  /// When the screenshot watcher starts; files made after it are new.
+  static let shotStart = Date(timeIntervalSince1970: 1_800_000_000)
+  static let home = "/Users/test"
+  static let desktop = "/Users/test/Desktop"
   let store: ClipStore
   let worker: any PipelineWorker
   let pipeline: CapturePipeline
@@ -56,24 +66,48 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
 
   init(
     store: ClipStore, clock: ManualClock, worker: any PipelineWorker = ImmediateWorker(),
-    ocr: (any OCRQueue)? = nil
+    ocr: (any OCRQueue)? = nil, screenshots: Bool = false
   ) {
     self.store = store
     self.storeClock = clock
     self.worker = worker
+    shotFolders.folders = [Self.desktop]
+    let start = Self.shotStart
+    let sources =
+      screenshots
+      ? ScreenshotSources(
+        settings: shotSettings, fileSystem: shotFolders, events: shotEvents, files: shotFiles,
+        home: URL(fileURLWithPath: Self.home, isDirectory: true), now: { start })
+      : nil
     pipeline = CapturePipeline(
       pasteboard: pasteboard, frontmost: frontmost, clock: captureClock, ticker: pollTicker,
-      store: store, worker: worker, sweepTicker: sweepTicker, ocr: ocr)
+      store: store, worker: worker, sweepTicker: sweepTicker, ocr: ocr, screenshots: sources)
     pipeline.onEvent = { [unowned self] in events.append($0) }
     pipeline.onChange = { [unowned self] in changes += 1 }
   }
 
   static func inMemory(
-    worker: any PipelineWorker = ImmediateWorker(), ocr: (any OCRQueue)? = nil
+    worker: any PipelineWorker = ImmediateWorker(), ocr: (any OCRQueue)? = nil,
+    screenshots: Bool = false
   ) throws -> PipelineRig {
     let clock = ManualClock()
     return PipelineRig(
-      store: try StoreFixtures.inMemoryStore(clock: clock), clock: clock, worker: worker, ocr: ocr)
+      store: try StoreFixtures.inMemoryStore(clock: clock), clock: clock, worker: worker, ocr: ocr,
+      screenshots: screenshots)
+  }
+
+  /// macOS saves a screenshot in `folder` (marked, visible, made after the
+  /// watcher started) and the folder event arrives.
+  @discardableResult
+  func takeScreenshot(
+    _ name: String, in folder: String = PipelineRig.desktop, bytes: Data = Data([0x89, 0x50]),
+    marked: Bool = true
+  ) -> String {
+    let path = folder + "/" + name
+    shotFolders.add(path, createdAt: Self.shotStart.addingTimeInterval(5), marked: marked)
+    shotFiles.set(path, bytes)
+    shotEvents.changed(path)
+    return path
   }
 
   /// Another app copies a PNG.

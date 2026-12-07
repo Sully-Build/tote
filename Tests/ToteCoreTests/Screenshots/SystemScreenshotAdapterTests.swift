@@ -107,4 +107,24 @@ import Testing
       return first
     }
   }
+
+  // MARK: SystemScreenshotFileReader (W2)
+
+  @Test func theFileReaderGivesTheSizeAndTheBytes() throws {
+    let url = folder.appendingPathComponent("Screenshot 1.png")
+    let bytes = Data((0..<300).map { UInt8($0 % 256) })
+    try bytes.write(to: url)
+    let reader = SystemScreenshotFileReader()
+
+    #expect(try reader.byteCount(of: url) == 300)
+    #expect(try reader.contents(of: url) == bytes)
+  }
+
+  @Test func theFileReaderThrowsForAMissingFile() {
+    let url = folder.appendingPathComponent("gone.png")
+    let reader = SystemScreenshotFileReader()
+
+    #expect(throws: (any Error).self) { try reader.byteCount(of: url) }
+    #expect(throws: (any Error).self) { try reader.contents(of: url) }
+  }
 }

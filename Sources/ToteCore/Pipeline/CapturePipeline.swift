@@ -20,11 +20,17 @@ public enum PipelineEvent: Equatable, Sendable {
 public enum PipelineFailure: Equatable, Sendable {
   case store
   case sweep
+  /// A screenshot file could not be read (the user denied folder access,
+  /// the file is gone or empty). Never the file name: users name
+  /// screenshots after what they show.
+  case screenshotRead
 }
 
 /// The helper's clipboard history, end to end: capture (S3) → rules (S4) →
 /// type detection (S5) → store (S2), driven by the host's settings. A new
-/// image clip then gets OCR in the background (S14, W2).
+/// image clip then gets OCR in the background (S14, W2). When the host turns
+/// screenshot history on, new screenshot files take the same rules → store
+/// → OCR path (W2, `CapturePipeline+Screenshots.swift`).
 ///
 /// The helper's `main.swift` only builds the real adapters and hands them
 /// in; every decision about when to read, what to keep and when to sweep is
@@ -51,13 +57,18 @@ public enum PipelineFailure: Equatable, Sendable {
   /// thread.
   public private(set) var clipCount = 0
 
-  private let store: ClipStore
-  private let worker: any PipelineWorker
-  private let sweepTicker: any CaptureTicker
+  let store: ClipStore
+  let worker: any PipelineWorker
+  let sweepTicker: any CaptureTicker
   private let ocr: (any OCRQueue)?
   private let watcher: ClipboardWatcher
+  /// `nil`: this helper has no screenshot history.
+  let screenshotSources: ScreenshotSources?
+  /// Runs only while screenshot history is on.
+  var screenshotWatcher: ScreenshotWatcher?
+  var screenshotCheck: (any CaptureCancellable)?
   /// `nil` until the host's first settings.
-  private var rules: CaptureRules?
+  private(set) var rules: CaptureRules?
   private var retention: Retention?
   private var sweepTimer: (any CaptureCancellable)?
 
@@ -69,7 +80,8 @@ public enum PipelineFailure: Equatable, Sendable {
     store: ClipStore,
     worker: any PipelineWorker,
     sweepTicker: any CaptureTicker,
-    ocr: (any OCRQueue)? = nil
+    ocr: (any OCRQueue)? = nil,
+    screenshots: ScreenshotSources? = nil
   ) {
     let relay = SinkRelay()
     self.watcher = ClipboardWatcher(
@@ -78,6 +90,7 @@ public enum PipelineFailure: Equatable, Sendable {
     self.worker = worker
     self.sweepTicker = sweepTicker
     self.ocr = ocr
+    self.screenshotSources = screenshots
     relay.pipeline = self
     // Counting reads the database, so it runs on the worker too.
     worker.run(
@@ -111,6 +124,8 @@ public enum PipelineFailure: Equatable, Sendable {
     // The first settings, or a new retention: sweep at once, so a shorter
     // retention takes effect now and not up to an hour later.
     if retentionChanged { sweep() }
+    // Absent means off (questions.md Q10).
+    setScreenshotHistory(on: settings.screenshotHistory == true)
   }
 
   /// The status the helper reports, with the permissions it read itself.
@@ -140,7 +155,7 @@ public enum PipelineFailure: Equatable, Sendable {
       then: { [weak self] outcome in self?.finish(outcome) })
   }
 
-  fileprivate func report(_ event: PipelineEvent) {
+  func report(_ event: PipelineEvent) {
     onEvent?(event)
   }
 
@@ -206,6 +221,11 @@ public enum PipelineFailure: Equatable, Sendable {
       },
       kind: ClipKind(detection.kind), text: texts.first, sourceApp: copy.sourceApp?.bundleID,
       sourceAppName: copy.sourceApp?.name, tags: detection.tags)
+    return insert(clip, into: store)
+  }
+
+  /// Stores a clip that passed the rules. Runs on the worker.
+  nonisolated static func insert(_ clip: NewClip, into store: ClipStore) -> Outcome {
     do {
       let result = try store.insert(clip)
       return Outcome(

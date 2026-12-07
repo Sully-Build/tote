@@ -84,8 +84,43 @@ public struct Screenshot: Sendable, Equatable {
   }
 }
 
-/// Gets each screenshot the watcher finds, once, on the main actor. The
-/// helper's adapter (W1) reads the file off the main actor and stores it.
+/// Gets each screenshot the watcher finds, once, on the main actor.
+/// `CapturePipeline` (W2) reads the file off the main actor and stores it.
 @MainActor public protocol ScreenshotSink: AnyObject {
   func didFindScreenshot(_ screenshot: Screenshot)
+}
+
+/// Reads a screenshot file (AGENTS.md rule 2). Called off the main actor, on
+/// the pipeline's worker. Production uses `SystemScreenshotFileReader`;
+/// tests use a fake that records every read.
+public protocol ScreenshotFileReader: Sendable {
+  /// The file's size in bytes, read before its content so the size rule
+  /// (S4) can refuse a file without loading it.
+  func byteCount(of url: URL) throws -> Int
+  func contents(of url: URL) throws -> Data
+}
+
+/// Everything screenshot history needs from the system, handed to
+/// `CapturePipeline` by the helper. Building it touches nothing: no folder,
+/// no preference, no file is read until screenshot history is on.
+public struct ScreenshotSources {
+  public var settings: any ScreenshotSettingsSource
+  public var fileSystem: any ScreenshotFileSystem
+  public var events: any FolderEventSource
+  public var files: any ScreenshotFileReader
+  public var home: URL
+  public var now: @Sendable () -> Date
+
+  public init(
+    settings: any ScreenshotSettingsSource, fileSystem: any ScreenshotFileSystem,
+    events: any FolderEventSource, files: any ScreenshotFileReader, home: URL,
+    now: @escaping @Sendable () -> Date = Date.init
+  ) {
+    self.settings = settings
+    self.fileSystem = fileSystem
+    self.events = events
+    self.files = files
+    self.home = home
+    self.now = now
+  }
 }
