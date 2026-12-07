@@ -147,7 +147,7 @@ its own.
 | `skippedTypes` | pasteboard types (UTIs) | Never stored, on top of the built-in list. |
 | `clickAction` | `paste`, `copy` | What a click on a card does. |
 | `screens` | a list of `{ screenId, mode }` | Per screen: `notch`, `pill` or `off`. `screenId` is the display UUID. A screen that is not listed shows the notch if it has one, else a pill. |
-| `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Cmd+Shift+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. Your own `openNotch` replaces Cmd+Shift+V. The open shortcut only opens; it never closes the notch. A shortcut left out of the object is off. Each one must hold Command, Control or Option. While Tote runs, Cmd+Shift+V no longer does "Paste and Match Style" in apps that use it (Slack, Google Docs, Notes). |
+| `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Cmd+Shift+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. Your own `openNotch` replaces Cmd+Shift+V. The open shortcut only opens; it never closes the notch. A shortcut left out of the object is off. Each one must hold Command, Control or Option. While Tote runs, Cmd+Shift+V no longer does "Paste and Match Style" in apps that use it (Slack, Google Docs and many web apps). |
 | `screenshotHistory` | boolean | Stores each screenshot that macOS saves to its screenshot folder. Off by default: that folder is often the Desktop, and macOS can ask the user for access to it. |
 | `theme` | `{ accent, fontFamily, cornerRadius }` | Your app's look in the notch: an accent `#rrggbb`, an installed font family, a card radius of 0 to 32 pt. |
 

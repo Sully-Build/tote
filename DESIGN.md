@@ -94,7 +94,8 @@ it in a few lines.
 - Quick paste: Cmd+Shift+V opens the shelf from any app (the host can set
   another shortcut). It only opens; it never closes the shelf. Enter pastes
   into the app in front. While Tote runs, Cmd+Shift+V no longer does "Paste
-  and Match Style" in apps that use it (Slack, Google Docs, Notes).
+  and Match Style" in apps that use it (Slack, Google Docs and many web
+  apps).
 - Paste as plain text, uppercase, lowercase, or capitalised.
 - Drag out of the shelf into any app, with the original data types.
 - Categories (user collections) and pinned items.
