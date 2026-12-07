@@ -41,6 +41,23 @@ public struct ShelfItem: Sendable, Equatable {
   }
 }
 
+extension ShelfItem {
+  /// The item as the shelf keeps it once its card is built: without its
+  /// text and OCR text, which the card already holds (bounded) or never
+  /// draws (R14b, AUDIT 6: the text was held twice per loaded card).
+  ///
+  /// A clip's text never changes under the same id (the store keeps one
+  /// clip per content), so comparing items without text still finds a
+  /// changed clip: its pins, favourite, categories, time or files changed.
+  /// OCR text can change, but no card draws it.
+  var keptOnShelf: ShelfItem {
+    var item = self
+    item.clip.text = nil
+    item.clip.ocrText = nil
+    return item
+  }
+}
+
 /// An sRGB colour, each part 0...1.
 public struct ShelfColor: Sendable, Equatable, Hashable {
   public var red: Double
@@ -151,11 +168,19 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
     }
   }
 
-  /// The card never reads more of the clip text than this many unicode
-  /// scalars. Without a size limit a clip can hold hundreds of megabytes;
-  /// scanning or drawing all of it would freeze the shelf on every redraw.
-  /// A card shows a few lines, so a prefix is all it needs.
-  public static let scanLimit = 4_096
+  /// The card never reads or keeps more of the clip text than this many
+  /// unicode scalars. Without a size limit a clip can hold hundreds of
+  /// megabytes; scanning or drawing all of it would freeze the shelf on
+  /// every redraw.
+  ///
+  /// 1,024 (R14b, AUDIT 6): a card draws at most 6 lines of 13 pt text (7
+  /// of code, 3 of a link) in a card at most 411 pt wide (two minimum grid
+  /// cards and a gap). At about 3 pt for the thinnest glyph that is under
+  /// 800 scalars. The old 4,096 kept 4 times what can show, for every
+  /// loaded card: 10,000 long non-Latin clips held about 120 MB of card
+  /// text. The preview reads the full text from the store on demand
+  /// (`PreviewLimits`), and search runs in the store, so neither needs it.
+  public static let scanLimit = 1_024
   /// Longer titles are cut with "…". The view cuts again to its width.
   public static let titleLimit = 120
 
