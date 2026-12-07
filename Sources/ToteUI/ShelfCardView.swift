@@ -27,7 +27,7 @@ struct ShelfCardView: View {
       if isFullBleed {
         // Keeps white text readable on a pale colour or a bright photo.
         LinearGradient(
-          colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+          colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
       }
       footer
     }
@@ -146,7 +146,8 @@ struct ShelfCardView: View {
         }
         Text(card.age)
           .font(.system(size: 11))
-          .foregroundStyle(.white.opacity(0.62))
+          // Brighter on a colour or photo, where grey text loses contrast.
+          .foregroundStyle(.white.opacity(isFullBleed ? 0.75 : 0.62))
           .lineLimit(1)
         Spacer(minLength: 4)
         if let shortcut = card.shortcut {

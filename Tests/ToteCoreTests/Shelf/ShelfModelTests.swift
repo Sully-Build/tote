@@ -340,11 +340,12 @@ import Testing
     source.set(clips: [
       Self.clip(1), Self.clip(2, favourite: true), Self.clip(3, kind: .link),
     ])
-    source.set(categories: [ClipCategory(id: 7, name: "Assets", position: 0)])
+    source.set(categories: [ClipCategory(id: 7, name: "Snippets", position: 0)])
     source.add(3, to: 7)
     await open()
     #expect(
-      model.chips == ShelfChip.row(categories: [ClipCategory(id: 7, name: "Assets", position: 0)]))
+      model.chips == ShelfChip.row(categories: [ClipCategory(id: 7, name: "Snippets", position: 0)])
+    )
     #expect(model.filter == .all)
 
     model.tap(.favourites)
@@ -352,11 +353,11 @@ import Testing
     #expect(model.cards.map(\.id) == [2])
     #expect(model.selection == 2)
 
-    model.tap(.category(id: 7, name: "Assets"))
+    model.tap(.category(id: 7, name: "Snippets"))
     await model.settle()
     #expect(model.cards.map(\.id) == [3])
 
-    model.tap(.category(id: 7, name: "Assets"))
+    model.tap(.category(id: 7, name: "Snippets"))
     await model.settle()
     #expect(model.filter == .all)
     #expect(model.cards.count == 3)
@@ -383,9 +384,9 @@ import Testing
   }
 
   @Test func aDeletedCategoryFallsBackToAll() async {
-    source.set(categories: [ClipCategory(id: 7, name: "Assets", position: 0)])
+    source.set(categories: [ClipCategory(id: 7, name: "Snippets", position: 0)])
     await open()
-    model.tap(.category(id: 7, name: "Assets"))
+    model.tap(.category(id: 7, name: "Snippets"))
     await model.settle()
     source.set(categories: [])
     model.refresh()

@@ -21,7 +21,7 @@ enum DemoShelf {
       let clip = try store.insert(sample.clip)
       if sample.favourite { try store.setFavourite(true, clipID: clip.clip.id) }
     }
-    _ = try store.createCategory(name: "Colors")
+    _ = try store.createCategory(name: "Brand")
     _ = try store.createCategory(name: "Snippets")
     return store
   }
@@ -45,7 +45,7 @@ enum DemoShelf {
 
   private static var samples: [Sample] {
     [
-      Sample(clip: text("#C19AFA", .color, app: "com.apple.Safari", name: "Safari"), age: 60),
+      Sample(clip: text("#E07A5F", .color, app: "com.apple.Safari", name: "Safari"), age: 60),
       Sample(
         clip: text(
           "Ship the shelf on Friday.\nThen the preview panel, then drag-out.", .text,
@@ -65,7 +65,7 @@ enum DemoShelf {
           "{\n  \"name\": \"Tote\",\n  \"version\": 1\n}", .json, app: "com.apple.TextEdit",
           name: "TextEdit"), age: 4 * 86_400),
       Sample(
-        clip: text("#2A28AB", .color, app: "com.apple.Safari", name: "Safari"), age: 5 * 86_400,
+        clip: text("#3D405B", .color, app: "com.apple.Safari", name: "Safari"), age: 5 * 86_400,
         favourite: true),
     ]
   }

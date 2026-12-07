@@ -109,7 +109,7 @@ extension ClipStore {
     if query.screenshotsOnly {
       let apps = ScreenshotSource.bundleIDs.sorted()
       sql.add(
-        "kind = ? AND source_app IN (\(Array(repeating: "?", count: apps.count).joined(separator: ", ")))",
+        "(is_screenshot OR (kind = ? AND source_app IN (\(Array(repeating: "?", count: apps.count).joined(separator: ", ")))))",
         [ClipKind.image.rawValue] + apps)
     }
     if let cursor {

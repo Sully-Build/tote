@@ -212,7 +212,7 @@ import os
   }
 
   @Test func aCategoryKeepsOnlyItsClips() throws {
-    let colours = try store.createCategory(name: "Colors")
+    let colours = try store.createCategory(name: "Brand")
     let red = try add("#ff0000", kind: .color)
     try add("#00ff00", kind: .color)
     let note = try add("red note")
@@ -264,9 +264,18 @@ import os
     let launcherShot = try add(
       nil, kind: .image, app: "com.apple.screenshot.launcher", appName: "Screenshot")
 
+    // A screenshot from the screenshot folder (S14) is marked as one, from
+    // whatever app S14 names.
+    clock.advance(seconds: 1)
+    let folderShot = try store.insert(
+      NewClip(
+        items: [[.init(type: PasteboardType("public.png"), data: Data("folder shot".utf8))]],
+        kind: .image, text: nil, sourceApp: "com.example.other", isScreenshot: true)
+    ).clip.id
+
     var query = SearchQuery()
     query.screenshotsOnly = true
-    #expect(try store.search(query, limit: 9).clips.map(\.id) == [launcherShot, shot])
+    #expect(try store.search(query, limit: 9).clips.map(\.id) == [folderShot, launcherShot, shot])
   }
 
   @Test func pagesFollowOnWithNoGapAndNoRepeat() throws {

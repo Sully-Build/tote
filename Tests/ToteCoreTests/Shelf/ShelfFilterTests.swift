@@ -5,14 +5,14 @@ import Testing
 /// The chip row (DESIGN.md section 3, row 2) and how a chip and the search
 /// text combine into one store query.
 @Suite struct ShelfFilterTests {
-  static let colors = ClipCategory(id: 4, name: "Colors", position: 1)
-  static let email = ClipCategory(id: 2, name: "Email templates", position: 0)
+  static let colors = ClipCategory(id: 4, name: "Brand", position: 1)
+  static let email = ClipCategory(id: 2, name: "Replies", position: 0)
 
   @Test func theChipsComeInTheirFixedOrderWithCategoriesByPosition() {
     #expect(
       ShelfChip.row(categories: [Self.colors, Self.email]) == [
         .favourites, .types, .screenshots, .all,
-        .category(id: 2, name: "Email templates"), .category(id: 4, name: "Colors"),
+        .category(id: 2, name: "Replies"), .category(id: 4, name: "Brand"),
         .newCategory,
       ])
     #expect(
@@ -26,7 +26,7 @@ import Testing
     (.favourites, [.favourites]),
     (.screenshots, [.screenshots]),
     (.kind(.link), [.types]),
-    (.category(4), [.category(id: 4, name: "Colors")]),
+    (.category(4), [.category(id: 4, name: "Brand")]),
   ]
 
   @Test(arguments: selectedCases)
@@ -39,11 +39,11 @@ import Testing
     // A chip picks its filter...
     (.favourites, .all, .favourites),
     (.screenshots, .all, .screenshots),
-    (.category(id: 4, name: "Colors"), .all, .category(4)),
+    (.category(id: 4, name: "Brand"), .all, .category(4)),
     (.all, .favourites, .all),
     // ...and a second tap on a selected chip goes back to All.
     (.favourites, .favourites, .all),
-    (.category(id: 4, name: "Colors"), .category(4), .all),
+    (.category(id: 4, name: "Brand"), .category(4), .all),
     (.all, .all, .all),
     // The types chip opens its menu and "+" asks for a new category; neither
     // changes the filter by itself.

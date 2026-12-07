@@ -12,9 +12,9 @@ import Testing
 /// `__Snapshots__/ShelfViewSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ShelfViewSnapshotTests {
   static let categories = [
-    ClipCategory(id: 1, name: "Colors", position: 0),
-    ClipCategory(id: 2, name: "Email templates", position: 1),
-    ClipCategory(id: 3, name: "Assets", position: 2),
+    ClipCategory(id: 1, name: "Brand", position: 0),
+    ClipCategory(id: 2, name: "Replies", position: 1),
+    ClipCategory(id: 3, name: "Snippets", position: 2),
   ]
 
   private func model(_ source: StaticShelfSource) -> ShelfModel {

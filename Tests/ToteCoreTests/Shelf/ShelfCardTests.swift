@@ -54,8 +54,8 @@ import Testing
     (.link, "not a url", "not a url", .link("not a url")),
     // Colour: the text as copied; the card is the colour.
     (
-      .color, "#C19AFA", "#C19AFA",
-      .color(ShelfColor(red: 193 / 255, green: 154 / 255, blue: 250 / 255, alpha: 1))
+      .color, "#E07A5F", "#E07A5F",
+      .color(ShelfColor(red: 224 / 255, green: 122 / 255, blue: 95 / 255, alpha: 1))
     ),
     (
       .color, " #abc ", "#abc",
@@ -137,9 +137,9 @@ import Testing
     ("#000", ShelfColor(red: 0, green: 0, blue: 0, alpha: 1)),
     ("#FFF", ShelfColor(red: 1, green: 1, blue: 1, alpha: 1)),
     ("#f008", ShelfColor(red: 1, green: 0, blue: 0, alpha: 136 / 255)),
-    ("#B7DE72", ShelfColor(red: 183 / 255, green: 222 / 255, blue: 114 / 255, alpha: 1)),
-    ("B7DE72", ShelfColor(red: 183 / 255, green: 222 / 255, blue: 114 / 255, alpha: 1)),
-    ("#2A28AB80", ShelfColor(red: 42 / 255, green: 40 / 255, blue: 171 / 255, alpha: 128 / 255)),
+    ("#81B29A", ShelfColor(red: 129 / 255, green: 178 / 255, blue: 154 / 255, alpha: 1)),
+    ("81B29A", ShelfColor(red: 129 / 255, green: 178 / 255, blue: 154 / 255, alpha: 1)),
+    ("#3D405B80", ShelfColor(red: 61 / 255, green: 64 / 255, blue: 91 / 255, alpha: 128 / 255)),
     ("#12345", nil),
     ("#GGGGGG", nil),
     ("#", nil),

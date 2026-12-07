@@ -166,7 +166,8 @@ private struct ChipRow: View {
         }
       } label: {
         ChipLabel(
-          symbol: "square.grid.2x2", title: selectedKind?.menuTitle, selected: selected)
+          symbol: "square.grid.2x2", title: selectedKind?.menuTitle, selected: selected,
+          isMenu: selectedKind != nil)
       }
       .menuStyle(.button)
       .buttonStyle(.plain)
@@ -224,6 +225,9 @@ private struct ChipLabel: View {
   let symbol: String?
   let title: String?
   let selected: Bool
+  /// A small chevron after the title, so a picked kind reads as a menu
+  /// choice and not as a category chip with the same name.
+  var isMenu = false
 
   var body: some View {
     HStack(spacing: 5) {
@@ -235,6 +239,10 @@ private struct ChipLabel: View {
         Text(title)
           .font(.system(size: 13, weight: .semibold))
           .lineLimit(1)
+      }
+      if isMenu {
+        Image(systemName: "chevron.down")
+          .font(.system(size: 9, weight: .bold))
       }
     }
     .foregroundStyle(selected ? Color.black : Color.white.opacity(0.85))
@@ -296,6 +304,7 @@ private struct LoadingRow: View {
         .frame(height: ShelfView.Layout.header)
       // A scroll view takes the width it is given; a plain row of four
       // cards would be wider than the shelf and push the layout sideways.
+      // Same edges as the card row, so nothing moves when cards arrive.
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 12) {
           ForEach(0..<4, id: \.self) { _ in
@@ -304,8 +313,11 @@ private struct LoadingRow: View {
               .frame(width: theme.cardSize.width, height: theme.cardSize.height)
           }
         }
+        .padding(.horizontal, ShelfView.Layout.edgeFade)
       }
       .scrollDisabled(true)
+      .mask(EdgeFade(width: ShelfView.Layout.edgeFade))
+      .padding(.horizontal, -ShelfView.Layout.edgeFade)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityLabel("Loading clips")

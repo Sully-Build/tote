@@ -47,7 +47,7 @@ import Testing
       item: item(
         .link, "https://www.example.com/docs/getting-started?ref=shelf", app: "com.example.browser")
     ),
-    Case(name: "color", item: item(.color, "#B7DE72", app: "com.example.design")),
+    Case(name: "color", item: item(.color, "#81B29A", app: "com.example.design")),
     Case(name: "color-transparent", item: item(.color, "#FF000080", app: "com.example.design")),
     Case(name: "color-unparsed", item: item(.color, "papayawhip")),
     Case(name: "image", item: item(.image, nil, app: nil, image: .data(ShelfFixtures.picture))),
@@ -61,11 +61,11 @@ import Testing
         .file, nil, app: "com.apple.finder", files: ["a.png", "b.png", "c.png"], fileCount: 12)),
     // States.
     Case(name: "text-selected", item: item(.text, "Selected card"), selected: true),
-    Case(name: "color-hover", item: item(.color, "#C19AFA"), hovered: true),
+    Case(name: "color-hover", item: item(.color, "#E07A5F"), hovered: true),
     Case(
       name: "image-selected-hover", item: item(.image, nil, image: .data(ShelfFixtures.picture)),
       selected: true, hovered: true),
-    Case(name: "favourite", item: item(.color, "#2A28AB", favourite: true)),
+    Case(name: "favourite", item: item(.color, "#3D405B", favourite: true)),
     Case(
       name: "favourite-hover", item: item(.link, "https://example.com", favourite: true),
       hovered: true),

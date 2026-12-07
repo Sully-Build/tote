@@ -105,7 +105,7 @@ enum ShelfFixtures {
 
   /// One of each card type, newest first, across three day sections.
   static let items: [ShelfItem] = [
-    ShelfItem(clip: clip(1, .color, "#C19AFA", age: 60, app: "com.example.design")),
+    ShelfItem(clip: clip(1, .color, "#E07A5F", age: 60, app: "com.example.design")),
     ShelfItem(
       clip: clip(
         2, .text, "Ship the shelf on Friday.\nThen the preview panel, then drag-out.",
@@ -126,7 +126,7 @@ enum ShelfFixtures {
       fileNames: ["Quarterly report.pdf", "Notes.txt"], fileCount: 2),
     ShelfItem(
       clip: clip(7, .json, "{\n  \"name\": \"Tote\",\n  \"version\": 1\n}", age: 4 * 86_400)),
-    ShelfItem(clip: clip(8, .color, "#2A28AB", age: 5 * 86_400, favourite: true)),
+    ShelfItem(clip: clip(8, .color, "#3D405B", age: 5 * 86_400, favourite: true)),
   ]
 }
 

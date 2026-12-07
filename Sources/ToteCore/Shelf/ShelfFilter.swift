@@ -1,9 +1,7 @@
 /// Where macOS's own screenshot tool puts a screenshot on the clipboard.
-/// An image clip from one of these apps is a screenshot.
-///
-/// S14 adds screenshots from the screenshot folder; it must store them with
-/// one of these source apps, or add its own here, or the screenshots chip
-/// will not show them.
+/// An image clip from one of these apps is a screenshot, even though the
+/// clipboard watcher does not mark it as one. Screenshots from the folder
+/// are marked by S14 (`Clip.isScreenshot`) and need no entry here.
 public enum ScreenshotSource {
   public static let bundleIDs: Set<String> = [
     "com.apple.screencaptureui",

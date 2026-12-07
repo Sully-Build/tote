@@ -15,8 +15,9 @@ public struct SearchQuery: Sendable, Equatable {
   public var category: ClipCategory.ID?
   /// The favourites chip (S10): only clips marked favourite.
   public var favouritesOnly: Bool
-  /// The screenshots chip (S10): only images from macOS's screenshot tool
-  /// (`ScreenshotSource.bundleIDs`).
+  /// The screenshots chip (S10): clips S14 marked as screenshots (from the
+  /// screenshot folder), and images that macOS's screenshot tool put on the
+  /// clipboard (`ScreenshotSource.bundleIDs`).
   public var screenshotsOnly: Bool
 
   public init(

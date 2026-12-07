@@ -98,7 +98,7 @@ import Testing
 
   @Test func categoriesAndFavouritesGoToTheStore() async throws {
     let id = try add(StoreFixtures.text("star me"))
-    let category = try store.createCategory(name: "Colors")
+    let category = try store.createCategory(name: "Brand")
 
     #expect(try await source.categories() == [category])
     try await source.setFavourite(true, clipID: id)
