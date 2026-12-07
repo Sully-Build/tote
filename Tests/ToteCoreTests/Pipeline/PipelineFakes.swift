@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 import os
 
 @testable import ToteCore
@@ -43,6 +44,17 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
     held = []
     for job in jobs { job() }
   }
+
+  /// Runs jobs, and the jobs they add, until none is left. Records an
+  /// issue (and stops) after `limit` rounds, so a job that keeps adding
+  /// jobs fails the test instead of hanging it.
+  func drain(limit: Int = 50) {
+    for _ in 0..<limit {
+      if held.isEmpty { return }
+      runAll()
+    }
+    Issue.record("jobs still left after \(limit) rounds")
+  }
 }
 
 /// Everything a pipeline test needs, with every system part faked.
@@ -81,7 +93,6 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
     self.store = store
     self.storeClock = clock
     self.worker = worker
-    shotFolders.folders = [Self.desktop]
     shotProbe.folders = [Self.desktop]
     let start = Self.shotStart
     let sources =
@@ -111,7 +122,6 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
   /// A folder exists (for the screenshot location lookup, R11, and the
   /// watcher).
   func addShotFolder(_ path: String) {
-    shotFolders.folders.insert(path)
     shotProbe.folders.insert(path)
   }
 

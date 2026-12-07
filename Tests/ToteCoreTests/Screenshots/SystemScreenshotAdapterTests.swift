@@ -52,8 +52,8 @@ import Testing
     #expect(fileSystem.info(at: hidden)?.isHidden == true)
     #expect(fileSystem.info(at: subfolder)?.isRegularFile == false)
     #expect(fileSystem.info(at: folder.appendingPathComponent("missing.png")) == nil)
-    #expect(fileSystem.isDirectory(folder))
-    #expect(!fileSystem.isDirectory(marked))
+    #expect(SystemScreenshotFolderProbe().isDirectory(folder))
+    #expect(!SystemScreenshotFolderProbe().isDirectory(marked))
     #expect(Set(fileSystem.contents(of: folder)?.map(\.lastPathComponent) ?? []).count == 4)
   }
 

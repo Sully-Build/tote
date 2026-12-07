@@ -1,17 +1,18 @@
 import CoreServices
 import Foundation
 
-/// Folder events from FSEvents, delivered on the main queue.
-@MainActor public final class FSEventsFolderEventSource: FolderEventSource {
+/// Folder events from FSEvents, delivered on the main queue. `watch` is
+/// called on the access worker (B2): `realpath` touches the volume.
+public struct FSEventsFolderEventSource: FolderEventSource {
   /// How long FSEvents gathers events before it calls back. Short, so a
   /// screenshot shows up in the shelf about as fast as the macOS thumbnail.
   public static let latency: CFTimeInterval = 0.2
 
   public init() {}
 
-  public func watch(_ folder: URL, onEvents: @escaping @MainActor ([FolderEvent]) -> Void)
-    -> (any CaptureCancellable)?
-  {
+  public func watch(
+    _ folder: URL, onEvents: @escaping @MainActor @Sendable ([FolderEvent]) -> Void
+  ) -> (any FolderWatch)? {
     // FSEvents reports real paths (`/private/var/...` for `/var/...`); events
     // are mapped back to the folder as the caller named it.
     guard let realPath = realpath(folder.path, nil) else { return nil }
@@ -52,14 +53,17 @@ import Foundation
 }
 
 /// Owned by the stream (retain and release in the context), so a late
-/// callback never sees a freed box. `@unchecked Sendable`: every field is a
-/// constant, and the handler is only called on the main queue.
-private final class EventBox: @unchecked Sendable {
+/// callback never sees a freed box. Every field is a constant, and the
+/// handler is only called on the main queue.
+private final class EventBox: Sendable {
   let folder: URL
   let realFolder: String
-  let handler: @MainActor ([FolderEvent]) -> Void
+  let handler: @MainActor @Sendable ([FolderEvent]) -> Void
 
-  init(folder: URL, realFolder: String, handler: @escaping @MainActor ([FolderEvent]) -> Void) {
+  init(
+    folder: URL, realFolder: String,
+    handler: @escaping @MainActor @Sendable ([FolderEvent]) -> Void
+  ) {
     self.folder = folder
     self.realFolder = realFolder
     self.handler = handler
@@ -97,16 +101,23 @@ private func fsEventsCallback(
   MainActor.assumeIsolated { box.handler(events) }
 }
 
-@MainActor private final class StreamHandle: CaptureCancellable {
+/// Made on the access worker, cancelled on the main actor. The lock makes
+/// a second cancel a no-op. `@unchecked Sendable`: the stream reference is
+/// only touched under the lock.
+private final class StreamHandle: FolderWatch, @unchecked Sendable {
+  private let lock = NSLock()
   private var stream: FSEventStreamRef?
 
   init(_ stream: FSEventStreamRef) { self.stream = stream }
 
   func cancel() {
+    lock.lock()
+    let stream = self.stream
+    self.stream = nil
+    lock.unlock()
     guard let stream else { return }
     FSEventStreamStop(stream)
     FSEventStreamInvalidate(stream)
     FSEventStreamRelease(stream)
-    self.stream = nil
   }
 }

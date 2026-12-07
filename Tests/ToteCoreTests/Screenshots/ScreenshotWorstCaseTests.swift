@@ -11,13 +11,12 @@ import Testing
     let desktop = "/Users/test/Desktop"
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     let fileSystem = FakeFileSystem()
-    fileSystem.folders = [desktop]
     let events = FakeFolderEvents()
     let sink = RecordingScreenshotSink()
     let watcher = ScreenshotWatcher(
-      settings: FakeScreenshotSettings(), fileSystem: fileSystem, events: events, sink: sink,
-      home: URL(fileURLWithPath: "/Users/test", isDirectory: true), now: { start })
-    watcher.start()
+      fileSystem: fileSystem, events: events, sink: sink, worker: ImmediateWorker(),
+      now: { start })
+    watcher.start(in: URL(fileURLWithPath: desktop, isDirectory: true))
     for index in 0..<20_000 {
       fileSystem.add(
         "\(desktop)/file \(index).png", createdAt: start.addingTimeInterval(1),

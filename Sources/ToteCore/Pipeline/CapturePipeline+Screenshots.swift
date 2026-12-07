@@ -57,14 +57,23 @@ extension CapturePipeline {
 
   /// Finds the screenshot folder on the access worker (the location
   /// preference and a `stat`, which can hang on a network volume; review
-  /// round 1), then feeds the gate on the main actor. An answer that comes
-  /// after history was turned off (or off and on) is dropped. A minute
-  /// check is skipped while a lookup still runs, so jobs do not pile up
-  /// behind a hung volume.
-  private func findScreenshotFolder(for reason: ScreenshotFolderLookup) {
+  /// round 1), then feeds the gate on the main actor. One lookup runs at a
+  /// time, so jobs do not pile up behind a hung volume (B2):
+  /// - a minute check while one runs is skipped (the next minute asks
+  ///   again);
+  /// - settings while one runs are folded into one more lookup after it,
+  ///   so the host's settings still get a fresh answer.
+  /// A lookup always counts as done when it ends, also when its answer is
+  /// dropped because history was turned off (or off and on) meanwhile;
+  /// otherwise later minute checks would stop and a moved folder would
+  /// never be noticed (R11 review round 2, finding 1).
+  func findScreenshotFolder(for reason: ScreenshotFolderLookup) {
     guard let sources = screenshotSources, let session = screenshotSession else { return }
-    if reason == .folderCheck, screenshotLookups > 0 { return }
-    screenshotLookups += 1
+    guard !screenshotLookupRunning else {
+      if reason == .settings { screenshotSettingsLookupWanted = true }
+      return
+    }
+    screenshotLookupRunning = true
     let settings = sources.settings
     let probe = sources.access
     let home = sources.home
@@ -76,11 +85,16 @@ extension CapturePipeline {
       },
       then: { [weak self] folder in
         guard let self else { return }
-        self.screenshotLookups -= 1
-        guard session === self.screenshotSession else { return }
-        switch reason {
-        case .settings: self.screenshotAccess(.turnedOn(folder))
-        case .folderCheck: self.screenshotAccess(.folderCheck(folder))
+        self.screenshotLookupRunning = false
+        if session === self.screenshotSession {
+          switch reason {
+          case .settings: self.screenshotAccess(.turnedOn(folder))
+          case .folderCheck: self.screenshotAccess(.folderCheck(folder))
+          }
+        }
+        if self.screenshotSettingsLookupWanted {
+          self.screenshotSettingsLookupWanted = false
+          self.findScreenshotFolder(for: .settings)
         }
       })
   }
@@ -116,15 +130,18 @@ extension CapturePipeline {
     case .watch(let folder):
       if let screenshotWatcher {
         // Started before, but the folder could not be watched then
-        // (`start(in:)` gives up quietly): try again.
+        // (`start(in:)` gives up quietly): try again. A watch still
+        // starting on the worker is left alone (`start(in:)` checks).
         if screenshotWatcher.folder == nil { screenshotWatcher.start(in: folder) }
         return
       }
       let relay = ScreenshotRelay()
       relay.pipeline = self
+      // The watch start and every file check run on the access worker
+      // (B2), like the folder lookup and the access read.
       let watcher = ScreenshotWatcher(
-        settings: sources.settings, fileSystem: sources.fileSystem, events: sources.events,
-        sink: relay, home: sources.home, now: sources.now)
+        fileSystem: sources.fileSystem, events: sources.events, sink: relay,
+        worker: sources.accessWorker, now: sources.now)
       screenshotWatcher = watcher
       watcher.start(in: folder)
     case .stopWatch:

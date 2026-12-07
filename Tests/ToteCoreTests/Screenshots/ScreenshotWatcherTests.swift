@@ -12,7 +12,6 @@ import Testing
 
   let fileSystem = FakeFileSystem()
   let events = FakeFolderEvents()
-  let settings = FakeScreenshotSettings()
   let sink = RecordingScreenshotSink()
 
   /// Held by the suite: the watcher's event handler holds it weakly, so a
@@ -20,38 +19,32 @@ import Testing
   let watcher: ScreenshotWatcher
 
   init() {
-    fileSystem.folders = [Self.desktop, Self.shots]
     let start = start
     watcher = ScreenshotWatcher(
-      settings: settings, fileSystem: fileSystem, events: events, sink: sink,
-      home: URL(fileURLWithPath: "/Users/test", isDirectory: true), now: { start })
+      fileSystem: fileSystem, events: events, sink: sink, worker: ImmediateWorker(),
+      now: { start })
   }
+
+  private static func url(_ path: String) -> URL { URL(fileURLWithPath: path, isDirectory: true) }
 
   private var later: Date { start.addingTimeInterval(5) }
 
-  @Test func watchesTheDesktopWhenNoLocationIsSet() {
-    watcher.start()
-
-    #expect(events.activeFolders == [Self.desktop])
-    #expect(watcher.folder?.path == Self.desktop)
-  }
-
-  @Test func watchesTheConfiguredLocation() {
-    settings.location = "~/Pictures/Screenshots"
-    watcher.start()
+  @Test func watchesTheFolderItIsGiven() {
+    watcher.start(in: Self.url(Self.shots))
 
     #expect(events.activeFolders == [Self.shots])
+    #expect(watcher.folder?.path == Self.shots)
   }
 
   @Test func startingTwiceWatchesOnce() {
-    watcher.start()
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
+    watcher.start(in: Self.url(Self.desktop))
 
     #expect(events.watchedFolders == [Self.desktop])
   }
 
   @Test func aScreenshotSavedAfterStartIsFoundOnce() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let path = Self.desktop + "/Screenshot 2026-12-07 at 01.00.00.png"
     let identity = fileSystem.add(path, createdAt: later)
 
@@ -62,7 +55,7 @@ import Testing
   }
 
   @Test func theHiddenTempFileIsIgnoredAndTheFinalRenameIsFound() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let temp = Self.desktop + "/.Screenshot 2026-12-07 at 01.00.00.png"
     let final = Self.desktop + "/Screenshot 2026-12-07 at 01.00.00.png"
     fileSystem.add(temp, createdAt: later)
@@ -77,7 +70,7 @@ import Testing
   }
 
   @Test func aHiddenFileIsIgnoredWhateverItsName() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let path = Self.desktop + "/Screenshot hidden by flag.png"
     fileSystem.add(path, createdAt: later, hidden: true)
 
@@ -87,7 +80,7 @@ import Testing
   }
 
   @Test func detectionIsByTheScreenCaptureMarkNotTheName() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let namedLikeOne = Self.desktop + "/Screenshot 2026-12-07 at 01.00.00.png"
     let renamedByUser = Self.desktop + "/bug in login form.png"
     fileSystem.add(namedLikeOne, createdAt: later, marked: false)
@@ -99,7 +92,7 @@ import Testing
   }
 
   @Test func aMarkThatArrivesAfterTheFileIsStillFound() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let path = Self.desktop + "/Screenshot.png"
     fileSystem.add(path, createdAt: later, marked: false)
     events.changed(path)
@@ -112,7 +105,7 @@ import Testing
   }
 
   @Test func screenshotsTakenBeforeStartAreIgnoredEvenWhenMovedIn() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let old = Self.desktop + "/Screenshot 2025.png"
     fileSystem.add(old, createdAt: start.addingTimeInterval(-60))
 
@@ -122,7 +115,7 @@ import Testing
   }
 
   @Test func aScreenshotTakenInTheStartSecondIsFound() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let path = Self.desktop + "/Screenshot.png"
     fileSystem.add(path, createdAt: start)
 
@@ -132,7 +125,7 @@ import Testing
   }
 
   @Test func renamingAFoundScreenshotDoesNotFindItAgain() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let first = Self.desktop + "/Screenshot.png"
     let renamed = Self.desktop + "/login bug.png"
     fileSystem.add(first, createdAt: later)
@@ -145,7 +138,7 @@ import Testing
   }
 
   @Test func filesInSubfoldersAreIgnored() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let nested = Self.desktop + "/Project/Screenshot.png"
     fileSystem.add(nested, createdAt: later)
 
@@ -155,7 +148,7 @@ import Testing
   }
 
   @Test func foldersAndVanishedFilesAreIgnored() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let folder = Self.desktop + "/Screenshot folder"
     fileSystem.add(folder, createdAt: later, regular: false)
 
@@ -165,7 +158,7 @@ import Testing
   }
 
   @Test func aRescanChecksEveryFileInTheFolderAndFindsNothingTwice() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let seen = Self.desktop + "/Screenshot 1.png"
     let missed = Self.desktop + "/Screenshot 2.png"
     let notOne = Self.desktop + "/notes.txt"
@@ -180,7 +173,7 @@ import Testing
   }
 
   @Test func aRescanOfAFolderThatCannotBeListedFindsNothing() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     fileSystem.add(Self.desktop + "/Screenshot.png", createdAt: later)
     fileSystem.listable = false
 
@@ -190,7 +183,7 @@ import Testing
   }
 
   @Test func stopEndsTheWatchAndLateEventsAreIgnored() {
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
     let path = Self.desktop + "/Screenshot.png"
     fileSystem.add(path, createdAt: later)
 
@@ -202,38 +195,66 @@ import Testing
     #expect(sink.found.isEmpty)
   }
 
-  @Test func refreshMovesTheWatchWhenTheLocationChanged() {
-    watcher.start()
-    settings.location = Self.shots
-
-    watcher.refreshLocation()
+  /// The pipeline moves the watch by stop and start (R11's gate).
+  @Test func aMovedWatchIgnoresTheOldFolder() {
+    watcher.start(in: Self.url(Self.desktop))
+    watcher.stop()
+    watcher.start(in: Self.url(Self.shots))
 
     #expect(events.activeFolders == [Self.shots])
-    #expect(watcher.folder?.path == Self.shots)
     let path = Self.desktop + "/Screenshot.png"
     fileSystem.add(path, createdAt: later)
     events.changed(path)
     #expect(sink.found.isEmpty)
   }
 
-  @Test func refreshKeepsTheWatchWhenTheLocationIsTheSame() {
-    watcher.start()
-
-    watcher.refreshLocation()
-
-    #expect(events.watchedFolders == [Self.desktop])
-  }
-
-  @Test func refreshDoesNotStartAStoppedWatcher() {
-    watcher.refreshLocation()
-
-    #expect(events.watchedFolders.isEmpty)
-  }
-
   @Test func aFolderThatCannotBeWatchedLeavesTheWatcherIdle() {
     events.refuses = true
-    watcher.start()
+    watcher.start(in: Self.url(Self.desktop))
 
     #expect(watcher.folder == nil)
+  }
+
+  // MARK: the worker (B2)
+
+  /// A file check still on the worker when the watcher stops: its answer is
+  /// dropped, so nothing is reported after a stop.
+  @Test func aFileCheckThatEndsAfterStopReportsNothing() {
+    let worker = HeldWorker()
+    let held = ScreenshotWatcher(
+      fileSystem: fileSystem, events: events, sink: sink, worker: worker, now: { [start] in start })
+    held.start(in: Self.url(Self.desktop))
+    worker.runAll()
+    let path = Self.desktop + "/Screenshot.png"
+    fileSystem.add(path, createdAt: later)
+    events.changed(path)
+
+    held.stop()
+    worker.runAll()
+
+    #expect(sink.found.isEmpty)
+  }
+
+  /// The watch start and the file check wait for the worker: nothing
+  /// touches the volume on the main actor.
+  @Test func theWatchStartAndTheFileCheckWaitForTheWorker() {
+    let worker = HeldWorker()
+    let held = ScreenshotWatcher(
+      fileSystem: fileSystem, events: events, sink: sink, worker: worker, now: { [start] in start })
+    held.start(in: Self.url(Self.desktop))
+    #expect(events.watches.isEmpty)
+    #expect(held.folder == nil)
+    held.start(in: Self.url(Self.desktop))  // still starting: no second watch
+    worker.runAll()
+    #expect(events.watchedFolders == [Self.desktop])
+    #expect(held.folder?.path == Self.desktop)
+
+    let path = Self.desktop + "/Screenshot.png"
+    fileSystem.add(path, createdAt: later)
+    events.changed(path)
+    #expect(fileSystem.calls == 0)
+    worker.runAll()
+    #expect(fileSystem.calls == 1)
+    #expect(sink.paths == [path])
   }
 }
