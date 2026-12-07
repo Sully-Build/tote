@@ -1,0 +1,117 @@
+import AppKit
+import Foundation
+import Testing
+
+@testable import ToteCore
+
+/// Tests the real `NSPasteboard` adapter on a private pasteboard with a
+/// unique name. That pasteboard is not the clipboard: no test here reads or
+/// writes `NSPasteboard.general`.
+@MainActor @Suite struct SystemPasteboardTests {
+  let raw: NSPasteboard
+  let pasteboard: SystemPasteboard
+
+  init() {
+    raw = NSPasteboard(name: .init("build.sully.tote.tests.\(UUID().uuidString)"))
+    pasteboard = SystemPasteboard(raw)
+  }
+
+  @Test func readsTypesPerItemAndTheirData() {
+    let first = NSPasteboardItem()
+    first.setString("bold", forType: .string)
+    first.setData(Data("<b>bold</b>".utf8), forType: .html)
+    let second = NSPasteboardItem()
+    second.setData(Data([1, 2, 3]), forType: .png)
+    raw.clearContents()
+    raw.writeObjects([first, second])
+    defer { raw.releaseGlobally() }
+
+    let types = pasteboard.itemTypes()
+
+    #expect(types?.count == 2)
+    #expect(types?[0].contains(PasteboardType(NSPasteboard.PasteboardType.string.rawValue)) == true)
+    #expect(types?[0].contains(PasteboardType(NSPasteboard.PasteboardType.html.rawValue)) == true)
+    #expect(types?[1] == [PasteboardType(NSPasteboard.PasteboardType.png.rawValue)])
+    #expect(
+      pasteboard.data(forType: PasteboardType(NSPasteboard.PasteboardType.html.rawValue), itemAt: 0)
+        == Data("<b>bold</b>".utf8))
+    #expect(
+      pasteboard.data(forType: PasteboardType(NSPasteboard.PasteboardType.png.rawValue), itemAt: 1)
+        == Data([1, 2, 3]))
+  }
+
+  @Test func aMissingItemOrTypeReadsNil() {
+    raw.clearContents()
+    raw.setString("x", forType: .string)
+    defer { raw.releaseGlobally() }
+
+    #expect(pasteboard.data(forType: .png, itemAt: 0) == nil)
+    #expect(pasteboard.data(forType: .plainText, itemAt: 5) == nil)
+  }
+
+  @Test func aClearedPasteboardHasNoItems() {
+    raw.clearContents()
+    defer { raw.releaseGlobally() }
+    #expect(pasteboard.itemTypes() == [])
+  }
+
+  @Test func changeCountFollowsWrites() {
+    raw.clearContents()
+    defer { raw.releaseGlobally() }
+    let before = pasteboard.changeCount
+    raw.clearContents()
+    raw.setString("x", forType: .string)
+    #expect(pasteboard.changeCount > before)
+  }
+
+  @Test func ownWritesAreMarkedAndTheWatcherSkipsThem() {
+    let sink = RecordingSink()
+    let watcher = ClipboardWatcher(
+      pasteboard: pasteboard, frontmost: FakeFrontmostApp(), clock: FakeCaptureClock(),
+      ticker: FakeTicker(), sink: sink)
+    defer { raw.releaseGlobally() }
+
+    pasteboard.writeOwn([
+      .init(representations: [.init(type: .plainText, data: Data(utf8: "pasted by Tote"))])
+    ])
+
+    #expect(watcher.poll() == .skipped(.ownWrite))
+    #expect(
+      pasteboard.data(forType: .plainText, itemAt: 0) == Data(utf8: "pasted by Tote"))
+  }
+
+  @Test func aCopyWrittenByAnotherAppIsCapturedThroughTheRealAdapter() {
+    let sink = RecordingSink()
+    let watcher = ClipboardWatcher(
+      pasteboard: pasteboard, frontmost: FakeFrontmostApp(), clock: FakeCaptureClock(),
+      ticker: FakeTicker(), sink: sink)
+    defer { raw.releaseGlobally() }
+
+    raw.clearContents()
+    raw.setString("user copy", forType: .string)
+
+    guard case .captured(let copy) = watcher.poll() else {
+      Issue.record("expected a capture")
+      return
+    }
+    #expect(copy.items.count == 1)
+    #expect(
+      copy.items[0].data(for: PasteboardType(NSPasteboard.PasteboardType.string.rawValue))
+        == Data(utf8: "user copy"))
+  }
+
+  @Test(arguments: [
+    [] as [CapturedCopy.Item],
+    [.init(representations: [])] as [CapturedCopy.Item],
+  ])
+  func writeOwnRefusesNothingToWriteAndLeavesThePasteboardAlone(items: [CapturedCopy.Item]) {
+    raw.clearContents()
+    raw.setString("keep me", forType: .string)
+    defer { raw.releaseGlobally() }
+    let before = pasteboard.changeCount
+
+    #expect(pasteboard.writeOwn(items) == false)
+    #expect(pasteboard.changeCount == before)
+    #expect(raw.string(forType: .string) == "keep me")
+  }
+}
