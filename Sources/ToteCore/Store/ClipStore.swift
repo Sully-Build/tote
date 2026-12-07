@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import os
 
 /// The clip history: SQLite through GRDB, plus large data on disk.
 ///
@@ -15,6 +16,11 @@ public final class ClipStore: Sendable {
   let database: any DatabaseWriter
   let blobs: any BlobStore
   let now: @Sendable () -> Date
+  /// Blob hashes of clips deleted with Undo (R6), by clip, until their
+  /// undo window ends (`purge`). Sweeps and Clear history leave them, or
+  /// Undo would bring back a clip whose image is gone. Changed only inside
+  /// database writes, so it moves in step with the rows.
+  let heldBlobs = OSAllocatedUnfairLock<[Clip.ID: Set<String>]>(initialState: [:])
 
   /// The database file in the data folder.
   public static let databaseFileName = "tote.sqlite"
@@ -23,7 +29,9 @@ public final class ClipStore: Sendable {
   /// is `dataDir/tote.sqlite`, blobs are under `dataDir/blobs/`.
   public convenience init(dataDir: URL, now: @escaping @Sendable () -> Date = Date.init) throws {
     try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
-    let pool = try DatabasePool(path: dataDir.appendingPathComponent(Self.databaseFileName).path)
+    let pool = try DatabasePool(
+      path: dataDir.appendingPathComponent(Self.databaseFileName).path,
+      configuration: Self.configuration)
     let blobs = try DiskBlobStore(
       folder: dataDir.appendingPathComponent("blobs", isDirectory: true))
     try self.init(database: pool, blobs: blobs, now: now)
@@ -33,7 +41,7 @@ public final class ClipStore: Sendable {
   public static func inMemory(blobs: any BlobStore, now: @escaping @Sendable () -> Date) throws
     -> ClipStore
   {
-    try ClipStore(database: DatabaseQueue(), blobs: blobs, now: now)
+    try ClipStore(database: DatabaseQueue(configuration: configuration), blobs: blobs, now: now)
   }
 
   init(database: any DatabaseWriter, blobs: any BlobStore, now: @escaping @Sendable () -> Date)
@@ -43,6 +51,47 @@ public final class ClipStore: Sendable {
     self.blobs = blobs
     self.now = now
     try StoreSchema.migrator.migrate(database)
+    wipeFreedPagesOnce()
+  }
+
+  /// Every connection overwrites what it deletes (`secure_delete`, user
+  /// decision 4, audit item 13). Without it SQLite only unlinks a deleted
+  /// row: the text of a deleted, cleared or expired clip stays in the file's
+  /// free pages, and anyone with a copy of the file can read it back.
+  static var configuration: Configuration {
+    var configuration = Configuration()
+    configuration.prepareDatabase { db in
+      try db.execute(sql: "PRAGMA secure_delete = ON")
+    }
+    return configuration
+  }
+
+  /// Set once the free pages of a history written before `secure_delete`
+  /// were wiped.
+  static let freedPagesWipedKey = "store.freedPagesWiped"
+
+  /// A history written before `secure_delete` was on still holds the text
+  /// of clips deleted then, in its free pages. VACUUM rewrites the file
+  /// without them, once (a new history pays only for an empty file). A
+  /// failure (a full disk) leaves the flag unset, so the next launch tries
+  /// again; it never stops the store from opening.
+  private func wipeFreedPagesOnce() {
+    guard (try? setting(Bool.self, forKey: Self.freedPagesWipedKey)) != true else { return }
+    do {
+      try database.vacuum()
+      truncateLog()
+      try setSetting(true, forKey: Self.freedPagesWipedKey)
+    } catch {
+      return
+    }
+  }
+
+  /// Copies the WAL into the database file and empties it. The WAL keeps
+  /// old page images, deleted text included, until it is reset; a delete
+  /// is only gone from disk once this has run. Best effort: a reader in
+  /// the middle of a read makes it fail, and the next one catches up.
+  func truncateLog() {
+    _ = try? database.writeWithoutTransaction { db in try db.checkpoint(.truncate) }
   }
 
   // MARK: clips

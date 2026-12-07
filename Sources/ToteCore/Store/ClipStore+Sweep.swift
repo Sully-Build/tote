@@ -70,8 +70,13 @@ extension ClipStore {
   /// no insert can store the same bytes in between and lose its file. Blobs
   /// go after the commit so a failed commit never leaves a row pointing at a
   /// removed file. A blob that fails to go stays as an orphan for the next
-  /// sweep; that is never worse than a missing file.
-  private func deleteThenRemoveBlobs<T>(
+  /// sweep; that is never worse than a missing file. A blob a pending
+  /// delete holds for Undo (R6) stays until that delete's `purge`.
+  ///
+  /// Then the WAL is emptied (`truncateLog`), so the deleted rows, which
+  /// `secure_delete` overwrote in the database, are not kept in older page
+  /// images there either.
+  func deleteThenRemoveBlobs<T>(
     _ change: (Database) throws -> (T, Set<String>)
   ) throws -> T {
     try database.writeWithoutTransaction { db in
@@ -81,12 +86,18 @@ extension ClipStore {
         return .commit
       }
       let (value, unused) = result!
-      for hash in unused { try? blobs.remove(hash: hash) }
+      for hash in unused.subtracting(heldHashes()) { try? blobs.remove(hash: hash) }
+      _ = try? db.checkpoint(.truncate)
       return value
     }
   }
 
-  private static func jsonArray(_ strings: [String]) throws -> String {
+  /// Every blob hash a pending delete holds.
+  func heldHashes() -> Set<String> {
+    heldBlobs.withLock { $0.values.reduce(into: Set()) { $0.formUnion($1) } }
+  }
+
+  static func jsonArray(_ strings: [String]) throws -> String {
     String(decoding: try JSONEncoder().encode(strings), as: UTF8.self)
   }
 }
