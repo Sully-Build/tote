@@ -129,8 +129,11 @@ import Testing
     model.openControlMenu(.types, at: .control)
     present()
     #expect(windows.shownCount == 1)
-    #expect(!windows.panels[0].canBecomeKey)
-    let frame = windows.panels[0].frame
+    // A require, so a menu that never shows fails here instead of crashing
+    // the run on an empty panel list.
+    let panel = try #require(windows.panels.first)
+    #expect(!panel.canBecomeKey)
+    let frame = panel.frame
     #expect(frame.minX == anchor.minX)
     #expect(frame.maxY == anchor.minY - ToteMenuMetrics.anchorGap)
     #expect(model.controlMenu?.state.frames == [frame])
@@ -143,12 +146,12 @@ import Testing
 
     notch.openFromShortcut(pointerAt: CGPoint(x: 700, y: 900))
     present()
-    #expect(windows.panels[0].canBecomeKey)
+    #expect(panel.canBecomeKey)
 
     model.closeControlMenu()
     present()
     #expect(windows.shownCount == 0)
-    #expect(!windows.panels[0].canBecomeKey)
+    #expect(!panel.canBecomeKey)
   }
 
   /// The controller looks for a control's probe by its owner, so the menu
