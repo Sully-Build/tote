@@ -2,20 +2,15 @@ import CoreServices
 import Foundation
 
 /// The real file system for the screenshot watcher. Reads file metadata
-/// only, never file content.
-@MainActor public final class SystemScreenshotFileSystem: ScreenshotFileSystem {
+/// only, never file content. Holds no state, so it is called on the access
+/// worker (B2).
+public struct SystemScreenshotFileSystem: ScreenshotFileSystem {
   /// The extended attribute macOS writes on each screenshot it saves.
   /// Spotlight's `kMDItemIsScreenCapture` comes from it, so reading it
   /// directly works at once after the rename and with Spotlight turned off.
   public static let screenCaptureAttribute = "com.apple.metadata:kMDItemIsScreenCapture"
 
   public init() {}
-
-  public func isDirectory(_ url: URL) -> Bool {
-    var status = stat()
-    guard stat(url.path, &status) == 0 else { return false }
-    return status.st_mode & S_IFMT == S_IFDIR
-  }
 
   public func contents(of folder: URL) -> [URL]? {
     try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)

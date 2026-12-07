@@ -7,12 +7,13 @@ extension ToteProtocol.Settings {
   /// (decision 16), on by default (decision 15), click pastes, every screen
   /// on its default (notch if it has one, else the pill), the default
   /// shortcuts (decision 13). No size limit until the host sets one.
-  /// Screenshot history off (questions.md Q10): the screenshot folder is
-  /// often the Desktop, and the first read of it shows a macOS prompt, so it
-  /// waits until the user turns it on.
+  /// Screenshot history on (questions.md Q10, R11): the screenshot folder
+  /// is often the Desktop, so the helper reads it at the first settings and
+  /// the macOS prompt shows at start; status `screenshotAccess` tells the
+  /// host the answer.
   public static let defaults = Self(
     paused: false, retention: .days30, maxItemSizeMB: nil, ignoredApps: [], skippedTypes: [],
-    clickAction: .paste, screens: [], shortcuts: .defaults, screenshotHistory: false)
+    clickAction: .paste, screens: [], shortcuts: .defaults, screenshotHistory: true)
 }
 
 /// The helper's side of the stdio protocol: host lines in, helper messages

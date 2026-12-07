@@ -1055,9 +1055,11 @@ extension ToteProtocol {
     public var shortcuts: Shortcuts?
 
     /// Save each screenshot macOS writes to its screenshot folder as a clip.
-    /// Absent or false: off, and the helper never reads that folder (it is often
-    /// the Desktop, which macOS guards with a permission prompt). Screenshots
-    /// copied to the clipboard are captured either way.
+    /// Absent or true: on (the default). The helper then reads that folder once
+    /// at its first settings, so the macOS prompt for it (often the Desktop)
+    /// shows at start; status.screenshotAccess tells the host the answer. False:
+    /// off, and the helper never reads that folder. Screenshots copied to the
+    /// clipboard are captured either way.
     public var screenshotHistory: Bool?
 
     /// The host's look for the notch (DESIGN.md decision 25). Absent: Tote's own
@@ -1385,16 +1387,23 @@ extension ToteProtocol {
     /// example --headless).
     public var pasteboardAccess: PasteboardAccess?
 
+    /// Screenshot history: whether macOS lets the helper read the screenshot
+    /// folder. Absent when the helper has no screenshot history (for example
+    /// --headless).
+    public var screenshotAccess: ScreenshotAccess?
+
     /// Creates a `Status` from its fields.
     public init(
       needsAccessibility: Bool? = nil, shortcuts: ShortcutsStatus? = nil, clipCount: Int,
-      permissions: Permissions, pasteboardAccess: PasteboardAccess? = nil
+      permissions: Permissions, pasteboardAccess: PasteboardAccess? = nil,
+      screenshotAccess: ScreenshotAccess? = nil
     ) {
       self.needsAccessibility = needsAccessibility
       self.shortcuts = shortcuts
       self.clipCount = clipCount
       self.permissions = permissions
       self.pasteboardAccess = pasteboardAccess
+      self.screenshotAccess = screenshotAccess
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -1403,6 +1412,7 @@ extension ToteProtocol {
       case clipCount
       case permissions
       case pasteboardAccess
+      case screenshotAccess
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1414,6 +1424,8 @@ extension ToteProtocol {
       self.permissions = try container.decode(Permissions.self, forKey: .permissions)
       self.pasteboardAccess = try container.decodeIfPresent(
         PasteboardAccess.self, forKey: .pasteboardAccess)
+      self.screenshotAccess = try container.decodeIfPresent(
+        ScreenshotAccess.self, forKey: .screenshotAccess)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1423,7 +1435,63 @@ extension ToteProtocol {
       try container.encode(clipCount, forKey: .clipCount)
       try container.encode(permissions, forKey: .permissions)
       try container.encodeIfPresent(pasteboardAccess, forKey: .pasteboardAccess)
+      try container.encodeIfPresent(screenshotAccess, forKey: .screenshotAccess)
     }
+  }
+
+  /// Whether macOS lets Tote read the folder macOS saves screenshots to (often
+  /// the Desktop, which macOS guards). When the state is denied, the host can
+  /// show for example "Screenshot history needs access to Desktop" and send the
+  /// user to System Settings > Privacy & Security > Files and Folders. A later
+  /// grant clears the denied state the next time the helper reads the folder:
+  /// when screenshot history is turned off and on, when the helper starts again,
+  /// or when the host sends settings again (while denied, at most once every 10
+  /// minutes).
+  public struct ScreenshotAccess: Codable, Equatable, Sendable {
+    /// The access state now.
+    public var state: ScreenshotAccessState
+
+    /// The screenshot folder, as an absolute path (for example
+    /// /Users/me/Desktop). It holds the user's account name: show it, but never
+    /// send it in telemetry or crash reports. Absent when the state is notNeeded,
+    /// or while the helper is still finding the folder.
+    public var folder: String?
+
+    /// Creates a `ScreenshotAccess` from its fields.
+    public init(state: ScreenshotAccessState, folder: String? = nil) {
+      self.state = state
+      self.folder = folder
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case state
+      case folder
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.state = try container.decode(ScreenshotAccessState.self, forKey: .state)
+      self.folder = try container.decodeIfPresent(String.self, forKey: .folder)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(state, forKey: .state)
+      try container.encodeIfPresent(folder, forKey: .folder)
+    }
+  }
+
+  /// notNeeded: screenshot history is off, or the host's first settings have not
+  /// come yet; the helper does not read the folder. notAsked: history is on and
+  /// the helper has no answer yet (the macOS prompt may be open, or the folder
+  /// could not be read for a reason that is not a denial). granted: the helper
+  /// can read the folder and stores new screenshots. denied: macOS refused; no
+  /// screenshots are stored and the helper does not ask again on its own.
+  public enum ScreenshotAccessState: String, CaseIterable, Codable, Equatable, Sendable {
+    case notNeeded
+    case notAsked
+    case granted
+    case denied
   }
 
   /// The state of each macOS permission Tote can use.

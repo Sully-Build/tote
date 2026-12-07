@@ -38,6 +38,8 @@ export type {
   Permissions,
   Retention,
   ScreenSetting,
+  ScreenshotAccess,
+  ScreenshotAccessState,
   Settings,
   Status,
   Theme,

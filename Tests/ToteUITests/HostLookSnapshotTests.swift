@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// What S16 adds to the shelf (BUILD_PLAN S16): the same shelf in two host
 /// themes, the one-time notice, a hovered card whose menu holds the host
 /// actions, and a host with no quick note action. References live in
-/// `__Snapshots__/HostLookSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/HostLookSnapshotTests/`. Record on purpose only.
 ///
 /// The fonts are ones every macOS since 10.x ships (Georgia, Avenir Next),
 /// so the images do not depend on what the test Mac has installed.
@@ -53,9 +52,9 @@ import Testing
       ShelfView(model: model, cameraWidth: cameraWidth, resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
+    assertToteSnapshot(
       of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "host")
+      named: name, testName: "host")
   }
 
   // MARK: two themes
@@ -190,9 +189,9 @@ import Testing
     ] {
       let view = ShelfPreviewView(
         preview: preview, theme: ShelfTheme(host: theme), actions: actions)
-      assertSnapshot(
-        of: SnapshotRenderer.image(of: view, size: ShelfPreviewSnapshotTests.size),
-        as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "host")
+      assertToteSnapshot(
+        of: SnapshotRenderer.image(of: view, size: ShelfPreviewSnapshotTests.size), named: name,
+        testName: "host")
     }
   }
 
@@ -215,9 +214,8 @@ import Testing
       )
       .padding(8)
       .background(Color.black)
-      assertSnapshot(
-        of: SnapshotRenderer.image(of: view, size: size),
-        as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "host")
+      assertToteSnapshot(
+        of: SnapshotRenderer.image(of: view, size: size), named: name, testName: "host")
     }
   }
 }

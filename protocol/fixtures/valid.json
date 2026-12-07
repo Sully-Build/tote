@@ -270,6 +270,30 @@
     }
   },
   {
+    "name": "status with screenshot access denied",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "notGranted", "screenRecording": "notGranted" },
+        "screenshotAccess": { "state": "denied", "folder": "/Users/me/Desktop" }
+      }
+    }
+  },
+  {
+    "name": "status with screenshot history off",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 2,
+        "permissions": { "accessibility": "granted", "screenRecording": "granted" },
+        "screenshotAccess": { "state": "notNeeded" }
+      }
+    }
+  },
+  {
     "name": "pasteboard.requestAccess",
     "direction": "host",
     "message": { "type": "pasteboard.requestAccess", "id": "r6" }

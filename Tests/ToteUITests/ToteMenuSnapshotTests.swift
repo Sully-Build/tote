@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -10,7 +9,7 @@ import Testing
 /// screen with every open level drawn where `ToteMenuLayout` puts it, so
 /// the images check the layout (submenu beside its row, the flip at the
 /// right edge) as well as the drawing. References live in
-/// `__Snapshots__/ToteMenuSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/ToteMenuSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ToteMenuSnapshotTests {
   static let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
 
@@ -65,8 +64,8 @@ import Testing
   }
 
   private func assert(_ image: NSImage, named name: String) {
-    assertSnapshot(
-      of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name,
+    assertToteSnapshot(
+      of: image, named: name,
       testName: "menu")
   }
 

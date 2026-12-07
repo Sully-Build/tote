@@ -74,6 +74,12 @@ public enum PipelineFailure: Equatable, Sendable {
   var screenshotWatcher: ScreenshotWatcher?
   var screenshotCheck: (any CaptureCancellable)?
   var screenshotSession: ScreenshotSession?
+  /// When the folder is read for access and when the watcher runs (R11).
+  var screenshotGate = ScreenshotAccessGate()
+  /// A screenshot folder lookup runs on the access worker.
+  var screenshotLookupRunning = false
+  /// Settings came while a lookup ran: one more lookup follows it.
+  var screenshotSettingsLookupWanted = false
   /// `nil` until the host's first settings.
   private(set) var rules: CaptureRules?
   private var retention: Retention?
@@ -132,15 +138,16 @@ public enum PipelineFailure: Equatable, Sendable {
     // The first settings, or a new retention: sweep at once, so a shorter
     // retention takes effect now and not up to an hour later.
     if retentionChanged { sweep() }
-    // Absent means off (questions.md Q10).
-    setScreenshotHistory(on: settings.screenshotHistory == true)
+    // Absent means on, the default (questions.md Q10, R11).
+    setScreenshotHistory(on: settings.screenshotHistory != false)
   }
 
   /// The status the helper reports, with the permissions it read itself.
   public func status(permissions: ToteProtocol.Permissions) -> ToteProtocol.Status {
     ToteProtocol.Status(
       clipCount: clipCount, permissions: permissions,
-      pasteboardAccess: ToteProtocol.PasteboardAccess(watcher.accessStatus()))
+      pasteboardAccess: ToteProtocol.PasteboardAccess(watcher.accessStatus()),
+      screenshotAccess: screenshotAccessStatus)
   }
 
   /// Answers the host's `pasteboard.requestAccess` (S17). See

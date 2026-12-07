@@ -1,0 +1,71 @@
+name: Record snapshots
+
+# ENV-7: records the snapshot references for the runner's macOS major version
+# (Tests/ToteUITests/__Snapshots__/macOS-<major>/) and uploads them as an
+# artifact. Run by hand only. It never commits or pushes: a person downloads
+# the artifact, compares a sample with another OS set, and commits it
+# (AGENTS.md, testing rules). The normal CI run never records.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-snapshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    # The same runner and Swift as ci.yml, so the images match what CI
+    # compares against. Node is not set up: the snapshot tests are Swift only.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: |
+          swift --version
+          sw_vers
+
+      - name: OS folder
+        id: os
+        run: |
+          major="$(sw_vers -productVersion | cut -d. -f1)"
+          echo "folder=macOS-${major}" >> "$GITHUB_OUTPUT"
+          echo "Recording Tests/ToteUITests/__Snapshots__/macOS-${major}/"
+
+      # A run that records always fails ("recorded snapshot ... re-run"), so
+      # this step's result is ignored. The next two steps decide.
+      - name: Record (TOTE_RECORD_SNAPSHOTS=1)
+        env:
+          TOTE_RECORD_SNAPSHOTS: "1"
+        run: swift test --filter ToteUITests || true
+
+      - name: Count the recorded references
+        env:
+          FOLDER: ${{ steps.os.outputs.folder }}
+        run: |
+          new="Tests/ToteUITests/__Snapshots__/${FOLDER}"
+          test -d "$new" || { echo "nothing was recorded in $new"; exit 1; }
+          echo "recorded: $(find "$new" -name '*.png' | wc -l | tr -d ' ') images in $new"
+          for set in Tests/ToteUITests/__Snapshots__/macOS-*; do
+            echo "$set: $(find "$set" -name '*.png' | wc -l | tr -d ' ') images"
+          done
+
+      - name: Upload the references
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-${{ steps.os.outputs.folder }}
+          path: Tests/ToteUITests/__Snapshots__/${{ steps.os.outputs.folder }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      # The new set must match itself in a normal run (no variable): this
+      # proves it is complete and the rendering is stable on this runner.
+      - name: Check the new set without recording
+        run: swift test --filter ToteUITests

@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// The whole open shelf inside the notch shape (BUILD_PLAN S10): cards,
 /// loading, empty, no results, failed, a chip filter, and the pill on a
 /// screen without a notch. References live in
-/// `__Snapshots__/ShelfViewSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/ShelfViewSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ShelfViewSnapshotTests {
   static let categories = [
     ClipCategory(id: 1, name: "Brand", position: 0),
@@ -51,9 +50,9 @@ import Testing
       ShelfView(model: model, cameraWidth: cameraWidth, resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: .shelf).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "shelf")
+    assertToteSnapshot(
+      of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: .shelf).size), named: name,
+      testName: "shelf")
   }
 
   @Test func cards() async {

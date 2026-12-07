@@ -92,6 +92,26 @@ example/               dev/test Electron app. Never published.
   selected, empty, loading, no-notch pill, expanded view, preview panel.
   Record new snapshots on purpose and say so in the PR. A snapshot that
   changes by accident is a failure, not something to re-record.
+- Snapshots are kept per macOS major version, because text renders a little
+  differently on each one. References live in
+  `Tests/ToteUITests/__Snapshots__/macOS-<major>/<TestFile>/`, and a test
+  compares only with the folder for the macOS it runs on. Call
+  `assertToteSnapshot` (`Tests/ToteUITests/SnapshotReferences.swift`), never
+  `assertSnapshot`, so every test uses that folder and the same precision.
+  A missing reference fails the test and writes nothing.
+- To record, set `TOTE_RECORD_SNAPSHOTS=1`, for example
+  `TOTE_RECORD_SNAPSHOTS=1 swift test --filter ToteUITests`. It writes only
+  the missing references of the running macOS and that run fails on
+  purpose; run again without the variable to check. The gate and CI never
+  set it. To re-record a changed image on purpose, delete it first.
+- CI runs on macOS 26 (`macos-26`). To record the set for CI's macOS, run
+  the GitHub workflow "Record snapshots"
+  (`.github/workflows/record-snapshots.yml`, by hand only; it never
+  commits). Download its artifact `snapshots-macOS-<major>` and unzip it
+  into `Tests/ToteUITests/__Snapshots__/macOS-<major>/`. Compare a sample
+  with another macOS set, then commit. A new snapshot test needs a
+  reference in every macOS folder, so record it locally and then run the
+  workflow for CI's macOS (it adds only the missing images).
 - Any `ToteCore` code that scans clip content or the store gets a
   worst-case test: the largest input the code allows, plus adversarial
   shapes (one long line, no separators, a full store). Wrap it in

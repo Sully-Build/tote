@@ -40,9 +40,11 @@ public struct ScreenshotFileInfo: Sendable, Equatable {
 
 /// The file system, as the screenshot watcher needs it (AGENTS.md rule 2).
 /// Production uses `SystemScreenshotFileSystem`; tests use a fake.
-@MainActor public protocol ScreenshotFileSystem: AnyObject {
-  /// Whether the path is an existing folder (links followed).
-  func isDirectory(_ url: URL) -> Bool
+///
+/// Called on the access worker, never on the main actor (B2): the folder
+/// can be on a network volume that stops answering, and a `stat` there must
+/// not freeze the shelf or the protocol.
+public protocol ScreenshotFileSystem: Sendable {
   /// The entries of a folder, or `nil` when it cannot be listed.
   func contents(of folder: URL) -> [URL]?
   /// The file at the path, or `nil` when there is none.
@@ -59,11 +61,19 @@ public enum FolderEvent: Sendable, Equatable {
 
 /// Change events for a folder (AGENTS.md rule 2). Production uses
 /// `FSEventsFolderEventSource`; tests send events by hand.
-@MainActor public protocol FolderEventSource: AnyObject {
-  /// Starts watching `folder`. Events come on the main actor. Returns `nil`
+public protocol FolderEventSource: Sendable {
+  /// Starts watching `folder`. Called on the access worker, never on the
+  /// main actor (B2): starting a watch resolves the folder's real path,
+  /// which touches the volume. Events come on the main actor. Returns `nil`
   /// when the folder cannot be watched.
-  func watch(_ folder: URL, onEvents: @escaping @MainActor ([FolderEvent]) -> Void)
-    -> (any CaptureCancellable)?
+  func watch(_ folder: URL, onEvents: @escaping @MainActor @Sendable ([FolderEvent]) -> Void)
+    -> (any FolderWatch)?
+}
+
+/// A running folder watch. Made on the access worker, cancelled on the main
+/// actor.
+public protocol FolderWatch: AnyObject, Sendable {
+  func cancel()
 }
 
 /// The screenshot settings macOS keeps (AGENTS.md rule 2).
@@ -102,24 +112,33 @@ public protocol ScreenshotFileReader: Sendable {
 
 /// Everything screenshot history needs from the system, handed to
 /// `CapturePipeline` by the helper. Building it touches nothing: no folder,
-/// no preference, no file is read until screenshot history is on.
+/// no preference, no file is read until the host's settings turn screenshot
+/// history on.
 public struct ScreenshotSources {
   public var settings: any ScreenshotSettingsSource
   public var fileSystem: any ScreenshotFileSystem
   public var events: any FolderEventSource
   public var files: any ScreenshotFileReader
+  /// Reads the folder for access (R11).
+  public var access: any ScreenshotFolderProbe
+  /// Runs `access` reads. Not the capture worker: a read can wait while the
+  /// macOS prompt is open, and copies must still be stored meanwhile.
+  public var accessWorker: any PipelineWorker
   public var home: URL
   public var now: @Sendable () -> Date
 
   public init(
     settings: any ScreenshotSettingsSource, fileSystem: any ScreenshotFileSystem,
-    events: any FolderEventSource, files: any ScreenshotFileReader, home: URL,
+    events: any FolderEventSource, files: any ScreenshotFileReader,
+    access: any ScreenshotFolderProbe, accessWorker: any PipelineWorker, home: URL,
     now: @escaping @Sendable () -> Date = Date.init
   ) {
     self.settings = settings
     self.fileSystem = fileSystem
     self.events = events
     self.files = files
+    self.access = access
+    self.accessWorker = accessWorker
     self.home = home
     self.now = now
   }

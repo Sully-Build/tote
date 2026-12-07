@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -10,7 +9,7 @@ import Testing
 /// file, link, colour, OCR text), plus loading, failed, a colour Tote
 /// cannot read and an image with no picture. Built through `ShelfPreview`,
 /// as the app builds it. References live in
-/// `__Snapshots__/ShelfPreviewSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/ShelfPreviewSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ShelfPreviewSnapshotTests {
   /// The 14-inch notch screen's preview frame (740 x 340).
   static var size: CGSize {
@@ -140,8 +139,7 @@ import Testing
   func preview(_ test: Case) {
     let view = ShelfPreviewView(preview: test.preview(), theme: ShelfTheme())
       .background(Color(white: 0.82))
-    assertSnapshot(
-      of: SnapshotRenderer.image(of: view, size: Self.size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: test.name, testName: "preview")
+    assertToteSnapshot(
+      of: SnapshotRenderer.image(of: view, size: Self.size), named: test.name, testName: "preview")
   }
 }
