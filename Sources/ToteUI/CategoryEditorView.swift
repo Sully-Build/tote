@@ -10,8 +10,6 @@ struct CategoryEditorView: View {
   let editor: CategoryEditor
   let theme: ShelfTheme
 
-  @FocusState private var nameFocused: Bool
-
   static let width: CGFloat = 340
 
   var body: some View {
@@ -19,21 +17,12 @@ struct CategoryEditorView: View {
       Text(editor.title)
         .font(theme.font(size: 13, weight: .semibold))
         .foregroundStyle(.white)
-      TextField(
-        "Name",
-        text: Binding(get: { model.editor?.name ?? "" }, set: { model.setEditorName($0) })
+      CategoryNameField(
+        model: model, font: theme.nsFont(size: 13), isEnabled: !editor.isConfirmingDelete
       )
-      .textFieldStyle(.plain)
-      .font(theme.font(size: 13))
-      .foregroundStyle(.white)
-      .lineLimit(1)
       .padding(.horizontal, 10)
       .frame(height: 30)
       .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-      .focused($nameFocused)
-      .onSubmit { model.saveEditor() }
-      .disabled(editor.isConfirmingDelete)
-      .accessibilityLabel("Category name")
       swatches
       if let problem = editor.problem {
         Text(problem.message)
@@ -50,7 +39,6 @@ struct CategoryEditorView: View {
       RoundedRectangle(cornerRadius: 16, style: .continuous)
         .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
     }
-    .onAppear { nameFocused = true }
     .environment(\.colorScheme, .dark)
   }
 
