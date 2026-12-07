@@ -1,0 +1,98 @@
+/// What the user asked the search box for (DESIGN.md section 2, "Search").
+///
+/// The search box text gives free-text terms and `@` filters; the category
+/// comes from the chip row, not from the text.
+public struct SearchQuery: Sendable, Equatable {
+  /// Every term must be found in the clip's text or OCR text, ignoring case.
+  /// A term may hold spaces (it was quoted).
+  public var terms: [String]
+  /// From `@type` tokens. Empty means any kind; several mean any of them.
+  public var kinds: Set<ClipKind>
+  /// From `@app` tokens, lower-cased. A clip matches when its app name or
+  /// bundle id holds one of these. Empty means any app.
+  public var apps: Set<String>
+  /// The category chip. `nil` means every clip.
+  public var category: ClipCategory.ID?
+
+  public init(
+    terms: [String] = [], kinds: Set<ClipKind> = [], apps: Set<String> = [],
+    category: ClipCategory.ID? = nil
+  ) {
+    self.terms = terms
+    self.kinds = kinds
+    self.apps = apps
+    self.category = category
+  }
+
+  /// Reads the search box text. It never fails: the user types it one key
+  /// at a time, so every half-typed state must still give a usable query.
+  ///
+  /// - Words split on white space. `"two words"` (straight or smart quotes)
+  ///   is one term; an open quote runs to the end of the text.
+  /// - A word that starts with an unquoted `@` is a filter. If its name is a
+  ///   type word (`@image`, `@links`, `@colour`, see `kindWords`) it filters
+  ///   by kind; any other name (`@Finder`, `@"Visual Studio"`) filters by
+  ///   app. A lone `@` is ignored, so typing `@` does not empty the shelf.
+  /// - `@` inside a word (`ana@example.com`) is plain text.
+  public static func parse(_ text: String, category: ClipCategory.ID? = nil) -> SearchQuery {
+    var query = SearchQuery(category: category)
+    for word in words(in: text) {
+      if word.isFilter {
+        let name = word.text.lowercased()
+        if name.isEmpty { continue }
+        if let kind = kindWords[name] {
+          query.kinds.insert(kind)
+        } else {
+          query.apps.insert(name)
+        }
+      } else if !word.text.isEmpty {
+        query.terms.append(word.text)
+      }
+    }
+    return query
+  }
+
+  /// The words that name a kind after `@`: each kind's own name, its plural,
+  /// and common other spellings.
+  static let kindWords: [String: ClipKind] = [
+    "text": .text, "texts": .text,
+    "link": .link, "links": .link, "url": .link, "urls": .link,
+    "image": .image, "images": .image,
+    "file": .file, "files": .file,
+    "color": .color, "colors": .color, "colour": .color, "colours": .color,
+    "code": .code,
+    "json": .json,
+  ]
+
+  private struct Word {
+    var text = ""
+    /// Started with an unquoted `@` (which is not part of `text`).
+    var isFilter = false
+  }
+
+  /// The straight quote and the smart quotes a macOS text field can swap
+  /// in for it as the user types.
+  private static let quoteMarks: Set<Character> = ["\"", "\u{201C}", "\u{201D}"]
+
+  private static func words(in text: String) -> [Word] {
+    var words: [Word] = []
+    var current: Word?
+    var inQuotes = false
+    for character in text {
+      if quoteMarks.contains(character) {
+        inQuotes.toggle()
+        if current == nil { current = Word() }
+      } else if character.isWhitespace && !inQuotes {
+        if let word = current { words.append(word) }
+        current = nil
+      } else if current == nil && character == "@" && !inQuotes {
+        current = Word(isFilter: true)
+      } else {
+        current = current ?? Word()
+        current?.text.append(character)
+      }
+    }
+    if let word = current { words.append(word) }
+    return words
+  }
+}
