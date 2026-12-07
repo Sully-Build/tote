@@ -243,6 +243,22 @@ import Testing
     #expect(accessWorker.count == 1)
   }
 
+  /// History turned off while the folder is still being found: the late
+  /// answer is dropped, nothing is read and status stays notNeeded.
+  @Test func aLookupThatEndsAfterOffIsDropped() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.pipeline.apply(rig.settings())
+    rig.pipeline.apply(rig.settings { $0.screenshotHistory = false })
+
+    accessWorker.runAll()
+    accessWorker.runAll()
+
+    #expect(rig.shotProbe.reads.isEmpty)
+    #expect(rig.shotEvents.watches.isEmpty)
+    #expect(access(rig) == P.ScreenshotAccess(state: .notNeeded))
+  }
+
   /// With the real queue and a lookup that hangs: the main actor stays free
   /// (settings answered, copies stored), and the watch starts once the
   /// volume answers. Count checks, not times (ENV-4); the 10 s hold limit
