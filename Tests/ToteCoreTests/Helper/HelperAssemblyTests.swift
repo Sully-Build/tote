@@ -106,6 +106,7 @@ import Testing
         exportFolder: folder, hotkeys: registrar,
         permissions: { P.Permissions(accessibility: .granted, screenRecording: .notGranted) },
         hostName: "Sully",
+        symbols: CardButtonTests.FakeSymbols(),
         makeTools: { _, _, close, show in
           let runner = FakeToolRunner(close: close, show: show)
           toolBox.runner = runner
@@ -280,6 +281,34 @@ import Testing
     let id = try #require(shelf.cards.first?.id)
 
     shelf.pick("send-to-chat", on: id)
+
+    let actions = sink.sent.compactMap {
+      if case .eventAction(let action) = $0 { action } else { nil }
+    }
+    #expect(actions.map(\.actionId) == ["send-to-chat"])
+    #expect(actions.first?.clip.text == "for the chat")
+    #expect(notch.closes == 1)
+  }
+
+  /// R1: a host button on a card runs the menu's path: `event.action`
+  /// with the clip, then the notch closes. The host's symbols are checked
+  /// with the assembly's catalog.
+  @Test func aCardButtonSendsTheClipToTheHostAndClosesTheNotch() async throws {
+    try set(.defaults)
+    try setActions([
+      P.HostAction(
+        id: "unknown", label: "Unknown", types: [.any], symbol: "tote.no.such.symbol",
+        cardButton: true),
+      P.HostAction(
+        id: "send-to-chat", label: "Send to chat", types: [.any], symbol: "bubble.left",
+        cardButton: true),
+    ])
+    copy("for the chat")
+    let shelf = await openShelf()
+    let id = try #require(shelf.cards.first?.id)
+    #expect(shelf.cardButtons(for: id).map(\.id) == ["send-to-chat"])
+
+    shelf.pressCardButton("send-to-chat", on: id)
 
     let actions = sink.sent.compactMap {
       if case .eventAction(let action) = $0 { action } else { nil }

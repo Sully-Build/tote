@@ -30,6 +30,7 @@ extension ToteProtocol {
     case pasteboardRequestAccess(PasteboardRequestAccessMessage)
     case actionsSet(ActionsSetMessage)
     case historyClear(HistoryClearMessage)
+    case defaultCategoriesSet(DefaultCategoriesSetMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -48,6 +49,8 @@ extension ToteProtocol {
         self = .actionsSet(try ActionsSetMessage(from: decoder))
       case HistoryClearMessage.messageType:
         self = .historyClear(try HistoryClearMessage(from: decoder))
+      case DefaultCategoriesSetMessage.messageType:
+        self = .defaultCategoriesSet(try DefaultCategoriesSetMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HostMessage type")
@@ -66,6 +69,8 @@ extension ToteProtocol {
         try message.encode(to: encoder)
       case .historyClear(let message):
         try message.encode(to: encoder)
+      case .defaultCategoriesSet(let message):
+        try message.encode(to: encoder)
       }
     }
   }
@@ -80,6 +85,7 @@ extension ToteProtocol {
     case pasteboardAccess(PasteboardAccessMessage)
     case actions(ActionsMessage)
     case historyCleared(HistoryClearedMessage)
+    case defaultCategories(DefaultCategoriesMessage)
 
     private enum CodingKeys: String, CodingKey {
       case type
@@ -104,6 +110,8 @@ extension ToteProtocol {
         self = .actions(try ActionsMessage(from: decoder))
       case HistoryClearedMessage.messageType:
         self = .historyCleared(try HistoryClearedMessage(from: decoder))
+      case DefaultCategoriesMessage.messageType:
+        self = .defaultCategories(try DefaultCategoriesMessage(from: decoder))
       default:
         throw DecodingError.dataCorruptedError(
           forKey: .type, in: container, debugDescription: "unknown HelperMessage type")
@@ -127,6 +135,8 @@ extension ToteProtocol {
       case .actions(let message):
         try message.encode(to: encoder)
       case .historyCleared(let message):
+        try message.encode(to: encoder)
+      case .defaultCategories(let message):
         try message.encode(to: encoder)
       }
     }
@@ -210,6 +220,164 @@ extension ToteProtocol {
       try container.encode(Self.messageType, forKey: .type)
       try container.encode(status, forKey: .status)
     }
+  }
+
+  /// The host's default categories (R5): categories that fit the host, offered to
+  /// the user. The client sends the host's list after every start, after the
+  /// actions and before the settings. The helper keeps a record of the default
+  /// ids it has seen, in the history. A default it has not seen is added as a
+  /// normal category after the user's own, in list order, and its id is recorded;
+  /// one whose name (case does not count) a category already has is recorded and
+  /// not added again. A default it has seen is never added again, even if the
+  /// user renamed or deleted it, or the host changed its name or colour. A
+  /// default the host no longer sends stays, with its clips. Once added, the user
+  /// can rename, recolour and delete it like any category. The helper answers
+  /// with a defaultCategories message whose replyTo is this id; with event.error
+  /// code badMessage and that replyTo for a bad list (nothing is added or
+  /// recorded); or with event.error code internal and that replyTo when no
+  /// history is open or the write failed.
+  public struct DefaultCategoriesSetMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "defaultCategories.set"
+
+    /// Request id chosen by the host, unique while the request is open.
+    public var id: String
+
+    /// Every default the host has now, in the order new ones are added. Empty:
+    /// none. At most 12. Ids must be unique and not empty, and names must have
+    /// text and differ from each other, case aside (limits in DefaultCategory).
+    public var categories: [DefaultCategory]
+
+    /// Creates a `DefaultCategoriesSetMessage` from its fields.
+    public init(id: String, categories: [DefaultCategory]) {
+      self.id = id
+      self.categories = categories
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case id
+      case categories
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type defaultCategories.set")
+      }
+      self.id = try container.decode(String.self, forKey: .id)
+      self.categories = try container.decode([DefaultCategory].self, forKey: .categories)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(id, forKey: .id)
+      try container.encode(categories, forKey: .categories)
+    }
+  }
+
+  /// The answer to defaultCategories.set.
+  public struct DefaultCategoriesMessage: Codable, Equatable, Sendable {
+    /// The value of this message's `type` key on the wire.
+    public static let messageType = "defaultCategories"
+
+    /// The id of the request this answers.
+    public var replyTo: String
+
+    /// The ids of the defaults added as categories by this request, in list
+    /// order. Empty when every default was seen before (the usual answer after
+    /// the first start).
+    public var added: [String]
+
+    /// Creates a `DefaultCategoriesMessage` from its fields.
+    public init(replyTo: String, added: [String]) {
+      self.replyTo = replyTo
+      self.added = added
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case type
+      case replyTo
+      case added
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let type = try container.decode(String.self, forKey: .type)
+      guard type == Self.messageType else {
+        throw DecodingError.dataCorruptedError(
+          forKey: .type, in: container, debugDescription: "expected type defaultCategories")
+      }
+      self.replyTo = try container.decode(String.self, forKey: .replyTo)
+      self.added = try container.decode([String].self, forKey: .added)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(Self.messageType, forKey: .type)
+      try container.encode(replyTo, forKey: .replyTo)
+      try container.encode(added, forKey: .added)
+    }
+  }
+
+  /// A category the host offers as a default (R5), for example Prompts for a host
+  /// that works with AI chats. Clips go in only when the user puts them there.
+  public struct DefaultCategory: Codable, Equatable, Sendable {
+    /// Stable id chosen by the host; keep it the same in every release, or the
+    /// default is added again. Not empty, at most 100 characters, unique in the
+    /// list.
+    public var id: String
+
+    /// The chip's text. Runs of white space become one space and the ends are
+    /// trimmed, as for a name the user types; the result must have text and at
+    /// most 32 characters.
+    public var name: String
+
+    /// The dot on the chip.
+    public var color: CategoryColor
+
+    /// Creates a `DefaultCategory` from its fields.
+    public init(id: String, name: String, color: CategoryColor) {
+      self.id = id
+      self.name = name
+      self.color = color
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case id
+      case name
+      case color
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      self.id = try container.decode(String.self, forKey: .id)
+      self.name = try container.decode(String.self, forKey: .name)
+      self.color = try container.decode(CategoryColor.self, forKey: .color)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(id, forKey: .id)
+      try container.encode(name, forKey: .name)
+      try container.encode(color, forKey: .color)
+    }
+  }
+
+  /// The colours a category can have: the same fixed set the user picks from in
+  /// the category editor.
+  public enum CategoryColor: String, CaseIterable, Codable, Equatable, Sendable {
+    case red
+    case orange
+    case yellow
+    case green
+    case teal
+    case blue
+    case purple
+    case pink
   }
 
   /// Asks the helper for its current settings. The helper answers with a settings
@@ -347,8 +515,8 @@ extension ToteProtocol {
     public var id: String
 
     /// Every host action, in the order the notch lists them. Empty: none. At most
-    /// 12. Ids must be unique and not empty, and every label must have text
-    /// (limits in HostAction).
+    /// 12. Ids must be unique and not empty, every label must have text, and a
+    /// symbol is at most 100 characters (limits in HostAction).
     public var actions: [HostAction]
 
     /// Creates a `ActionsSetMessage` from its fields.
@@ -525,17 +693,39 @@ extension ToteProtocol {
     /// no clip.
     public var types: [HostActionType]
 
+    /// The SF Symbol name drawn on the action's card button, for example
+    /// bubble.left. At most 100 characters. The label is the button's tooltip and
+    /// accessibility label. Absent, or a name this Mac's SF Symbols do not have:
+    /// no card button (the action stays in the card menu).
+    public var symbol: String?
+
+    /// Show the action as a button on each card it applies to, before the preview
+    /// and favourite buttons, while the card is hovered. Needs symbol. A card
+    /// shows at most 2 such buttons: the first actions in this list that have
+    /// cardButton true, a symbol this Mac can draw, and the card's kind. A click
+    /// does the same as picking the action in the card menu (event.action, then
+    /// the notch closes). Absent or false: no button. Every action stays in the
+    /// card menu either way.
+    public var cardButton: Bool?
+
     /// Creates a `HostAction` from its fields.
-    public init(id: String, label: String, types: [HostActionType]) {
+    public init(
+      id: String, label: String, types: [HostActionType], symbol: String? = nil,
+      cardButton: Bool? = nil
+    ) {
       self.id = id
       self.label = label
       self.types = types
+      self.symbol = symbol
+      self.cardButton = cardButton
     }
 
     private enum CodingKeys: String, CodingKey {
       case id
       case label
       case types
+      case symbol
+      case cardButton
     }
 
     public init(from decoder: any Decoder) throws {
@@ -543,6 +733,8 @@ extension ToteProtocol {
       self.id = try container.decode(String.self, forKey: .id)
       self.label = try container.decode(String.self, forKey: .label)
       self.types = try container.decode([HostActionType].self, forKey: .types)
+      self.symbol = try container.decodeIfPresent(String.self, forKey: .symbol)
+      self.cardButton = try container.decodeIfPresent(Bool.self, forKey: .cardButton)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -550,6 +742,8 @@ extension ToteProtocol {
       try container.encode(id, forKey: .id)
       try container.encode(label, forKey: .label)
       try container.encode(types, forKey: .types)
+      try container.encodeIfPresent(symbol, forKey: .symbol)
+      try container.encodeIfPresent(cardButton, forKey: .cardButton)
     }
   }
 

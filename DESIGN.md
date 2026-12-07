@@ -134,8 +134,11 @@ From the user's Supaste screenshot:
 - Section header ("Today"), then one horizontal row of large cards
   (about 260 x 190) that fades at the edges and scrolls sideways.
 - Card: full-bleed content (a colour card is the colour), title, "1 min
-  ago", source-app icon, and a `^⌘N` shortcut badge. Hover shows preview
-  (eye) and favourite (star) buttons. Selected card has a blue outline.
+  ago", source-app icon, and a `^⌘N` shortcut badge. Hover shows the
+  host's buttons (at most 2), preview (eye) and favourite (star), then a
+  three-dot "More" button that opens the card menu (the same menu as a
+  right click, with every host action); the three dots also show on the
+  selected card. Selected card has a blue outline.
 - Preview opens as a second, separate black panel under the shelf: a
   "move to category" button, a type chip, a large preview, and details
   (for a colour: HEX, RGB, CMYK, HSL in monospace).

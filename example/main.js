@@ -38,9 +38,32 @@ app.whenReady().then(() => {
     helperPath,
     dataDir: path.join(app.getPath("userData"), "tote"),
     // "quick-note" also drives the notch's quick note button (S16).
+    // R1: the first two are also buttons on each card they apply to (hover a
+    // card). "attach-image" is for images only, so a text card shows just
+    // the chat button. Every action stays in the right-click menu.
     actions: [
+      {
+        id: "send-to-chat",
+        label: "Send to chat",
+        types: ["any"],
+        symbol: "bubble.left",
+        cardButton: true,
+      },
+      {
+        id: "attach-image",
+        label: "Attach image",
+        types: ["image"],
+        symbol: "paperclip",
+        cardButton: true,
+      },
       { id: "log", label: "Log in example", types: ["any"] },
       { id: "quick-note", label: "Quick note", types: ["text", "image"] },
+    ],
+    // R5: added the first time Tote sees each id, then the user's to rename,
+    // recolour or delete. Keep the ids the same in every release.
+    defaultCategories: [
+      { id: "example-prompts", name: "Prompts", color: "purple" },
+      { id: "example-reading-list", name: "Reading list", color: "green" },
     ],
   });
   // The helper captures nothing until the host's first settings arrive (a

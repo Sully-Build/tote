@@ -112,37 +112,50 @@ private struct VerticalFade: View {
 }
 
 /// One card with everything the pointer can do to it: click, hover, the
-/// eye and star buttons, and the right-click menu. Shared by the shelf's
-/// row and the expanded grid.
+/// host's buttons, the eye and star buttons, and the card menu (right click
+/// and three dots). Shared by the shelf's row and the expanded grid.
 struct ShelfCardCell: View {
   let model: ShelfModel
   let card: ShelfCard
   let resources: ShelfResources
 
-  var body: some View {
+  /// The card with each button sent to its model intent. Its own property
+  /// so a test can press each button and check the intent it reaches (R1
+  /// review 1: a host button sent to the preview went unnoticed).
+  var cardView: ShelfCardView {
     ShelfCardView(
       card: card, isSelected: model.isSelected(card.id),
       showsButtons: model.showsButtons(on: card.id), resources: resources,
-      actions: model.actions(for: card.id),
+      hostButtons: model.cardButtons(for: card.id),
+      showsMore: model.showsMoreButton(on: card.id),
+      moreMenu: cardMenu,
       onPreview: { model.togglePreview(of: card.id) },
       onFavourite: { model.toggleFavourite(card.id) },
-      onPick: { model.pick($0, on: card.id) }
+      onHostButton: { model.pressCardButton($0, on: card.id) }
     )
-    .onTapGesture { model.click(card.id) }
-    // Drag-out (S13), from the shelf row and the expanded grid alike.
-    .shelfCardDrag(card, resources: resources)
-    .onHover { inside in model.hover(card.id, inside: inside) }
-    .onAppear { model.cardAppeared(card.id) }
-    .contextMenu { CardMenuContent(model: model, id: card.id) }
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
+  }
+
+  /// The card's one menu: the right click and the three dots (R3) both
+  /// open this.
+  var cardMenu: CardMenuContent { CardMenuContent(model: model, id: card.id) }
+
+  var body: some View {
+    cardView
+      .onTapGesture { model.click(card.id) }
+      // Drag-out (S13), from the shelf row and the expanded grid alike.
+      .shelfCardDrag(card, resources: resources)
+      .onHover { inside in model.hover(card.id, inside: inside) }
+      .onAppear { model.cardAppeared(card.id) }
+      .contextMenu { cardMenu }
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(model.isSelected(card.id) ? [.isButton, .isSelected] : .isButton)
   }
 }
 
 /// A card's right-click menu (S12, S16, audit 2): draws `ShelfCardMenu.items` in
 /// order and sends each pick to `ShelfModel.choose`. Which entries show,
 /// their order and every title are decided in ToteCore.
-private struct CardMenuContent: View {
+struct CardMenuContent: View {
   let model: ShelfModel
   let id: Clip.ID
 

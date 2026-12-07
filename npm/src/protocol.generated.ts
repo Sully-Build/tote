@@ -26,7 +26,8 @@ export type HostMessage =
   | SettingsSetMessage
   | PasteboardRequestAccessMessage
   | ActionsSetMessage
-  | HistoryClearMessage;
+  | HistoryClearMessage
+  | DefaultCategoriesSetMessage;
 
 /**
  * Checks that `value` is a valid HostMessage and returns a copy with only
@@ -45,6 +46,8 @@ export function decodeHostMessage(value: unknown, path = "$"): HostMessage {
       return decodeActionsSetMessage(object, path);
     case "history.clear":
       return decodeHistoryClearMessage(object, path);
+    case "defaultCategories.set":
+      return decodeDefaultCategoriesSetMessage(object, path);
     default:
       return fail(`${path}.type`, "a HostMessage type", object["type"]);
   }
@@ -59,7 +62,8 @@ export type HelperMessage =
   | ErrorEventMessage
   | PasteboardAccessMessage
   | ActionsMessage
-  | HistoryClearedMessage;
+  | HistoryClearedMessage
+  | DefaultCategoriesMessage;
 
 /**
  * Checks that `value` is a valid HelperMessage and returns a copy with only
@@ -84,6 +88,8 @@ export function decodeHelperMessage(value: unknown, path = "$"): HelperMessage {
       return decodeActionsMessage(object, path);
     case "history.cleared":
       return decodeHistoryClearedMessage(object, path);
+    case "defaultCategories":
+      return decodeDefaultCategoriesMessage(object, path);
     default:
       return fail(`${path}.type`, "a HelperMessage type", object["type"]);
   }
@@ -139,6 +145,133 @@ export function decodeStatusMessage(value: unknown, path = "$"): StatusMessage {
     type: readLiteral(object["type"], `${path}.type`, "status"),
     status: decodeStatus(object["status"], `${path}.status`),
   };
+}
+
+/**
+ * The host's default categories (R5): categories that fit the host, offered
+ * to the user. The client sends the host's list after every start, after
+ * the actions and before the settings. The helper keeps a record of the
+ * default ids it has seen, in the history. A default it has not seen is
+ * added as a normal category after the user's own, in list order, and its
+ * id is recorded; one whose name (case does not count) a category already
+ * has is recorded and not added again. A default it has seen is never added
+ * again, even if the user renamed or deleted it, or the host changed its
+ * name or colour. A default the host no longer sends stays, with its clips.
+ * Once added, the user can rename, recolour and delete it like any
+ * category. The helper answers with a defaultCategories message whose
+ * replyTo is this id; with event.error code badMessage and that replyTo for
+ * a bad list (nothing is added or recorded); or with event.error code
+ * internal and that replyTo when no history is open or the write failed.
+ */
+export interface DefaultCategoriesSetMessage {
+  /** Message type. */
+  type: "defaultCategories.set";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+  /**
+   * Every default the host has now, in the order new ones are added. Empty:
+   * none. At most 12. Ids must be unique and not empty, and names must have
+   * text and differ from each other, case aside (limits in
+   * DefaultCategory).
+   */
+  categories: DefaultCategory[];
+}
+
+/**
+ * Checks that `value` is a valid DefaultCategoriesSetMessage and returns a
+ * copy with only its known fields.
+ */
+export function decodeDefaultCategoriesSetMessage(value: unknown, path = "$"): DefaultCategoriesSetMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "defaultCategories.set"),
+    id: readString(object["id"], `${path}.id`),
+    categories: readArray(object["categories"], `${path}.categories`, decodeDefaultCategory),
+  };
+}
+
+/** The answer to defaultCategories.set. */
+export interface DefaultCategoriesMessage {
+  /** Message type. */
+  type: "defaultCategories";
+  /** The id of the request this answers. */
+  replyTo: string;
+  /**
+   * The ids of the defaults added as categories by this request, in list
+   * order. Empty when every default was seen before (the usual answer after
+   * the first start).
+   */
+  added: string[];
+}
+
+/**
+ * Checks that `value` is a valid DefaultCategoriesMessage and returns a
+ * copy with only its known fields.
+ */
+export function decodeDefaultCategoriesMessage(value: unknown, path = "$"): DefaultCategoriesMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "defaultCategories"),
+    replyTo: readString(object["replyTo"], `${path}.replyTo`),
+    added: readArray(object["added"], `${path}.added`, readString),
+  };
+}
+
+/**
+ * A category the host offers as a default (R5), for example Prompts for a
+ * host that works with AI chats. Clips go in only when the user puts them
+ * there.
+ */
+export interface DefaultCategory {
+  /**
+   * Stable id chosen by the host; keep it the same in every release, or the
+   * default is added again. Not empty, at most 100 characters, unique in
+   * the list.
+   */
+  id: string;
+  /**
+   * The chip's text. Runs of white space become one space and the ends are
+   * trimmed, as for a name the user types; the result must have text and at
+   * most 32 characters.
+   */
+  name: string;
+  /** The dot on the chip. */
+  color: CategoryColor;
+}
+
+/**
+ * Checks that `value` is a valid DefaultCategory and returns a copy with
+ * only its known fields.
+ */
+export function decodeDefaultCategory(value: unknown, path = "$"): DefaultCategory {
+  const object = readObject(value, path);
+  return {
+    id: readString(object["id"], `${path}.id`),
+    name: readString(object["name"], `${path}.name`),
+    color: decodeCategoryColor(object["color"], `${path}.color`),
+  };
+}
+
+/**
+ * The colours a category can have: the same fixed set the user picks from
+ * in the category editor.
+ */
+export type CategoryColor =
+  | "red"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "teal"
+  | "blue"
+  | "purple"
+  | "pink";
+
+/** Every CategoryColor, in schema order. */
+export const categoryColorValues: readonly CategoryColor[] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+
+/** Checks that `value` is a valid CategoryColor. */
+export function decodeCategoryColor(value: unknown, path = "$"): CategoryColor {
+  return readEnum(value, path, categoryColorValues);
 }
 
 /**
@@ -229,8 +362,8 @@ export interface ActionsSetMessage {
   id: string;
   /**
    * Every host action, in the order the notch lists them. Empty: none. At
-   * most 12. Ids must be unique and not empty, and every label must have
-   * text (limits in HostAction).
+   * most 12. Ids must be unique and not empty, every label must have text,
+   * and a symbol is at most 100 characters (limits in HostAction).
    */
   actions: HostAction[];
 }
@@ -351,6 +484,23 @@ export interface HostAction {
    * on no clip.
    */
   types: HostActionType[];
+  /**
+   * The SF Symbol name drawn on the action's card button, for example
+   * bubble.left. At most 100 characters. The label is the button's tooltip
+   * and accessibility label. Absent, or a name this Mac's SF Symbols do not
+   * have: no card button (the action stays in the card menu).
+   */
+  symbol?: string;
+  /**
+   * Show the action as a button on each card it applies to, before the
+   * preview and favourite buttons, while the card is hovered. Needs symbol.
+   * A card shows at most 2 such buttons: the first actions in this list
+   * that have cardButton true, a symbol this Mac can draw, and the card's
+   * kind. A click does the same as picking the action in the card menu
+   * (event.action, then the notch closes). Absent or false: no button.
+   * Every action stays in the card menu either way.
+   */
+  cardButton?: boolean;
 }
 
 /**
@@ -363,6 +513,12 @@ export function decodeHostAction(value: unknown, path = "$"): HostAction {
     id: readString(object["id"], `${path}.id`),
     label: readString(object["label"], `${path}.label`),
     types: readArray(object["types"], `${path}.types`, decodeHostActionType),
+    ...(object["symbol"] == null
+      ? {}
+      : { symbol: readString(object["symbol"], `${path}.symbol`) }),
+    ...(object["cardButton"] == null
+      ? {}
+      : { cardButton: readBoolean(object["cardButton"], `${path}.cardButton`) }),
   };
 }
 

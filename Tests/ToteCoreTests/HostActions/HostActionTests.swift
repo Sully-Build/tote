@@ -34,7 +34,8 @@ import Testing
 
   @Test(arguments: kindRows)
   func anActionShowsOnTheKindsItNames(row: KindRow) {
-    let action = ShelfHostAction(Self.action("a", "A", row.types))
+    let action = ShelfHostAction(
+      Self.action("a", "A", row.types), symbols: CardButtonTests.FakeSymbols())
     for kind in ClipKind.allCases {
       #expect(action.applies(to: kind) == row.shows.contains(kind), "\(kind)")
     }
@@ -48,10 +49,11 @@ import Testing
   }
 
   @Test func theActionListKeepsTheHostsOrder() {
-    let list = ShelfHostAction.list([
-      Self.action("b", "B", [.any]), Self.action("a", "A", [.text]),
-      Self.action("c", "C", [.image]),
-    ])
+    let list = ShelfHostAction.list(
+      [
+        Self.action("b", "B", [.any]), Self.action("a", "A", [.text]),
+        Self.action("c", "C", [.image]),
+      ], symbols: CardButtonTests.FakeSymbols())
     #expect(list.map(\.id) == ["b", "a", "c"])
     #expect(list.for(.text).map(\.id) == ["b", "a"])
     #expect(list.for(.image).map(\.id) == ["b", "c"])
@@ -60,12 +62,14 @@ import Testing
 
   @Test func quickNoteIsTheActionWithTheQuickNoteID() {
     #expect(ShelfHostAction.quickNoteID == "quick-note")
-    let with = ShelfHostAction.list([
-      Self.action("send-to-chat", "Send to chat", [.any]),
-      Self.action("quick-note", "Quick note", [.text, .image]),
-    ])
+    let with = ShelfHostAction.list(
+      [
+        Self.action("send-to-chat", "Send to chat", [.any]),
+        Self.action("quick-note", "Quick note", [.text, .image]),
+      ], symbols: CardButtonTests.FakeSymbols())
     #expect(with.quickNote?.label == "Quick note")
-    let without = ShelfHostAction.list([Self.action("send-to-chat", "Send to chat", [.any])])
+    let without = ShelfHostAction.list(
+      [Self.action("send-to-chat", "Send to chat", [.any])], symbols: CardButtonTests.FakeSymbols())
     #expect(without.quickNote == nil)
   }
 
@@ -114,6 +118,25 @@ import Testing
       name: "id of 101",
       actions: [action("a", "A", [.any]), action(String(repeating: "i", count: 101), "B", [.any])],
       problem: "$.actions[1].id: at most 100 characters"),
+    CheckRow(
+      name: "symbol of 100",
+      actions: [
+        P.HostAction(
+          id: "a", label: "A", types: [.any], symbol: String(repeating: "s", count: 100),
+          cardButton: true)
+      ], problem: nil),
+    CheckRow(
+      name: "symbol of 101",
+      actions: [
+        action("a", "A", [.any]),
+        P.HostAction(
+          id: "b", label: "B", types: [.any], symbol: String(repeating: "s", count: 101)),
+      ],
+      problem: "$.actions[1].symbol: at most 100 characters"),
+    CheckRow(
+      name: "flag without a symbol is not refused",
+      actions: [P.HostAction(id: "a", label: "A", types: [.any], cardButton: true)],
+      problem: nil),
     CheckRow(
       name: "too many",
       actions: (0...HostActionCheck.maxCount).map { action("a\($0)", "A", [.any]) },

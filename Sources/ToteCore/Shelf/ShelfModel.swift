@@ -494,6 +494,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// (DESIGN.md section 3).
   public func showsButtons(on id: Clip.ID) -> Bool { hovered == id }
 
+  /// The three-dot button that opens the card's menu (item R3) shows on the
+  /// card under the pointer and also on the selected card: else a user who
+  /// only uses the keyboard never sees that a card has a menu, and the
+  /// right click is the only way to put a clip in a category.
+  public func showsMoreButton(on id: Clip.ID) -> Bool { hovered == id || selection == id }
+
   public func click(_ id: Clip.ID) {
     select(id)
     let paste = settings.clickAction == .paste && settings.canPaste
@@ -577,6 +583,19 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public func actions(for id: Clip.ID) -> [ShelfHostAction] {
     guard let kind = entries.first(where: { $0.id == id })?.card.kind else { return [] }
     return hostActions.for(kind)
+  }
+
+  /// The host's buttons on a card (item R1), before its eye and star.
+  public func cardButtons(for id: Clip.ID) -> [ShelfHostAction] {
+    guard let kind = entries.first(where: { $0.id == id })?.card.kind else { return [] }
+    return hostActions.cardButtons(for: kind)
+  }
+
+  /// A click on a host button on a card. The same as picking the action in
+  /// the card's menu (user decision 3): the same guard, the same
+  /// `event.action` with the clip, and the helper closes the notch.
+  public func pressCardButton(_ actionID: ShelfHostAction.ID, on id: Clip.ID) {
+    pick(actionID, on: id)
   }
 
   /// The user picked a host action on a card. Sends nothing for an action

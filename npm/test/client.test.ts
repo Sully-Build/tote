@@ -719,6 +719,20 @@ test("sends the host actions after hello, before the settings", async () => {
   assert.deepEqual(log[0]?.actions, hostActions);
 });
 
+// R1: an action marked as a card button reaches the helper with its symbol
+// and flag as the host wrote them. Which buttons show is the helper's rule.
+test("card button fields reach the helper as given", async () => {
+  const dataDir = dataDirWith();
+  const withButtons: HostAction[] = [
+    { id: "send-to-chat", label: "Send to chat", types: ["any"], symbol: "bubble.left", cardButton: true },
+    { id: "attach", label: "Attach", types: ["image"], symbol: "paperclip", cardButton: false },
+    { id: "quick-note", label: "Quick note", types: ["text", "image"] },
+  ];
+  const tote = start(dataDir, { settings: custom, actions: withButtons });
+  await tote.getSettings();
+  assert.deepEqual(received(dataDir)[0]?.actions, withButtons);
+});
+
 test("a host with no actions sends no actions.set", async () => {
   const dataDir = dataDirWith();
   const tote = start(dataDir, { settings: custom });
@@ -759,6 +773,14 @@ test("startTote refuses actions that do not match the schema, naming the field",
     [
       [hostActions[0], { id: "b", types: ["any"] }],
       "$.actions[1].label: expected a string, found nothing",
+    ],
+    [
+      [{ id: "a", label: "A", types: ["any"], symbol: "bubble.left", cardButton: "yes" }],
+      "$.actions[0].cardButton: expected a boolean, found a string",
+    ],
+    [
+      [{ id: "a", label: "A", types: ["any"], symbol: 5, cardButton: true }],
+      "$.actions[0].symbol: expected a string, found a number",
     ],
     ["send-to-chat", "$.actions: expected an array"],
   ] as const) {
