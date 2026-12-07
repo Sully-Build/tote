@@ -134,7 +134,9 @@ case .run(let dataDir, let headless):
           sink: pipeline, frontmost: SystemFrontmostApp(), clock: SystemCaptureClock(),
           colorSampler: SystemColorSampler(), screenRecording: SystemScreenRecordingAccess(),
           askLedger: StoreScreenRecordingAskLedger(store: store), areaCapture: areaCapture,
-          closeShelf: close, showShelf: show)
+          // R10: a tool's result goes on the clipboard too, as Tote's own
+          // write, so the watcher does not store it again.
+          pasteboard: SystemPasteboard(.general), closeShelf: close, showShelf: show)
       },
       log: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }))
 

@@ -359,13 +359,15 @@ extension ShelfTools: ShelfToolRunner {}
     }
   }
 
-  /// The shelf's colour picker and text capture. A failure reaches the host
+  /// The shelf's colour picker and text capture. What the use came to
+  /// shows at the top of the shelf (R10); a failure also reaches the host
   /// as `event.error` with a fixed text; status is sent again at once,
   /// since text capture may have asked for Screen Recording.
   private func use(_ tool: ShelfTool) {
     guard let tools else { return }
     Task { @MainActor [weak self] in
       guard let outcome = await tools.use(tool), let self else { return }
+      self.shelf?.showMessage(for: outcome)
       if let error = outcome.errorEvent { self.output?.send([.eventError(error)]) }
       self.refreshStatus()
     }
