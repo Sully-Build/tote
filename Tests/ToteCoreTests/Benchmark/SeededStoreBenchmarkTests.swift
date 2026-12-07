@@ -216,10 +216,10 @@ struct Seed {
   static let largeImageSize = (width: 2_400, height: 1_600)
 
   /// 10,000 clips over 60 days, newest last: short and long texts, code,
-  /// links, colours, three 1 MB texts, file copies (two of 20,000 files),
-  /// small images (blob files) and two large noise PNGs (about 15 MB each,
-  /// they do not compress). About half the texts hold "server", one in a
-  /// hundred holds "zq": the Q9 worst case.
+  /// links, colours, three 800 KB texts, file copies (two of 20,000 files),
+  /// small images (blob files) and two large PNGs of 2,400 x 1,600 pixels
+  /// of noise, which PNG cannot shrink much. About half the texts hold
+  /// "server", one in a hundred holds "zq": the Q9 worst case.
   static func make(in folder: URL, clock: ManualClock) throws -> Seed {
     let store = try ClipStore(dataDir: folder, now: { clock.now })
     let words = [
