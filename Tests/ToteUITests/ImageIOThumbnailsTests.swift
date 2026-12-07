@@ -55,6 +55,22 @@ import UniformTypeIdentifiers
     #expect(images.cache === files.cache)
   }
 
+  /// R14b: the live shelf trims the cache its cards draw from when the
+  /// notch closes, and the window controller hands that to the shelf.
+  @Test func theLiveShelfTrimsTheCacheItsCardsDrawFrom() throws {
+    let resources = ShelfResources.live()
+    let images = try #require(resources.thumbnails as? ImageIOThumbnails)
+    let memory = try #require(resources.pictureMemory)
+    #expect(memory.cache === images.cache)
+
+    let shelf = ShelfModel(source: StaticShelfSource([]))
+    let controller = NotchWindowController(
+      model: NotchModel(scheduler: TaskNotchScheduler()), settings: NotchScreenSettings(),
+      shelf: shelf, resources: resources, menuWindows: ToteMenuWindows())
+    #expect(shelf.pictureMemory === memory)
+    _ = controller
+  }
+
   /// An image card's thumbnail counts its bytes in the shared cache.
   @Test func aThumbnailIsStoredWithItsBitmapBytes() throws {
     let cache = PictureCache()

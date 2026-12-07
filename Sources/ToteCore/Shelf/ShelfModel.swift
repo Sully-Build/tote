@@ -126,6 +126,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored public var filePictures: FilePictures? {
     didSet { preview.filePictures = filePictures }
   }
+  /// Trims the card pictures when the notch closes (R14b). The window
+  /// controller passes the views' own. `nil`: pictures stay until the
+  /// cache lets them go.
+  @ObservationIgnored public var pictureMemory: ShelfPictureMemory?
   /// The one-time notice, while it shows (S16). The card area shows it
   /// instead of the cards.
   public var notice: ShelfNotice? { noticeHiddenThisOpen ? nil : pendingNotice }
@@ -239,6 +243,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    pictureMemory?.notchOpened()
     closeCardMenu()
     closeControlMenu()
     hoveredChip = nil
@@ -273,10 +278,14 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     generation += 1
     loadingMore = false
     next = nil
-    guard items.count > Self.pageSize else { return }
-    items.removeSubrange(Self.pageSize...)
-    entries.removeSubrange(Self.pageSize...)
-    followEntries(keepSelection: true)
+    if items.count > Self.pageSize {
+      items.removeSubrange(Self.pageSize...)
+      entries.removeSubrange(Self.pageSize...)
+      followEntries(keepSelection: true)
+    }
+    // R14b: only the first cards' pictures stay while closed.
+    pictureMemory?.notchClosed(
+      firstCards: entries.prefix(ShelfPictureMemory.keptCards).map(\.card))
   }
 
   /// Loads again and keeps the selected card if it is still there. Call it

@@ -105,7 +105,9 @@ import ToteUI
   private func start() throws {
     let opened = try ClipStore.openRecoveringDamage(dataDir: folder.data)
     let store = opened.store
-    let ocr = TrackedOCR(worker: OCRWorker(store: store, recognizer: VisionTextRecognizer()))
+    let ocr = TrackedOCR(
+      worker: OCRWorker(
+        store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief()))
     self.ocr = ocr
     let pipeline = CapturePipeline(
       pasteboard: pasteboard, frontmost: BenchFrontmost(), clock: SystemCaptureClock(),
@@ -129,11 +131,14 @@ import ToteUI
     shelf = assembly.shelf
     // `ShelfResources.live`, with the shared picture cache kept here so
     // the report can see what it holds.
+    let filePictures = FilePictures(maker: QuickLookFilePictures(), cache: pictureCache)
     resources = ShelfResources(
       icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails(cache: pictureCache),
-      filePictures: FilePictures(maker: QuickLookFilePictures(), cache: pictureCache),
-      drag: ShelfDrag(source: StoreDragSource(store: store)))
+      filePictures: filePictures, drag: ShelfDrag(source: StoreDragSource(store: store)),
+      pictureMemory: ShelfPictureMemory(cache: pictureCache, filePictures: filePictures))
+    // As `NotchWindowController` does.
     shelf.filePictures = resources.filePictures
+    shelf.pictureMemory = resources.pictureMemory
     _ = assembly.session.start()
     assembly.start()
     // The host's settings, as the npm client sends them after every start.

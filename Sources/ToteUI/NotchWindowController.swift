@@ -72,6 +72,7 @@ import ToteCore
     // Item R8: the shelf's deletes and preview use the cards' own file
     // pictures, so a deleted clip's pictures leave the cache they draw from.
     shelf?.filePictures = self.resources?.filePictures
+    shelf?.pictureMemory = self.resources?.pictureMemory
     self.menuWindows = menuWindows
     // Only the change count and the type list of the drag pasteboard are
     // read before a drop; its data only on the drop.

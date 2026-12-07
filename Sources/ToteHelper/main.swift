@@ -102,7 +102,9 @@ case .run(let dataDir, let headless):
       pasteboard: SystemPasteboard(.general), frontmost: SystemFrontmostApp(),
       clock: SystemCaptureClock(), ticker: MainRunLoopTicker(), store: store,
       worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker(),
-      ocr: BackgroundOCR(worker: OCRWorker(store: store, recognizer: VisionTextRecognizer())),
+      ocr: BackgroundOCR(
+        worker: OCRWorker(
+          store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief())),
       screenshots: screenshotSources)
   }
   let paster = Paster(
