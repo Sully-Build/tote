@@ -380,7 +380,16 @@ import os
     rig.area.holds = true
 
     let run = Task { await rig.tools.use(.textCapture) }
-    while !rig.area.isSelecting || timer.waits.isEmpty { await Task.yield() }
+    while !rig.area.isSelecting { await Task.yield() }
+    // Bounded: without a time limit no timer ever starts, and the test must
+    // fail, not wait forever.
+    for _ in 0..<10_000 where timer.waits.isEmpty { await Task.yield() }
+    guard !timer.waits.isEmpty else {
+      rig.area.finish(nil)
+      _ = await run.value
+      Issue.record("the selection has no time limit")
+      return
+    }
     timer.expire()
 
     #expect(await run.value == .cancelled)
