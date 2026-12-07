@@ -67,6 +67,7 @@ public enum PipelineFailure: Equatable, Sendable {
   /// Runs only while screenshot history is on.
   var screenshotWatcher: ScreenshotWatcher?
   var screenshotCheck: (any CaptureCancellable)?
+  var screenshotSession: ScreenshotSession?
   /// `nil` until the host's first settings.
   private(set) var rules: CaptureRules?
   private var retention: Retention?

@@ -1,5 +1,6 @@
 import Foundation
 import UniformTypeIdentifiers
+import os
 
 /// Screenshot history (DESIGN.md section 2; S14's watcher, wired in W2).
 ///
@@ -33,6 +34,7 @@ extension CapturePipeline {
         settings: sources.settings, fileSystem: sources.fileSystem, events: sources.events,
         sink: relay, home: sources.home, now: sources.now)
       screenshotWatcher = watcher
+      screenshotSession = ScreenshotSession()
       watcher.start()
       screenshotCheck = sweepTicker.every(Self.screenshotCheckInterval) { [weak self] in
         guard let self, let watcher = self.screenshotWatcher else { return }
@@ -43,6 +45,11 @@ extension CapturePipeline {
       screenshotCheck = nil
       screenshotWatcher?.stop()
       screenshotWatcher = nil
+      // Screenshots already waiting on the worker see this and are dropped
+      // before any read, also when history is turned on again before they
+      // run (the new "on" has a new session).
+      screenshotSession?.end()
+      screenshotSession = nil
     }
   }
 
@@ -58,7 +65,8 @@ extension CapturePipeline {
   }
 
   func handle(_ screenshot: Screenshot) {
-    guard let rules, let files = screenshotSources?.files else { return }
+    guard let rules, let files = screenshotSources?.files, let session = screenshotSession
+    else { return }
     // A screen recording has the screen capture mark too and can be
     // gigabytes: decided by the name, never read.
     guard let type = ScreenshotClip.imageType(of: screenshot.url) else { return }
@@ -74,16 +82,23 @@ extension CapturePipeline {
     let store = self.store
     let url = screenshot.url
     worker.run(
-      { Self.processScreenshot(url, type: type, rules: rules, files: files, store: store) },
-      then: { [weak self] outcome in self?.finish(outcome) })
+      {
+        Self.processScreenshot(
+          url, type: type, rules: rules, files: files, store: store, isOn: session.isOn)
+      },
+      then: { [weak self] outcome in
+        if let outcome { self?.finish(outcome) }
+      })
   }
 
   /// Size rule, then the read, then the store, for one screenshot file.
-  /// Runs on the worker.
+  /// Runs on the worker. `nil` when screenshot history was turned off while
+  /// the file waited: nothing is read, nothing reported.
   nonisolated static func processScreenshot(
     _ url: URL, type: UTType, rules: CaptureRules, files: any ScreenshotFileReader,
-    store: ClipStore
-  ) -> Outcome {
+    store: ClipStore, isOn: @Sendable () -> Bool
+  ) -> Outcome? {
+    guard isOn() else { return nil }
     guard let byteCount = try? files.byteCount(of: url) else {
       return Outcome(event: .failed(.screenshotRead), count: nil)
     }
@@ -105,4 +120,15 @@ extension CapturePipeline {
   weak var pipeline: CapturePipeline?
 
   func didFindScreenshot(_ screenshot: Screenshot) { pipeline?.handle(screenshot) }
+}
+
+/// One period of screenshot history being on. Jobs on the worker hold it and
+/// check it before they touch the file, so turning history off drops the
+/// screenshots still waiting.
+final class ScreenshotSession: Sendable {
+  private let on = OSAllocatedUnfairLock(initialState: true)
+
+  @Sendable func isOn() -> Bool { on.withLock { $0 } }
+
+  func end() { on.withLock { $0 = false } }
 }

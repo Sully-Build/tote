@@ -20,10 +20,11 @@ import Testing
     let bytes = Data(repeating: 0xA5, count: 50 * 1_000_000)
     files.set(url.path, bytes)
 
-    let outcome = expectWithinBudget(.seconds(5)) {
+    let processed = expectWithinBudget(.seconds(5)) {
       CapturePipeline.processScreenshot(
-        url, type: .png, rules: CaptureRules(), files: files, store: store)
+        url, type: .png, rules: CaptureRules(), files: files, store: store, isOn: { true })
     }
+    let outcome = try #require(processed)
 
     guard case .stored(let id, isNew: true) = outcome.event else {
       Issue.record("not stored: \(outcome.event)")

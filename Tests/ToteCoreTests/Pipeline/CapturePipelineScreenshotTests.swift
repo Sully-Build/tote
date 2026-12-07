@@ -121,6 +121,40 @@ import Testing
     #expect(rig.sweepTicker.activeIntervals == [.seconds(3600)])
   }
 
+  /// A screenshot found while on but still waiting on the worker when the
+  /// user turns history off is dropped: off means no more reads (review
+  /// round 1).
+  @Test func aScreenshotStillQueuedWhenHistoryIsTurnedOffIsNotRead() throws {
+    let worker = HeldWorker()
+    let rig = try PipelineRig.inMemory(worker: worker, screenshots: true)
+    rig.pipeline.apply(on(rig))
+    worker.runAll()
+    rig.takeScreenshot("Screenshot 1.png")
+
+    rig.pipeline.apply(rig.settings { $0.screenshotHistory = false })
+    worker.runAll()
+
+    #expect(rig.shotFiles.anyRead == false)
+    #expect(try storedScreenshots(rig).isEmpty)
+  }
+
+  /// Off and on again before the worker gets to it: the screenshot belongs
+  /// to the old "on" and is dropped too.
+  @Test func aScreenshotQueuedBeforeOffAndOnAgainIsNotRead() throws {
+    let worker = HeldWorker()
+    let rig = try PipelineRig.inMemory(worker: worker, screenshots: true)
+    rig.pipeline.apply(on(rig))
+    worker.runAll()
+    rig.takeScreenshot("Screenshot 1.png")
+
+    rig.pipeline.apply(rig.settings { $0.screenshotHistory = false })
+    rig.pipeline.apply(on(rig))
+    worker.runAll()
+
+    #expect(rig.shotFiles.anyRead == false)
+    #expect(try storedScreenshots(rig).isEmpty)
+  }
+
   @Test func turningItOnAgainWatchesAgain() throws {
     let rig = try PipelineRig.inMemory(screenshots: true)
     rig.pipeline.apply(on(rig))
