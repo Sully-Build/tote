@@ -16,11 +16,14 @@ public final class ClipStore: Sendable {
   let blobs: any BlobStore
   let now: @Sendable () -> Date
 
+  /// The database file in the data folder.
+  public static let databaseFileName = "tote.sqlite"
+
   /// Opens (and creates or migrates) the store in `dataDir`: the database
   /// is `dataDir/tote.sqlite`, blobs are under `dataDir/blobs/`.
   public convenience init(dataDir: URL, now: @escaping @Sendable () -> Date = Date.init) throws {
     try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
-    let pool = try DatabasePool(path: dataDir.appendingPathComponent("tote.sqlite").path)
+    let pool = try DatabasePool(path: dataDir.appendingPathComponent(Self.databaseFileName).path)
     let blobs = try DiskBlobStore(
       folder: dataDir.appendingPathComponent("blobs", isDirectory: true))
     try self.init(database: pool, blobs: blobs, now: now)
