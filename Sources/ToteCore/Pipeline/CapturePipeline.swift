@@ -205,6 +205,20 @@ public enum PipelineFailure: Equatable, Sendable {
       })
   }
 
+  /// The history changed outside capture: the user deleted a clip in the
+  /// shelf or put one back (R6). Counts again on the worker and sends the
+  /// new count (`onChange`). A clip put back may be an image that still
+  /// waits for OCR, so the OCR queue is woken too (cheap when idle).
+  public func recount() {
+    let store = self.store
+    worker.run(
+      { try? store.clipCount() },
+      then: { [weak self] count in
+        self?.update(count: count)
+        self?.ocr?.scheduleDrain()
+      })
+  }
+
   func finish(_ outcome: Outcome) {
     update(count: outcome.count)
     if outcome.imageAwaitsOCR { ocr?.scheduleDrain() }
