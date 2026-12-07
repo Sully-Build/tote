@@ -14,8 +14,10 @@ enum HelperStatus {
   /// S8's and S15's job, on a user action).
   ///
   /// The clip count stays 0 until S2's store is connected here.
-  static func live() -> ToteProtocol.Status {
+  @MainActor static func live(paster: Paster, hotkeys: HotkeyController) -> ToteProtocol.Status {
     ToteProtocol.Status(
+      needsAccessibility: paster.needsAccessibility,
+      shortcuts: hotkeys.status,
       clipCount: 0,
       permissions: ToteProtocol.Permissions(
         accessibility: AXIsProcessTrusted() ? .granted : .notGranted,

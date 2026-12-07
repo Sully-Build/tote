@@ -95,6 +95,42 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "status with paste and shortcut state": .helper(
+    .status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
+          needsAccessibility: true,
+          shortcuts: ToteProtocol.ShortcutsStatus(openNotch: .on, pasteRecent: .clash),
+          clipCount: 3,
+          permissions: ToteProtocol.Permissions(
+            accessibility: .notGranted, screenRecording: .notGranted)
+        )
+      )
+    )
+  ),
+  "settings.set with shortcuts": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r6",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [],
+          clickAction: .paste, screens: [],
+          shortcuts: ToteProtocol.Shortcuts(
+            openNotch: ToteProtocol.Hotkey(key: .v, modifiers: [.control, .command]),
+            pasteRecent: ToteProtocol.DigitHotkeys(modifiers: [.control, .option, .shift])))
+      )
+    )
+  ),
+  "settings.set with every shortcut off": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r7",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [],
+          clickAction: .copy, screens: [], shortcuts: ToteProtocol.Shortcuts())
+      )
+    )
+  ),
   "settings.get": .host(.settingsGet(ToteProtocol.SettingsGetMessage(id: "r1"))),
   "settings.set": .host(
     .settingsSet(
@@ -204,6 +240,28 @@ let expectedMessages: [String: AnyMessage] = [
   "event.error without a request": .helper(
     .eventError(ToteProtocol.ErrorEventMessage(code: .internal, message: "store unavailable"))
   ),
+  "status with pasteboard access": .helper(
+    .status(
+      ToteProtocol.StatusMessage(
+        status: ToteProtocol.Status(
+          clipCount: 0,
+          permissions: ToteProtocol.Permissions(
+            accessibility: .notGranted, screenRecording: .notGranted),
+          pasteboardAccess: ToteProtocol.PasteboardAccess(state: .needsAccess, copiesNotSaved: 3)
+        )
+      )
+    )
+  ),
+  "pasteboard.requestAccess": .host(
+    .pasteboardRequestAccess(ToteProtocol.PasteboardRequestAccessMessage(id: "r6"))
+  ),
+  "pasteboard.access": .helper(
+    .pasteboardAccess(
+      ToteProtocol.PasteboardAccessMessage(
+        replyTo: "r6", result: .asked,
+        pasteboardAccess: ToteProtocol.PasteboardAccess(state: .denied, copiesNotSaved: 0))
+    )
+  ),
 ]
 
 @Suite struct ProtocolTests {
@@ -271,5 +329,8 @@ let expectedMessages: [String: AnyMessage] = [
     #expect(ToteProtocol.HelloMessage.messageType == "hello")
     #expect(ToteProtocol.SettingsGetMessage.messageType == "settings.get")
     #expect(ToteProtocol.ActionEventMessage.messageType == "event.action")
+    #expect(
+      ToteProtocol.PasteboardRequestAccessMessage.messageType == "pasteboard.requestAccess")
+    #expect(ToteProtocol.PasteboardAccessMessage.messageType == "pasteboard.access")
   }
 }

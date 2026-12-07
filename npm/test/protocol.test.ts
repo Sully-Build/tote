@@ -79,11 +79,41 @@ const hostExpected: Record<string, HostMessage> = {
     id: "r4",
     settings: { paused: true, retention: "days7", ignoredApps: [], skippedTypes: [], clickAction: "copy", screens: [] },
   },
+  "settings.set with shortcuts": {
+    type: "settings.set",
+    id: "r6",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      clickAction: "paste",
+      screens: [],
+      shortcuts: {
+        openNotch: { key: "v", modifiers: ["control", "command"] },
+        pasteRecent: { modifiers: ["control", "option", "shift"] },
+      },
+    },
+  },
+  "settings.set with every shortcut off": {
+    type: "settings.set",
+    id: "r7",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      clickAction: "copy",
+      screens: [],
+      shortcuts: {},
+    },
+  },
   "settings.set with an unknown field": {
     type: "settings.set",
     id: "r5",
     settings: { paused: false, retention: "days90", ignoredApps: [], skippedTypes: [], clickAction: "paste", screens: [] },
   },
+  "pasteboard.requestAccess": { type: "pasteboard.requestAccess", id: "r6" },
 };
 
 const helperExpected: Record<string, HelperMessage> = {
@@ -91,6 +121,15 @@ const helperExpected: Record<string, HelperMessage> = {
   status: {
     type: "status",
     status: { clipCount: 42, permissions: { accessibility: "granted", screenRecording: "notGranted" } },
+  },
+  "status with paste and shortcut state": {
+    type: "status",
+    status: {
+      clipCount: 3,
+      permissions: { accessibility: "notGranted", screenRecording: "notGranted" },
+      needsAccessibility: true,
+      shortcuts: { openNotch: "on", pasteRecent: "clash" },
+    },
   },
   settings: {
     type: "settings",
@@ -132,6 +171,20 @@ const helperExpected: Record<string, HelperMessage> = {
     replyTo: "r2",
   },
   "event.error without a request": { type: "event.error", code: "internal", message: "store unavailable" },
+  "status with pasteboard access": {
+    type: "status",
+    status: {
+      clipCount: 0,
+      permissions: { accessibility: "notGranted", screenRecording: "notGranted" },
+      pasteboardAccess: { state: "needsAccess", copiesNotSaved: 3 },
+    },
+  },
+  "pasteboard.access": {
+    type: "pasteboard.access",
+    replyTo: "r6",
+    result: "asked",
+    pasteboardAccess: { state: "denied", copiesNotSaved: 0 },
+  },
 };
 
 function decode(fixture: Fixture): HostMessage | HelperMessage {

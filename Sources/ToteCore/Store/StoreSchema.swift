@@ -7,6 +7,7 @@ enum StoreSchema {
   static var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("v1", migrate: v1)
+    migrator.registerMigration("v2-ocr-and-screenshots", migrate: v2OCRAndScreenshots)
     return migrator
   }
 
@@ -68,5 +69,24 @@ enum StoreSchema {
       t.column("text")
       t.column("ocr_text")
     }
+  }
+
+  /// S14: the OCR queue and the screenshot flag. Image clips stored before
+  /// this migration wait for OCR unless they already have OCR text.
+  private static func v2OCRAndScreenshots(_ db: Database) throws {
+    try db.alter(table: "clips") { t in
+      // `OCRState` raw value; NULL for clips that are not images.
+      t.add(column: "ocr_state", .text)
+      t.add(column: "is_screenshot", .boolean).notNull().defaults(to: false)
+    }
+    try db.execute(
+      sql: """
+        UPDATE clips SET ocr_state = CASE WHEN ocr_text IS NULL THEN 'pending' ELSE 'done' END
+        WHERE kind = 'image'
+        """)
+    // The worker asks "next pending clip, newest first" after every image.
+    try db.create(
+      index: "clips_ocr_pending", on: "clips", columns: ["copied_at"],
+      condition: Column("ocr_state") == "pending")
   }
 }

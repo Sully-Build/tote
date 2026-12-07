@@ -16,6 +16,56 @@
     }
   },
   {
+    "name": "status with paste and shortcut state",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "needsAccessibility": true,
+        "shortcuts": { "openNotch": "on", "pasteRecent": "clash" },
+        "clipCount": 3,
+        "permissions": { "accessibility": "notGranted", "screenRecording": "notGranted" }
+      }
+    }
+  },
+  {
+    "name": "settings.set with shortcuts",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r6",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "paste",
+        "screens": [],
+        "shortcuts": {
+          "openNotch": { "key": "v", "modifiers": ["control", "command"] },
+          "pasteRecent": { "modifiers": ["control", "option", "shift"] }
+        }
+      }
+    }
+  },
+  {
+    "name": "settings.set with every shortcut off",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r7",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "clickAction": "copy",
+        "screens": [],
+        "shortcuts": {}
+      }
+    }
+  },
+  {
     "name": "settings.get",
     "direction": "host",
     "message": { "type": "settings.get", "id": "r1" }
@@ -182,5 +232,32 @@
     "name": "event.error without a request",
     "direction": "helper",
     "message": { "type": "event.error", "code": "internal", "message": "store unavailable" }
+  },
+  {
+    "name": "status with pasteboard access",
+    "direction": "helper",
+    "message": {
+      "type": "status",
+      "status": {
+        "clipCount": 0,
+        "permissions": { "accessibility": "notGranted", "screenRecording": "notGranted" },
+        "pasteboardAccess": { "state": "needsAccess", "copiesNotSaved": 3 }
+      }
+    }
+  },
+  {
+    "name": "pasteboard.requestAccess",
+    "direction": "host",
+    "message": { "type": "pasteboard.requestAccess", "id": "r6" }
+  },
+  {
+    "name": "pasteboard.access",
+    "direction": "helper",
+    "message": {
+      "type": "pasteboard.access",
+      "replyTo": "r6",
+      "result": "asked",
+      "pasteboardAccess": { "state": "denied", "copiesNotSaved": 0 }
+    }
   }
 ]

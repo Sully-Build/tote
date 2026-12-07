@@ -21,7 +21,10 @@
 export const PROTOCOL_VERSION = 1;
 
 /** A message the host sends to the helper. */
-export type HostMessage = SettingsGetMessage | SettingsSetMessage;
+export type HostMessage =
+  | SettingsGetMessage
+  | SettingsSetMessage
+  | PasteboardRequestAccessMessage;
 
 /**
  * Checks that `value` is a valid HostMessage and returns a copy with only
@@ -34,6 +37,8 @@ export function decodeHostMessage(value: unknown, path = "$"): HostMessage {
       return decodeSettingsGetMessage(object, path);
     case "settings.set":
       return decodeSettingsSetMessage(object, path);
+    case "pasteboard.requestAccess":
+      return decodePasteboardRequestAccessMessage(object, path);
     default:
       return fail(`${path}.type`, "a HostMessage type", object["type"]);
   }
@@ -45,7 +50,8 @@ export type HelperMessage =
   | StatusMessage
   | SettingsMessage
   | ActionEventMessage
-  | ErrorEventMessage;
+  | ErrorEventMessage
+  | PasteboardAccessMessage;
 
 /**
  * Checks that `value` is a valid HelperMessage and returns a copy with only
@@ -64,6 +70,8 @@ export function decodeHelperMessage(value: unknown, path = "$"): HelperMessage {
       return decodeActionEventMessage(object, path);
     case "event.error":
       return decodeErrorEventMessage(object, path);
+    case "pasteboard.access":
+      return decodePasteboardAccessMessage(object, path);
     default:
       return fail(`${path}.type`, "a HelperMessage type", object["type"]);
   }
@@ -255,6 +263,135 @@ export function decodeErrorEventMessage(value: unknown, path = "$"): ErrorEventM
   };
 }
 
+/**
+ * The user clicked the host's button to give Tote clipboard access (the
+ * onboarding screen shown when status.pasteboardAccess.state is
+ * needsAccess). Send it only on that click, never on a timer. If Tote is
+ * not yet listed in System Settings > Privacy & Security > Paste from Other
+ * Apps, the helper reads the clipboard once so macOS shows its alert and
+ * lists Tote there; the read is thrown away. The helper answers with
+ * pasteboard.access whose replyTo is this id. The answer can take up to
+ * about a minute while the macOS alert is open.
+ */
+export interface PasteboardRequestAccessMessage {
+  /** Message type. */
+  type: "pasteboard.requestAccess";
+  /** Request id chosen by the host, unique while the request is open. */
+  id: string;
+}
+
+/**
+ * Checks that `value` is a valid PasteboardRequestAccessMessage and returns
+ * a copy with only its known fields.
+ */
+export function decodePasteboardRequestAccessMessage(value: unknown, path = "$"): PasteboardRequestAccessMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "pasteboard.requestAccess"),
+    id: readString(object["id"], `${path}.id`),
+  };
+}
+
+/**
+ * The answer to pasteboard.requestAccess: what the helper did, and the
+ * access state after it.
+ */
+export interface PasteboardAccessMessage {
+  /** Message type. */
+  type: "pasteboard.access";
+  /** The id of the request this answers. */
+  replyTo: string;
+  /** What the helper did. */
+  result: PasteboardRequestResult;
+  /**
+   * The access state after the request. If it is not allowed, the host
+   * sends the user to System Settings > Privacy & Security > Paste from
+   * Other Apps to pick Always Allow.
+   */
+  pasteboardAccess: PasteboardAccess;
+}
+
+/**
+ * Checks that `value` is a valid PasteboardAccessMessage and returns a copy
+ * with only its known fields.
+ */
+export function decodePasteboardAccessMessage(value: unknown, path = "$"): PasteboardAccessMessage {
+  const object = readObject(value, path);
+  return {
+    type: readLiteral(object["type"], `${path}.type`, "pasteboard.access"),
+    replyTo: readString(object["replyTo"], `${path}.replyTo`),
+    result: decodePasteboardRequestResult(object["result"], `${path}.result`),
+    pasteboardAccess: decodePasteboardAccess(object["pasteboardAccess"], `${path}.pasteboardAccess`),
+  };
+}
+
+/**
+ * What pasteboard.requestAccess did. asked: Tote was not listed in System
+ * Settings, so the helper read the clipboard once (macOS showed its alert
+ * and now lists Tote). alreadyListed: Tote is already listed, nothing was
+ * read; the user changes the choice in System Settings. nothingToRead: the
+ * clipboard is empty or holds only content Tote never reads (for example a
+ * password), so nothing was read; the host asks the user to copy some plain
+ * text and try again.
+ */
+export type PasteboardRequestResult =
+  | "asked"
+  | "alreadyListed"
+  | "nothingToRead";
+
+/** Every PasteboardRequestResult, in schema order. */
+export const pasteboardRequestResultValues: readonly PasteboardRequestResult[] = ["asked", "alreadyListed", "nothingToRead"];
+
+/** Checks that `value` is a valid PasteboardRequestResult. */
+export function decodePasteboardRequestResult(value: unknown, path = "$"): PasteboardRequestResult {
+  return readEnum(value, path, pasteboardRequestResultValues);
+}
+
+/**
+ * Whether macOS lets Tote read copies in the background (clipboard
+ * privacy), and what not reading has cost. No macOS enforces clipboard
+ * privacy yet, so today the state is always allowed.
+ */
+export interface PasteboardAccess {
+  /** The access state now. */
+  state: PasteboardAccessState;
+  /**
+   * Copies the helper saw but did not read because access was not allowed,
+   * since it started. Not reset when access comes back, so the host can say
+   * how many copies were lost.
+   */
+  copiesNotSaved: number;
+}
+
+/**
+ * Checks that `value` is a valid PasteboardAccess and returns a copy with
+ * only its known fields.
+ */
+export function decodePasteboardAccess(value: unknown, path = "$"): PasteboardAccess {
+  const object = readObject(value, path);
+  return {
+    state: decodePasteboardAccessState(object["state"], `${path}.state`),
+    copiesNotSaved: readInteger(object["copiesNotSaved"], `${path}.copiesNotSaved`),
+  };
+}
+
+/**
+ * allowed: copies are read and stored (Always Allow, or a macOS that does
+ * not enforce clipboard privacy). needsAccess: copies are not read; macOS
+ * would ask on every copy, so the user must pick Always Allow in System
+ * Settings > Privacy & Security > Paste from Other Apps. denied: the user
+ * picked Always Deny there; copies are not read.
+ */
+export type PasteboardAccessState = "allowed" | "needsAccess" | "denied";
+
+/** Every PasteboardAccessState, in schema order. */
+export const pasteboardAccessStateValues: readonly PasteboardAccessState[] = ["allowed", "needsAccess", "denied"];
+
+/** Checks that `value` is a valid PasteboardAccessState. */
+export function decodePasteboardAccessState(value: unknown, path = "$"): PasteboardAccessState {
+  return readEnum(value, path, pasteboardAccessStateValues);
+}
+
 /** The kind of an error event. */
 export type ErrorCode = "badMessage" | "badSettings" | "internal";
 
@@ -294,6 +431,11 @@ export interface Settings {
    * shows the notch if it has one, else the pill.
    */
   screens: ScreenSetting[];
+  /**
+   * Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the
+   * notch, Ctrl+Cmd+1 to 0 paste the last 10 clips).
+   */
+  shortcuts?: Shortcuts;
 }
 
 /**
@@ -312,7 +454,133 @@ export function decodeSettings(value: unknown, path = "$"): Settings {
     skippedTypes: readArray(object["skippedTypes"], `${path}.skippedTypes`, readString),
     clickAction: decodeClickAction(object["clickAction"], `${path}.clickAction`),
     screens: readArray(object["screens"], `${path}.screens`, decodeScreenSetting),
+    ...(object["shortcuts"] == null
+      ? {}
+      : { shortcuts: decodeShortcuts(object["shortcuts"], `${path}.shortcuts`) }),
   };
+}
+
+/**
+ * Tote's global shortcuts. They need no macOS permission. A shortcut that
+ * is absent here is off, so {} turns both off. Each one must hold command,
+ * control or option; the helper refuses other settings with badSettings.
+ */
+export interface Shortcuts {
+  /** Opens the notch from any app. Absent: off. */
+  openNotch?: Hotkey;
+  /**
+   * Pastes one of the last 10 clips with no window: the modifiers with 1
+   * paste the newest clip, 2 the one before, up to 9, and 0 the tenth.
+   * Absent: off.
+   */
+  pasteRecent?: DigitHotkeys;
+}
+
+/**
+ * Checks that `value` is a valid Shortcuts and returns a copy with only its
+ * known fields.
+ */
+export function decodeShortcuts(value: unknown, path = "$"): Shortcuts {
+  const object = readObject(value, path);
+  return {
+    ...(object["openNotch"] == null
+      ? {}
+      : { openNotch: decodeHotkey(object["openNotch"], `${path}.openNotch`) }),
+    ...(object["pasteRecent"] == null
+      ? {}
+      : { pasteRecent: decodeDigitHotkeys(object["pasteRecent"], `${path}.pasteRecent`) }),
+  };
+}
+
+/**
+ * A key with modifier keys, for example Ctrl+Cmd+V. Keys are named by their
+ * place on a US keyboard.
+ */
+export interface Hotkey {
+  /** The key. */
+  key: HotkeyKey;
+  /** The modifier keys held with it. Order and repeats do not matter. */
+  modifiers: HotkeyModifier[];
+}
+
+/**
+ * Checks that `value` is a valid Hotkey and returns a copy with only its
+ * known fields.
+ */
+export function decodeHotkey(value: unknown, path = "$"): Hotkey {
+  const object = readObject(value, path);
+  return {
+    key: decodeHotkeyKey(object["key"], `${path}.key`),
+    modifiers: readArray(object["modifiers"], `${path}.modifiers`, decodeHotkeyModifier),
+  };
+}
+
+/** The digit keys 1 to 9 and 0, each with the same modifier keys. */
+export interface DigitHotkeys {
+  /** The modifier keys held with a digit. Order and repeats do not matter. */
+  modifiers: HotkeyModifier[];
+}
+
+/**
+ * Checks that `value` is a valid DigitHotkeys and returns a copy with only
+ * its known fields.
+ */
+export function decodeDigitHotkeys(value: unknown, path = "$"): DigitHotkeys {
+  const object = readObject(value, path);
+  return {
+    modifiers: readArray(object["modifiers"], `${path}.modifiers`, decodeHotkeyModifier),
+  };
+}
+
+/**
+ * A key that a shortcut can use: a letter, by its place on a US keyboard.
+ * Digits are left out: they belong to pasteRecent.
+ */
+export type HotkeyKey =
+  | "a"
+  | "b"
+  | "c"
+  | "d"
+  | "e"
+  | "f"
+  | "g"
+  | "h"
+  | "i"
+  | "j"
+  | "k"
+  | "l"
+  | "m"
+  | "n"
+  | "o"
+  | "p"
+  | "q"
+  | "r"
+  | "s"
+  | "t"
+  | "u"
+  | "v"
+  | "w"
+  | "x"
+  | "y"
+  | "z";
+
+/** Every HotkeyKey, in schema order. */
+export const hotkeyKeyValues: readonly HotkeyKey[] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+
+/** Checks that `value` is a valid HotkeyKey. */
+export function decodeHotkeyKey(value: unknown, path = "$"): HotkeyKey {
+  return readEnum(value, path, hotkeyKeyValues);
+}
+
+/** A modifier key. */
+export type HotkeyModifier = "command" | "control" | "option" | "shift";
+
+/** Every HotkeyModifier, in schema order. */
+export const hotkeyModifierValues: readonly HotkeyModifier[] = ["command", "control", "option", "shift"];
+
+/** Checks that `value` is a valid HotkeyModifier. */
+export function decodeHotkeyModifier(value: unknown, path = "$"): HotkeyModifier {
+  return readEnum(value, path, hotkeyModifierValues);
 }
 
 /** How Tote shows on one screen. */
@@ -379,10 +647,28 @@ export function decodeClickAction(value: unknown, path = "$"): ClickAction {
 
 /** What the host shows about the helper: permissions and counts. */
 export interface Status {
+  /**
+   * True once the user asked Tote to paste and it could only copy, because
+   * Accessibility is not granted; false again once it is granted. The host
+   * can then point the user to the Grant button. Absent when the helper
+   * does not paste (for example --headless).
+   */
+  needsAccessibility?: boolean;
+  /**
+   * Whether each global shortcut works. Absent when the helper registers
+   * none (for example --headless).
+   */
+  shortcuts?: ShortcutsStatus;
   /** Number of clips in the history. */
   clipCount: number;
   /** The macOS permissions Tote can use. */
   permissions: Permissions;
+  /**
+   * Clipboard privacy: whether the helper may read copies, and how many it
+   * could not. Absent when the helper does not watch the clipboard (for
+   * example --headless).
+   */
+  pasteboardAccess?: PasteboardAccess;
 }
 
 /**
@@ -392,8 +678,17 @@ export interface Status {
 export function decodeStatus(value: unknown, path = "$"): Status {
   const object = readObject(value, path);
   return {
+    ...(object["needsAccessibility"] == null
+      ? {}
+      : { needsAccessibility: readBoolean(object["needsAccessibility"], `${path}.needsAccessibility`) }),
+    ...(object["shortcuts"] == null
+      ? {}
+      : { shortcuts: decodeShortcutsStatus(object["shortcuts"], `${path}.shortcuts`) }),
     clipCount: readInteger(object["clipCount"], `${path}.clipCount`),
     permissions: decodePermissions(object["permissions"], `${path}.permissions`),
+    ...(object["pasteboardAccess"] == null
+      ? {}
+      : { pasteboardAccess: decodePasteboardAccess(object["pasteboardAccess"], `${path}.pasteboardAccess`) }),
   };
 }
 
@@ -415,6 +710,44 @@ export function decodePermissions(value: unknown, path = "$"): Permissions {
     accessibility: decodePermissionState(object["accessibility"], `${path}.accessibility`),
     screenRecording: decodePermissionState(object["screenRecording"], `${path}.screenRecording`),
   };
+}
+
+/** Whether each of Tote's global shortcuts works. */
+export interface ShortcutsStatus {
+  /** The shortcut that opens the notch. */
+  openNotch: ShortcutState;
+  /**
+   * The digit shortcuts that paste the last 10 clips. clash when at least
+   * one digit is taken; the others still work.
+   */
+  pasteRecent: ShortcutState;
+}
+
+/**
+ * Checks that `value` is a valid ShortcutsStatus and returns a copy with
+ * only its known fields.
+ */
+export function decodeShortcutsStatus(value: unknown, path = "$"): ShortcutsStatus {
+  const object = readObject(value, path);
+  return {
+    openNotch: decodeShortcutState(object["openNotch"], `${path}.openNotch`),
+    pasteRecent: decodeShortcutState(object["pasteRecent"], `${path}.pasteRecent`),
+  };
+}
+
+/**
+ * on: the shortcut works. off: the settings turn it off. clash: another app
+ * already uses this key combination, so Tote's shortcut does nothing; the
+ * host asks the user to pick another one.
+ */
+export type ShortcutState = "on" | "off" | "clash";
+
+/** Every ShortcutState, in schema order. */
+export const shortcutStateValues: readonly ShortcutState[] = ["on", "off", "clash"];
+
+/** Checks that `value` is a valid ShortcutState. */
+export function decodeShortcutState(value: unknown, path = "$"): ShortcutState {
+  return readEnum(value, path, shortcutStateValues);
 }
 
 /** Whether a macOS permission is granted. */

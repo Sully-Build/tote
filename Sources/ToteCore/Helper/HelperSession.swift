@@ -5,11 +5,11 @@ extension ToteProtocol.Settings {
   /// the settings and sends them complete after every start, so these only
   /// matter for a host that has none saved yet. DESIGN.md: 30 days
   /// (decision 16), on by default (decision 15), click pastes, every screen
-  /// on its default (notch if it has one, else the pill). No size limit until
-  /// the host sets one.
+  /// on its default (notch if it has one, else the pill), the default
+  /// shortcuts (decision 13). No size limit until the host sets one.
   public static let defaults = Self(
     paused: false, retention: .days30, maxItemSizeMB: nil, ignoredApps: [], skippedTypes: [],
-    clickAction: .paste, screens: [])
+    clickAction: .paste, screens: [], shortcuts: .defaults)
 }
 
 /// The helper's side of the stdio protocol: host lines in, helper messages
@@ -31,6 +31,14 @@ public final class HelperSession {
   /// Called after `settings.set` changes the settings, before the answer is
   /// returned. Not called when the new settings equal the old ones.
   public var onSettingsChange: ((ToteProtocol.Settings) -> Void)?
+  /// Answers `pasteboard.requestAccess` (S17). The helper sets it to
+  /// `ClipboardWatcher.answer(_:)` once capture runs. While it is `nil`
+  /// (`--headless`, or before capture is connected) the request fails at
+  /// once with an `internal` error, so the host does not wait out its
+  /// timeout. The answer can take up to about 60 s while the macOS alert is
+  /// open; the helper's main thread waits with it.
+  public var onPasteboardRequestAccess:
+    ((ToteProtocol.PasteboardRequestAccessMessage) -> ToteProtocol.HelperMessage)?
 
   private let currentStatus: () -> ToteProtocol.Status
   private var lastStatus: ToteProtocol.Status?
@@ -83,11 +91,22 @@ public final class HelperSession {
     case .settingsGet(let request):
       return .settings(ToteProtocol.SettingsMessage(replyTo: request.id, settings: settings))
     case .settingsSet(let request):
+      // Refused whole, settings unchanged: the helper must never run with a
+      // rule the host did not mean (S4: a size of 0 skips every copy; S8: a
+      // shortcut with no modifier takes a key the user types).
+      if let refusal = SettingsCheck.refusal(of: request.settings, replyTo: request.id) {
+        return .eventError(refusal)
+      }
       if request.settings != settings {
         settings = request.settings
         onSettingsChange?(settings)
       }
       return .settings(ToteProtocol.SettingsMessage(replyTo: request.id, settings: settings))
+    case .pasteboardRequestAccess(let request):
+      guard let onPasteboardRequestAccess else {
+        return error(.internal, "clipboard capture is not running", replyTo: request.id)
+      }
+      return onPasteboardRequestAccess(request)
     }
   }
 
@@ -141,6 +160,7 @@ public enum HelperOutput {
     case .settings: ToteProtocol.SettingsMessage.messageType
     case .eventAction: ToteProtocol.ActionEventMessage.messageType
     case .eventError: ToteProtocol.ErrorEventMessage.messageType
+    case .pasteboardAccess: ToteProtocol.PasteboardAccessMessage.messageType
     }
   }
 

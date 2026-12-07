@@ -31,6 +31,7 @@ const fast: Timing = {
   stableMs: 600,
   helloTimeoutMs: 2000,
   requestTimeoutMs: 2000,
+  pasteboardRequestTimeoutMs: 2000,
   stopGraceMs: 400,
 };
 
@@ -344,6 +345,27 @@ test("a host that started with no settings gets its setSettings back after a res
   assert.deepEqual(first?.settings, changed);
 });
 
+// A host that paused capture must stay paused when the helper refuses a
+// later settings.set and then restarts: the client re-sends the settings the
+// helper last took, not the refused ones (which the new helper would refuse
+// again, leaving it on its defaults, capture on).
+test("settings the helper refused are not the ones sent after a restart", async () => {
+  const dataDir = dataDirWith({ refuseSizeZero: true });
+  const tote = start(dataDir);
+  await running(tote);
+  const accepted: Settings = { ...custom, paused: true };
+  const refused: Settings = { ...custom, paused: false, maxItemSizeMB: 0 };
+  assert.deepEqual(await tote.setSettings(accepted), accepted);
+  await assert.rejects(tote.setSettings(refused), { code: "badSettings" });
+  await restartFirstRun(tote, dataDir);
+  // The fake answers in order, so once get is answered the set before it
+  // is in the log.
+  assert.deepEqual(await tote.getSettings(), accepted);
+  const first = firstReceivedInRun2(dataDir);
+  assert.equal(first?.type, "settings.set");
+  assert.deepEqual(first?.settings, accepted);
+});
+
 test("waits longer before each restart while the helper keeps failing", async () => {
   const dataDir = dataDirWith({ crashRuns: 3 });
   const tote = start(dataDir, { timing: { backoffMs: [100, 300, 600] } });
@@ -568,4 +590,61 @@ test("a refused start settings.set is reported as an error event", async () => {
     code: "badSettings",
     message: "fake: refused",
   });
+});
+
+// pasteboard.requestAccess (BUILD_PLAN.md S17): the host's "give access"
+// button. The read itself is the helper's; the client only sends and waits.
+
+test("requestPasteboardAccess sends the request and resolves with the helper's answer", async () => {
+  const dataDir = dataDirWith({
+    pasteboardAnswer: {
+      result: "asked",
+      pasteboardAccess: { state: "needsAccess", copiesNotSaved: 2 },
+    },
+  });
+  const tote = start(dataDir);
+  assert.deepEqual(await tote.requestPasteboardAccess(), {
+    result: "asked",
+    pasteboardAccess: { state: "needsAccess", copiesNotSaved: 2 },
+  });
+  assert.deepEqual(
+    readLog(dataDir)
+      .filter((entry) => entry.event === "received")
+      .map((entry) => entry.type),
+    ["pasteboard.requestAccess"],
+  );
+});
+
+test("requestPasteboardAccess waits past the usual request limit while the macOS alert is open", async () => {
+  const tote = start(dataDirWith({ pasteboardAnswerDelayMs: 400 }), {
+    timing: { requestTimeoutMs: 100, pasteboardRequestTimeoutMs: 3000 },
+  });
+  await running(tote);
+  const answer = await tote.requestPasteboardAccess();
+  assert.equal(answer.result, "alreadyListed");
+});
+
+test("a pasteboard request the helper never answers times out after its own limit", async () => {
+  const tote = start(dataDirWith({ ignoreRequests: true }), {
+    timing: { requestTimeoutMs: 5000, pasteboardRequestTimeoutMs: 200 },
+  });
+  await running(tote);
+  await assert.rejects(tote.requestPasteboardAccess(), { code: "timedOut" });
+});
+
+test("a pasteboard request the helper refuses rejects with its code", async () => {
+  const tote = start(dataDirWith({ refusePasteboardRequest: true }));
+  await assert.rejects(tote.requestPasteboardAccess(), {
+    name: "ToteError",
+    code: "internal",
+    message: "clipboard capture is not running",
+  });
+});
+
+test("an answer of the wrong kind rejects the request and is reported", async () => {
+  const tote = start(dataDirWith({ answerGetWithPasteboardAccess: true }));
+  await running(tote);
+  const error = next(tote, "error", (event) => event.code === "badHelperOutput");
+  await assert.rejects(tote.getSettings(), { code: "badHelperOutput" });
+  assert.match((await error).message, /pasteboard\.access/);
 });
