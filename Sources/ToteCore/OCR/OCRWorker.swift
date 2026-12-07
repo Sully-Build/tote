@@ -13,8 +13,8 @@ public actor OCRWorker {
     /// Larger images fail without a read. A huge image can take Vision many
     /// seconds and a lot of memory, and the user rarely searches inside one.
     public var maxImageBytes: Int
-    /// A read that takes longer is cancelled and the clip fails, so one image
-    /// cannot block every image after it.
+    /// A read that takes longer is cancelled, so one image cannot block
+    /// every image after it. It counts as a failed try (see `attempts`).
     public var timeLimit: Duration
 
     public init(maxImageBytes: Int = 64 * 1024 * 1024, timeLimit: Duration = .seconds(30)) {
@@ -45,6 +45,9 @@ public actor OCRWorker {
   /// many it recorded. A call made while a drain runs returns 0 at once: the
   /// running drain asks the store for the next clip after each one, so it
   /// also reads images stored after it began.
+  ///
+  /// A failed read is tried once more (`attempts`); then the clip is
+  /// `failed` and never read again.
   ///
   /// Cancelling the task stops the drain and leaves the current clip
   /// waiting, so the next drain reads it. A store error stops the drain; the
@@ -95,16 +98,29 @@ public actor OCRWorker {
       case .inline(let data): .data(data)
       case .blob(_, let url): .file(url)
       }
-    do {
-      switch try await readWithinTimeLimit(image) {
-      case .text(let text): return .read(text)
-      case .timedOut: return .failed
+    for _ in 1...Self.attempts {
+      do {
+        switch try await readWithinTimeLimit(image) {
+        case .text(let text): return .read(text)
+        case .timedOut: break
+        }
+      } catch TextRecognitionError.unreadableImage {
+        return .failed
+      } catch {
+        if Task.isCancelled { throw CancellationError() }
       }
-    } catch {
-      if Task.isCancelled { throw CancellationError() }
-      return .failed
     }
+    return .failed
   }
+
+  /// Reads per clip. A failure that may pass gets one more read: Vision can
+  /// fail with an `e5rtError` while its text model loads (S14), and the
+  /// first read in a process can pass the time limit while the model loads
+  /// (37.7 s measured on a busy machine, then 0.1 s). The cancelled first
+  /// read waits for Vision to stop, so the second read usually runs warm.
+  /// Not more than one: a bad image must not hold the queue for long.
+  /// An image Vision cannot decode (`unreadableImage`) gets no second read.
+  static let attempts = 2
 
   private enum TimedRead: Sendable {
     case text(String)

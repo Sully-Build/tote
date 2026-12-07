@@ -150,7 +150,7 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
     #expect(try store.clip(id: good)?.ocrText == "good")
   }
 
-  @Test func aReadOverTheTimeLimitIsCancelledAndFails() async throws {
+  @Test func aReadOverTheTimeLimitTwiceIsCancelledAndFails() async throws {
     let store = try store()
     let id = try store.insert(image("public.png", Data([1]))).clip.id
     let recognizer = FakeRecognizer(FakeRecognizer.hangs)
@@ -161,8 +161,9 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
       asked.withLock { $0.append(duration) }
     }.drain()
 
-    #expect(asked.withLock { $0 } == [.seconds(30)])
-    #expect(recognizer.cancelledReads == 1)
+    // Two tries (W2), each with its own limit, then the clip fails.
+    #expect(asked.withLock { $0 } == [.seconds(30), .seconds(30)])
+    #expect(recognizer.cancelledReads == 2)
     #expect(try store.clip(id: id)?.ocrState == .failed)
   }
 
@@ -240,5 +241,83 @@ let neverTimesOut: @Sendable (Duration) async throws -> Void = { _ in
     }
 
     #expect(await worker(store, recognizer).drain() == 2)
+  }
+
+  // MARK: one more try (W2)
+
+  /// A Vision error such as the `e5rtError` seen while the model loads may
+  /// pass, so the clip gets one more read before it fails for good.
+  @Test func aFailedReadIsTriedOnceMoreAndItsTextStored() async throws {
+    struct ModelBusy: Error {}
+    let store = try store()
+    let id = try store.insert(image("public.png", Data([1]))).clip.id
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    let recognizer = FakeRecognizer { _ in
+      let call = calls.withLock { count in
+        count += 1
+        return count
+      }
+      if call == 1 { throw ModelBusy() }
+      return "second try"
+    }
+
+    #expect(await worker(store, recognizer).drain() == 1)
+    #expect(recognizer.images.count == 2)
+    #expect(try store.clip(id: id)?.ocrText == "second try")
+  }
+
+  @Test func twoFailedReadsFailTheClipWithNoThirdRead() async throws {
+    struct ModelBusy: Error {}
+    let store = try store()
+    let id = try store.insert(image("public.png", Data([1]))).clip.id
+    let recognizer = FakeRecognizer { _ in throw ModelBusy() }
+
+    await worker(store, recognizer).drain()
+
+    #expect(recognizer.images.count == 2)
+    #expect(try store.clip(id: id)?.ocrState == .failed)
+  }
+
+  /// An image Vision cannot decode will never read; a second try only costs
+  /// time.
+  @Test func anUnreadableImageFailsWithNoSecondRead() async throws {
+    let store = try store()
+    let id = try store.insert(image("public.png", Data([1]))).clip.id
+    let recognizer = FakeRecognizer { _ in throw TextRecognitionError.unreadableImage }
+
+    await worker(store, recognizer).drain()
+
+    #expect(recognizer.images.count == 1)
+    #expect(try store.clip(id: id)?.ocrState == .failed)
+  }
+
+  /// The first Vision read in a process can take over 30 s while the text
+  /// model loads (37.7 s measured on a busy machine, then 0.1 s). The
+  /// cancelled first read waits for the load to end, so the second read
+  /// runs warm.
+  @Test func aReadOverTheTimeLimitIsTriedOnceMore() async throws {
+    let store = try store()
+    let id = try store.insert(image("public.png", Data([1]))).clip.id
+    let reads = OSAllocatedUnfairLock(initialState: 0)
+    let recognizer = FakeRecognizer { image in
+      let read = reads.withLock { count in
+        count += 1
+        return count
+      }
+      if read == 1 { return try await FakeRecognizer.hangs(image) }
+      return "warm"
+    }
+    let sleeps = OSAllocatedUnfairLock(initialState: 0)
+    let sleep: @Sendable (Duration) async throws -> Void = { duration in
+      let call = sleeps.withLock { count in
+        count += 1
+        return count
+      }
+      if call > 1 { try await neverTimesOut(duration) }
+    }
+
+    #expect(await worker(store, recognizer, sleep: sleep).drain() == 1)
+    #expect(recognizer.cancelledReads == 1)
+    #expect(try store.clip(id: id)?.ocrText == "warm")
   }
 }
