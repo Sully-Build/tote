@@ -22,7 +22,10 @@ import Testing
     (.notReady, (notSaved, "Tote is still starting", .refused)),
     (.skipped(.paused), (notSaved, "Tote is paused", .refused)),
     (.skipped(.ignoredApp("com.example.secretapp")), (notSaved, "Tote ignores this app", .refused)),
-    (.skipped(.skippedType("public.utf8-plain-text")), (notSaved, "Tote skips this type", .refused)),
+    (
+      .skipped(.skippedType("public.utf8-plain-text")),
+      (notSaved, "Tote skips this type", .refused)
+    ),
     (
       .skipped(.sensitiveType("org.nspasteboard.ConcealedType")),
       (notSaved, "It looks like a secret", .refused)
