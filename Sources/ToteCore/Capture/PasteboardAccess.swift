@@ -57,3 +57,20 @@ public struct PasteboardAccessStatus: Equatable, Sendable {
     self.copiesNotSaved = copiesNotSaved
   }
 }
+
+/// What the "request access" intent did.
+public enum PasteboardAccessRequestResult: Equatable, Sendable {
+  /// The app was not listed (`.default`), so one read was made. With
+  /// enforcement on, macOS showed its alert and now lists the app in System
+  /// Settings, where the user can pick Always Allow.
+  case asked
+  /// The app is already listed (Ask, Always Allow or Always Deny), so
+  /// nothing was read. If access is not allowed, the user changes it in
+  /// System Settings.
+  case alreadyListed
+  /// Nothing could be read without reading what Tote never reads: the
+  /// pasteboard is empty, its type list was not answered, or it holds a
+  /// never-stored or skipped type (AGENTS.md rule 6). The user copies some
+  /// plain text and tries again.
+  case nothingToRead
+}

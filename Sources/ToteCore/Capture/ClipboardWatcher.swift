@@ -72,6 +72,28 @@ import Foundation
       access: PasteboardAccess(pasteboard.accessBehavior), copiesNotSaved: copiesNotSaved)
   }
 
+  /// The "request access" intent: call it only on a user click (the host's
+  /// onboarding button), never on a timer. macOS has no API to ask for
+  /// pasteboard access, and an app is listed in System Settings > Privacy &
+  /// Security > Paste from Other Apps only after a read has shown the alert.
+  /// So, when the app is not listed yet (`.default`), this reads one type of
+  /// the copy on the pasteboard and throws the data away; it is not a
+  /// capture.
+  ///
+  /// The read blocks the main thread until the user answers the alert (about
+  /// 60 s at most, RESEARCH.md section 6). The type list is read first and
+  /// never asks; a copy that capture would skip unread is left unread here
+  /// too (AGENTS.md rule 6).
+  public func requestAccess() -> PasteboardAccessRequestResult {
+    guard pasteboard.accessBehavior == .default else { return .alreadyListed }
+    guard let types = pasteboard.itemTypes(),
+      let first = types.first?.first,
+      skipReason(forTypes: types.flatMap(\.self)) == nil
+    else { return .nothingToRead }
+    _ = pasteboard.data(forType: first, itemAt: 0)
+    return .asked
+  }
+
   public func stop() {
     timer?.cancel()
     timer = nil
