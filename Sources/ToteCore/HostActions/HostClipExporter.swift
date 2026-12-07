@@ -33,7 +33,7 @@ public struct DiskExportFolder: ExportFolder {
   }
 
   public func removeFiles(olderThan date: Date) throws {
-    try removeFiles(picking: { url in
+    try removeEntries(pickedBy: { url in
       let written = try? url.resourceValues(forKeys: [.contentModificationDateKey])
         .contentModificationDate
       return written.map { $0 < date } ?? false
@@ -41,10 +41,10 @@ public struct DiskExportFolder: ExportFolder {
   }
 
   public func removeFiles(where shouldRemove: (String) -> Bool) throws {
-    try removeFiles(picking: { url in shouldRemove(url.lastPathComponent) })
+    try removeEntries(pickedBy: { url in shouldRemove(url.lastPathComponent) })
   }
 
-  private func removeFiles(picking pick: (URL) -> Bool) throws {
+  private func removeEntries(pickedBy pick: (URL) -> Bool) throws {
     let names: [String]
     do {
       names = try FileManager.default.contentsOfDirectory(atPath: folder.path)

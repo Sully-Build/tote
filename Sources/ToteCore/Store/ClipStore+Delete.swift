@@ -52,7 +52,10 @@ extension ClipStore {
       for (table, column) in try Self.tablesPointingAtClips(db) {
         let rows = try Row.fetchAll(
           db,
-          sql: "SELECT * FROM \(table.quotedDatabaseIdentifier) WHERE \(column.quotedDatabaseIdentifier) = ?",
+          sql: """
+            SELECT * FROM \(table.quotedDatabaseIdentifier)
+            WHERE \(column.quotedDatabaseIdentifier) = ?
+            """,
           arguments: [id])
         tables.append(.init(table: table, clipColumn: column, rows: rows.map(Self.values)))
       }
