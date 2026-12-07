@@ -98,9 +98,12 @@ example/               dev/test Electron app. Never published.
   a budget about 10 times the body's time in a full `swift test` run, and
   never under 250 ms (the helper fails a lower one). A budget catches a
   blow-up (seconds, or 10 times slower), not load noise. Budgets count the
-  body's CPU time, never wall time, so machine load cannot fail them. Check
-  "reads too much" with a read-size check (`StoreWorkMeter`, prefix sizes),
-  not a time. A regex over clip text must run in linear time, or only on
+  body's CPU time, never wall time, so machine load cannot fail them.
+  Waiting (sleep, a lock, disk, work on another thread, `Task {}`, GCD) is
+  not counted; only a wide wall-clock hang limit sees it, so if the risk
+  is a wait, check a count (callers, reads) instead. Check "reads too
+  much" with a read-size check (`StoreWorkMeter`, prefix sizes), not a
+  time. A regex over clip text must run in linear time, or only on
   input with a small fixed size limit.
 - npm client tests run against the fake helper, never the real one.
 - Things a test cannot check (real paste into another app, hotkeys, notch
