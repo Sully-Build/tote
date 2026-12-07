@@ -237,6 +237,12 @@ extension ShelfTools: ShelfToolRunner {}
         MainActor.assumeIsolated { self.clearHistory(pipeline, replyTo: request.id) }
       }
     }
+    // R5: the host's default categories go into the history.
+    if let store = parts.store {
+      session.onDefaultCategories = { [unowned self] request in
+        MainActor.assumeIsolated { self.addDefaultCategories(request, to: store) }
+      }
+    }
     // S16: the host's actions and look reach the shelf.
     session.onActionsChange = { [unowned self] actions in
       MainActor.assumeIsolated {
@@ -286,6 +292,25 @@ extension ShelfTools: ShelfToolRunner {}
           .historyCleared(ToteProtocol.HistoryClearedMessage(replyTo: id, deleted: deleted))
         ])
       })
+  }
+
+  /// The host's default categories (R5). A few rows in one short write,
+  /// once per helper start, so it runs here on the main actor and answers
+  /// at once. The log and the error name the step only, never a name.
+  private func addDefaultCategories(
+    _ request: ToteProtocol.DefaultCategoriesSetMessage, to store: ClipStore
+  ) -> ToteProtocol.HelperMessage {
+    do {
+      let added = try store.addDefaultCategories(request.categories.map(HostDefaultCategory.init))
+      if !added.isEmpty { shelf?.refresh() }
+      return .defaultCategories(
+        ToteProtocol.DefaultCategoriesMessage(replyTo: request.id, added: added))
+    } catch {
+      parts.log("ToteHelper: default categories step failed")
+      return .eventError(
+        ToteProtocol.ErrorEventMessage(
+          code: .internal, message: "default categories: could not save", replyTo: request.id))
+    }
   }
 
   /// After every paste or copy from history: close the notch, tell the host

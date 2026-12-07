@@ -183,6 +183,28 @@
     }
   },
   {
+    "name": "defaultCategories.set",
+    "direction": "host",
+    "message": {
+      "type": "defaultCategories.set",
+      "id": "r12",
+      "categories": [
+        { "id": "prompts", "name": "Prompts", "color": "purple" },
+        { "id": "snippets", "name": "Snippets", "color": "teal" }
+      ]
+    }
+  },
+  {
+    "name": "defaultCategories.set with no categories",
+    "direction": "host",
+    "message": { "type": "defaultCategories.set", "id": "r13", "categories": [] }
+  },
+  {
+    "name": "defaultCategories",
+    "direction": "helper",
+    "message": { "type": "defaultCategories", "replyTo": "r12", "added": ["snippets"] }
+  },
+  {
     "name": "event.action",
     "direction": "helper",
     "message": {
