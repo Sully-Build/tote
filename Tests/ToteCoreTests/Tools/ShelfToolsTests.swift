@@ -273,7 +273,8 @@ import os
   }
 
   @Test func theSizeLimitHoldsForRecognisedText() async throws {
-    let rig = try ToolRig(recognizer: FakeRecognizer(text: String(repeating: "a", count: 1_100_000)))
+    let rig = try ToolRig(
+      recognizer: FakeRecognizer(text: String(repeating: "a", count: 1_100_000)))
     rig.applySettings { $0.maxItemSizeMB = 1 }
 
     #expect(
@@ -288,7 +289,11 @@ import os
     let tries = OSAllocatedUnfairLock(initialState: 0)
     let rig = try ToolRig(
       recognizer: FakeRecognizer { _ in
-        if tries.withLock({ $0 += 1; return $0 }) == 1 { throw FakeCaptureError() }
+        let attempt = tries.withLock { count in
+          count += 1
+          return count
+        }
+        if attempt == 1 { throw FakeCaptureError() }
         return "second try"
       })
     rig.applySettings()
@@ -412,7 +417,8 @@ import os
       sink: rig.pipelineRig.pipeline, frontmost: rig.pipelineRig.frontmost,
       clock: rig.pipelineRig.captureClock, colorSampler: rig.sampler, screenRecording: rig.screen,
       askLedger: rig.ledger, areaCapture: rig.area,
-      recognizer: VisionTextRecognizer(gate: gate, beforePerform: { started.withLock { $0 = true } }),
+      recognizer: VisionTextRecognizer(
+        gate: gate, beforePerform: { started.withLock { $0 = true } }),
       closeShelf: {}, showShelf: {})
 
     let run = Task { await tools.use(.textCapture) }

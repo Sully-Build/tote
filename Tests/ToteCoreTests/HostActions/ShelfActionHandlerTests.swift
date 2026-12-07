@@ -23,6 +23,7 @@ import Testing
     var sent: [[P.HelperMessage]] = []
     var finished: [PasteResult] = []
     var closes = 0
+    var tools: [ShelfTool] = []
   }
 
   init() throws {
@@ -33,7 +34,8 @@ import Testing
       exporter: HostClipExporter(store: store, folder: folder),
       send: { [recorder] in recorder.sent.append($0) },
       finishPaste: { [recorder] in recorder.finished.append($0) },
-      closeNotch: { [recorder] in recorder.closes += 1 })
+      closeNotch: { [recorder] in recorder.closes += 1 },
+      useTool: { [recorder] in recorder.tools.append($0) })
   }
 
   func insert(_ text: String) throws -> Clip.ID {
@@ -94,11 +96,23 @@ import Testing
     #expect(closes == 0)
   }
 
-  @Test(arguments: [
-    ShelfAction.tool(.expand), .tool(.textCapture), .tool(.colorPicker),
-  ])
-  func toolsOfLaterSlicesDoNothingYet(action: ShelfAction) {
-    handler.handle(action)
+  /// S15: text capture and the colour picker go to the shelf tools, and
+  /// nothing else happens here (the tools close the shelf themselves).
+  @Test(arguments: [ShelfTool.textCapture, .colorPicker])
+  func textCaptureAndTheColourPickerGoToTheTools(tool: ShelfTool) {
+    handler.handle(.tool(tool))
+    #expect(recorder.tools == [tool])
+    #expect(sent.isEmpty)
+    #expect(finished.isEmpty)
+    #expect(closes == 0)
+    #expect(rig.log.entries.isEmpty)
+  }
+
+  /// Expand stays in the shelf (S12) and quick note arrives as `.host`.
+  @Test(arguments: [ShelfTool.expand, .quickNote])
+  func otherToolsDoNothingHere(tool: ShelfTool) {
+    handler.handle(.tool(tool))
+    #expect(recorder.tools.isEmpty)
     #expect(sent.isEmpty)
     #expect(finished.isEmpty)
     #expect(closes == 0)

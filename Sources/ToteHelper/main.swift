@@ -151,48 +151,6 @@ case .run(let dataDir, let headless):
     StdioHost.current?.refreshStatus()
   }
 
-  // MARK: S16 shelf actions (begin)
-  // Without an exports folder, paste and copy still work; only a host
-  // action reports an error (ShelfActionHandler).
-  let exporter = exportFolder.flatMap { folder in
-    store.map { HostClipExporter(store: $0, folder: folder) }
-  }
-  // Copies of sent images go after about a day: at start, and after each
-  // retention sweep (not only on the next image sent).
-  exporter?.removeOldExports()
-  if let exporter {
-    let logEvent = pipeline?.onEvent
-    pipeline?.onEvent = { event in
-      logEvent?(event)
-      exporter.removeOldExports(after: event)
-    }
-  }
-  if let shelf, let store {
-    let handler = ShelfActionHandler(
-      store: store, paster: paster, exporter: exporter,
-      send: { StdioHost.current?.send($0) }, finishPaste: finish,
-      closeNotch: { notch.model.didPaste() })
-    shelf.onAction = { handler.handle($0) }
-  }
-  // A new clip or a sweep changes what the shelf shows.
-  if let shelf {
-    pipeline?.onChange = {
-      StdioHost.current?.refreshStatus()
-      shelf.refresh()
-    }
-  }
-  // MARK: S16 shelf actions (end)
-
-  let hotkeys = HotkeyController(registrar: CarbonHotkeyRegistrar()) { command in
-    switch command {
-    case .openNotch:
-      notch.openFromShortcut()
-    case .pasteRecent(let index):
-      guard let store else { return finish(.readFailed) }
-      finish(paster.pasteRecent(index: index, from: store))
-    }
-  }
-
   // MARK: S15 shelf tools (begin)
   // Colour picker and text capture. Every decision is in ToteCore's
   // `ShelfTools`; this block only builds the real adapters. Nothing here
@@ -224,6 +182,48 @@ case .run(let dataDir, let headless):
     }
   }
   // MARK: S15 shelf tools (end)
+
+  // MARK: S16 shelf actions (begin)
+  // Without an exports folder, paste and copy still work; only a host
+  // action reports an error (ShelfActionHandler).
+  let exporter = exportFolder.flatMap { folder in
+    store.map { HostClipExporter(store: $0, folder: folder) }
+  }
+  // Copies of sent images go after about a day: at start, and after each
+  // retention sweep (not only on the next image sent).
+  exporter?.removeOldExports()
+  if let exporter {
+    let logEvent = pipeline?.onEvent
+    pipeline?.onEvent = { event in
+      logEvent?(event)
+      exporter.removeOldExports(after: event)
+    }
+  }
+  if let shelf, let store {
+    let handler = ShelfActionHandler(
+      store: store, paster: paster, exporter: exporter,
+      send: { StdioHost.current?.send($0) }, finishPaste: finish,
+      closeNotch: { notch.model.didPaste() }, useTool: useTool)
+    shelf.onAction = { handler.handle($0) }
+  }
+  // A new clip or a sweep changes what the shelf shows.
+  if let shelf {
+    pipeline?.onChange = {
+      StdioHost.current?.refreshStatus()
+      shelf.refresh()
+    }
+  }
+  // MARK: S16 shelf actions (end)
+
+  let hotkeys = HotkeyController(registrar: CarbonHotkeyRegistrar()) { command in
+    switch command {
+    case .openNotch:
+      notch.openFromShortcut()
+    case .pasteRecent(let index):
+      guard let store else { return finish(.readFailed) }
+      finish(paster.pasteRecent(index: index, from: store))
+    }
+  }
 
   let session = HelperSession(status: {
     MainActor.assumeIsolated {

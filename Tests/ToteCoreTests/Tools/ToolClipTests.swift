@@ -44,7 +44,9 @@ import Testing
     let text = String(decoding: copy.items[0].representations[0].data, as: UTF8.self)
 
     #expect(text == "#112233")
-    #expect(ContentDetector.detect(DetectionInput(types: [ToolClip.textType.rawValue], text: text)).kind == .color)
+    #expect(
+      ContentDetector.detect(DetectionInput(types: [ToolClip.textType.rawValue], text: text)).kind
+        == .color)
   }
 
   // MARK: text capture
@@ -61,9 +63,11 @@ import Testing
   func recognisedTextIsTrimmedAndBlankTextMakesNoClip(_ text: String, _ stored: String?) {
     let copy = ToolClip.text(text, sourceApp: Self.app, at: Self.at)
 
-    #expect(copy.map { String(decoding: $0.items[0].representations[0].data, as: UTF8.self) } == stored)
+    #expect(
+      copy.map { String(decoding: $0.items[0].representations[0].data, as: UTF8.self) } == stored)
     #expect(copy?.items.count ?? 1 == 1)
-    #expect(copy?.items.first?.representations.map(\.type) ?? [ToolClip.textType] == [ToolClip.textType])
+    #expect(
+      copy?.items.first?.representations.map(\.type) ?? [ToolClip.textType] == [ToolClip.textType])
     #expect(copy?.sourceApp ?? Self.app == Self.app)
   }
 
@@ -101,8 +105,9 @@ import Testing
     // P3 red is outside sRGB: red above 1 or green/blue below 0 after the
     // conversion, so the hex clamps it to pure red.
     #expect(color.red > 0.99)
-    #expect(ToolClip.color(color, sourceApp: nil, at: Self.at).items[0].representations[0].data
-      == Data("#FF0000".utf8))
+    #expect(
+      ToolClip.color(color, sourceApp: nil, at: Self.at).items[0].representations[0].data
+        == Data("#FF0000".utf8))
   }
 
   @Test func aGreyColourBecomesThreeEqualParts() throws {
