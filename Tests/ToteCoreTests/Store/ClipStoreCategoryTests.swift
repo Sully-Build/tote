@@ -75,4 +75,65 @@ import Testing
     #expect(throws: ClipStoreError.categoryNotFound(99)) { try store.add(clipID: clip, to: 99) }
     #expect(throws: ClipStoreError.categoryNotFound(99)) { try store.deleteCategory(id: 99) }
   }
+
+  // MARK: S12: rename, colour, membership on cards
+
+  @Test func aCategoryCanBeMadeWithAColourAndHasNoneByDefault() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock)
+    let plain = try store.createCategory(name: "Plain")
+    let tinted = try store.createCategory(name: "Tinted", color: .teal)
+
+    #expect(plain.color == nil)
+    #expect(tinted.color == .teal)
+    #expect(try store.categories().map(\.color) == [nil, .teal])
+  }
+
+  @Test func renamingKeepsTheIdThePositionAndTheClips() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock)
+    _ = try store.createCategory(name: "First")
+    let category = try store.createCategory(name: "Old name")
+    let clip = try store.insert(StoreFixtures.text("kept")).clip.id
+    try store.add(clipID: clip, to: category.id)
+
+    try store.renameCategory(id: category.id, to: "New name")
+
+    let renamed = try #require(try store.categories().last)
+    #expect(renamed == ClipCategory(id: category.id, name: "New name", position: 1))
+    #expect(try store.clipIDs(in: category.id) == [clip])
+  }
+
+  @Test func recolouringSetsAndClearsTheColour() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock)
+    let category = try store.createCategory(name: "C")
+
+    try store.setCategoryColor(id: category.id, .purple)
+    #expect(try store.categories().first?.color == .purple)
+
+    try store.setCategoryColor(id: category.id, nil)
+    #expect(try store.categories().first?.color == nil)
+  }
+
+  @Test func renamingOrRecolouringAMissingCategoryThrows() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock)
+
+    #expect(throws: ClipStoreError.categoryNotFound(42)) {
+      try store.renameCategory(id: 42, to: "x")
+    }
+    #expect(throws: ClipStoreError.categoryNotFound(42)) {
+      try store.setCategoryColor(id: 42, .red)
+    }
+  }
+
+  /// A newer Tote may add colours. An older one that reads a name it does
+  /// not know shows the category with no colour, and does not fail.
+  @Test func aColourNameThisVersionDoesNotKnowReadsAsNoColour() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock)
+    let category = try store.createCategory(name: "C")
+    try store.database.write { db in
+      try db.execute(
+        sql: "UPDATE categories SET color = 'ultraviolet' WHERE id = ?", arguments: [category.id])
+    }
+
+    #expect(try store.categories().first?.color == nil)
+  }
 }

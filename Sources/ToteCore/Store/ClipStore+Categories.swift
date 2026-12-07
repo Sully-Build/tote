@@ -3,21 +3,45 @@ import GRDB
 
 extension ClipStore {
   /// Adds a category after the last one.
-  public func createCategory(name: String) throws -> ClipCategory {
+  public func createCategory(name: String, color: CategoryColor? = nil) throws -> ClipCategory {
     try database.write { db in
       let position =
         try Int.fetchOne(db, sql: "SELECT COALESCE(MAX(position) + 1, 0) FROM categories") ?? 0
       try db.execute(
-        sql: "INSERT INTO categories (name, position) VALUES (?, ?)", arguments: [name, position])
-      return ClipCategory(id: db.lastInsertedRowID, name: name, position: position)
+        sql: "INSERT INTO categories (name, position, color) VALUES (?, ?, ?)",
+        arguments: [name, position, color?.rawValue])
+      return ClipCategory(id: db.lastInsertedRowID, name: name, position: position, color: color)
     }
   }
 
   /// Every category, in shelf order.
   public func categories() throws -> [ClipCategory] {
     try database.read { db in
-      try Row.fetchAll(db, sql: "SELECT id, name, position FROM categories ORDER BY position, id")
-        .map { ClipCategory(id: $0["id"], name: $0["name"], position: $0["position"]) }
+      try Row.fetchAll(
+        db, sql: "SELECT id, name, position, color FROM categories ORDER BY position, id"
+      )
+      .map {
+        ClipCategory(
+          id: $0["id"], name: $0["name"], position: $0["position"],
+          color: ($0["color"] as String?).flatMap(CategoryColor.init(rawValue:)))
+      }
+    }
+  }
+
+  /// Gives a category a new name. Its id, place and clips stay.
+  public func renameCategory(id: ClipCategory.ID, to name: String) throws {
+    try database.write { db in
+      try db.execute(sql: "UPDATE categories SET name = ? WHERE id = ?", arguments: [name, id])
+      if db.changesCount == 0 { throw ClipStoreError.categoryNotFound(id) }
+    }
+  }
+
+  /// Sets or clears (`nil`) a category's colour.
+  public func setCategoryColor(id: ClipCategory.ID, _ color: CategoryColor?) throws {
+    try database.write { db in
+      try db.execute(
+        sql: "UPDATE categories SET color = ? WHERE id = ?", arguments: [color?.rawValue, id])
+      if db.changesCount == 0 { throw ClipStoreError.categoryNotFound(id) }
     }
   }
 
