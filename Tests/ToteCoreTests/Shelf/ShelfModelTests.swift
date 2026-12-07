@@ -420,6 +420,73 @@ import Testing
     #expect(model.cards.map(\.id) == (1...Int64(ShelfModel.pageSize + 5)).map { $0 })
   }
 
+  /// 130 clips, two pages (120 cards) loaded.
+  private func openWithTwoPages() async {
+    source.set(clips: Self.clips(130))
+    await open()
+    model.cardAppeared(model.cards[55].id)
+    await model.settle()
+    #expect(model.cards.count == 120)
+  }
+
+  private func expectNoGap() {
+    let ids = model.cards.map(\.id)
+    #expect(ids == (1...Int64(ids.count)).map { $0 }, "cards must be 1...n with no gap")
+  }
+
+  /// Review round 1, finding 1: a page load that starts while a reload is
+  /// in flight must not page the new query with the old cursor.
+  @Test func aRefreshDuringAPageLoadLosesNoCards() async {
+    await openWithTwoPages()
+    source.hold()
+    model.refresh()
+    await source.waitForHeldCalls(1)
+    model.cardAppeared(model.cards[115].id)
+    await Task.yield()
+    source.releaseAll()
+    await model.settle()
+    expectNoGap()
+    model.cardAppeared(model.cards.last!.id)
+    await model.settle()
+    expectNoGap()
+    #expect(model.cards.count == 120)
+  }
+
+  @Test func aNewSearchNeverPagesWithTheOldCursor() async {
+    await openWithTwoPages()
+    source.hold()
+    model.searchText = "clip"
+    await source.waitForHeldCalls(1)
+    model.cardAppeared(model.cards[115].id)
+    await Task.yield()
+    source.releaseAll()
+    await model.settle()
+    expectNoGap()
+    model.cardAppeared(model.cards.last!.id)
+    await model.settle()
+    expectNoGap()
+    #expect(model.cards.count == 120)
+  }
+
+  /// A page load that answers after a new search started is dropped.
+  @Test func aPageLoadThatAnswersAfterANewSearchIsDropped() async {
+    source.set(clips: Self.clips(ShelfModel.pageSize + 5))
+    await open()
+    source.hold()
+    model.cardAppeared(model.cards[ShelfModel.pageSize - 1].id)
+    await source.waitForHeldCalls(1)
+    model.searchText = "clip 3"
+    await source.waitForHeldCalls(2)
+    // The new search answers first; then the old page load.
+    source.release(SearchQuery(terms: ["clip", "3"]))
+    await waitUntil { model.cards.first?.id == 3 }
+    source.releaseAll()
+    await model.settle()
+    // Only the matches of "clip 3"; the old page (61-65, no filter) is gone.
+    let matches = (1...Int64(ShelfModel.pageSize + 5)).filter { "\($0)".contains("3") }
+    #expect(model.cards.map(\.id) == matches)
+  }
+
   @Test func movingTheSelectionNearTheEndLoadsTheNextPageToo() async {
     source.set(clips: Self.clips(ShelfModel.pageSize + 1))
     await open()

@@ -60,10 +60,13 @@ final class FakeShelfSource: ShelfSource {
     continuation?.resume()
   }
 
-  /// Lets every held page call answer.
+  /// Lets every held page call answer, and stops holding new ones.
   func releaseAll() {
     let held = state.withLock { state in
-      defer { state.held.removeAll() }
+      defer {
+        state.held.removeAll()
+        state.holding = false
+      }
       return state.held
     }
     for call in held { call.continuation.resume() }

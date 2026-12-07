@@ -164,6 +164,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     let generation = generation
     let query = filter.query(searchText: searchText)
     self.query = query
+    // The old cursor belongs to the old query. Until the new first page
+    // sets its own, no page load may start, or it would page the new query
+    // from the old position and skip every card in between.
+    next = nil
     loadingMore = false
     run { [source] in
       do {
