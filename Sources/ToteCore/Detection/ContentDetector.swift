@@ -27,7 +27,10 @@ public enum ContentDetector {
     if isLink(trimmed) { return Detection(kind: .link, tags: [.url]) }
     if let color = parseColor(trimmed) { return Detection(kind: .color, tags: [.color], color: color) }
     if isJSON(trimmed) { return Detection(kind: .json, tags: [.json]) }
-    return Detection(kind: .text)
+    // A trace, an error message or a shell session is text with tags, not
+    // code: its own tags say more than a `code` tag would.
+    let tags = contentTags(text)
+    return Detection(kind: .text, tags: tags)
   }
 
   /// Web schemes need a host right after `://`; other schemes (`file`, an
