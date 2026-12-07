@@ -50,19 +50,26 @@ import Testing
   // MARK: the one definition
 
   /// The menu draws `ShelfCardMenu.items` in order: one definition (S16),
-  /// with Paste As and Categories as submenus and the ticks of Categories.
+  /// with Paste As and Categories as submenus, the ticks of Categories, and
+  /// R6's Delete last in its own group, destructive (the fake source can
+  /// delete).
   @Test func theMenuIsBuiltFromTheOneCardMenuDefinition() async throws {
     await open()
     let definition = try #require(model.menu(for: 1))
     let menu = definition.toteMenu
     #expect(
       menu.items.map(\.title) == [
-        "Send to chat", "", "Paste As", "", "Pin", "Add to Favorites", "", "Categories",
+        "Send to chat", "", "Paste As", "", "Pin", "Add to Favorites", "", "Categories", "",
+        "Delete",
       ])
     #expect(
       menu.items.map(\.rowKind) == [
-        .item, .separator, .submenu, .separator, .item, .item, .separator, .submenu,
+        .item, .separator, .submenu, .separator, .item, .item, .separator, .submenu, .separator,
+        .item,
       ])
+    #expect(menu.items[9].kind == .action(.item(.delete(title: "Delete"))))
+    #expect(menu.items[9].role == .destructive)
+    #expect(menu.items.dropLast().allSatisfy { $0.role == .normal })
     #expect(menu.items[0].kind == .action(.item(.host(Menu.sendToChat))))
     #expect(menu.items[4].kind == .action(.item(.pin(title: "Pin"))))
     let pasteAs = try #require(menu.items[2].submenu)
@@ -74,6 +81,14 @@ import Testing
     #expect(categories.items[1].kind == .action(.category(8)))
     #expect(categories.items[3].kind == .action(.newCategory))
     #expect(menu.items.allSatisfy { $0.isEnabled })
+  }
+
+  /// A shelf that cannot delete has no Delete row and no group for it.
+  @Test func withoutDeletingThereIsNoDeleteRow() {
+    let menu = ShelfCardMenu(
+      pinTitle: "Pin", favouriteTitle: "Add to Favorites", categories: [], canDelete: false
+    ).toteMenu
+    #expect(menu.items.map(\.title) == ["Pin", "Add to Favorites", "", "Categories"])
   }
 
   /// With no category yet, Categories holds only "New Category…".
@@ -282,6 +297,16 @@ import Testing
     await open()
     try await pick(["Categories", "New Category…"], on: 3)
     #expect(model.editor == CategoryEditor(mode: .create(adding: 3)))
+  }
+
+  /// Delete (R6) from Tote's menu runs R6's `choose` path: the card goes
+  /// at once and the undo bar shows.
+  @Test func deleteRemovesTheCardWithUndo() async throws {
+    await open()
+    try await pick(["Delete"], on: 3)
+    #expect(!model.entries.contains { $0.id == 3 })
+    #expect(model.undo != nil)
+    #expect(model.cardMenu == nil)
   }
 
   /// Every command runs exactly the call the native menu ran: compare each

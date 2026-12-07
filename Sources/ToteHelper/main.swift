@@ -31,7 +31,9 @@ case .notchDemo:
   var dragSource: StoreDragSource?
   do {
     let store = try DemoShelf.makeStore()
-    shelf = ShelfModel(source: StoreShelfSource(store: store))
+    shelf = ShelfModel(
+      source: StoreShelfSource(store: store),
+      deleter: StoreClipDeleter(store: store, exporter: nil))
     dragSource = StoreDragSource(store: store)
   } catch {
     FileHandle.standardError.write(Data("ToteHelper: demo store failed, empty notch\n".utf8))
@@ -136,11 +138,14 @@ case .run(let dataDir, let headless):
       },
       log: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }))
 
-  // Cards drag out of the live shelf (S13) from the same store.
+  // Cards drag out of the live shelf (S13) from the same store. Files,
+  // images and text dragged in go to capture (R2b); the app in front at the
+  // drop is named as their source.
   let notch = NotchWindowController(
     settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens),
     shelf: assembly.shelf,
-    resources: assembly.shelf == nil ? nil : .live(dragSource: store.map(StoreDragSource.init)))
+    resources: assembly.shelf == nil ? nil : .live(dragSource: store.map(StoreDragSource.init)),
+    dropTaker: assembly.dropTaker, frontmost: SystemFrontmostApp())
   assembly.notch = notch
 
   let host = StdioHost(session: assembly.session)

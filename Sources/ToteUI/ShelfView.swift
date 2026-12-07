@@ -53,6 +53,7 @@ public struct ShelfView: View {
       cardArea
         .padding(.top, 10)
         .frame(maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .topTrailing) { undoBar }
     }
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
@@ -70,6 +71,28 @@ public struct ShelfView: View {
         CategoryEditorView(model: model, editor: editor, theme: themed.theme)
       }
     }
+  }
+
+  /// R6: after a delete, until its undo window ends. At the right end of
+  /// the first day header line ("Today"), in the shelf, the pill and the
+  /// expanded view alike, so it never covers a card (UI review round 1:
+  /// at the bottom it sat on the card just selected). Under Reduce Motion
+  /// it still fades, without moving.
+  @ViewBuilder private var undoBar: some View {
+    ZStack {
+      if let undo = model.undo, model.notice == nil {
+        ShelfUndoBar(undo: undo, theme: themed.theme) { model.undoDelete() }
+          // The overlay starts at the card area's 10 pt top margin, above
+          // the header: 6 pt down puts the bar's centre on the header's
+          // text line, 6 pt under the chips and 2 pt above the cards.
+          .offset(y: 6)
+          .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
+      }
+    }
+    .animation(
+      reduceMotion
+        ? .easeOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.85),
+      value: model.undo)
   }
 
   // MARK: row 1

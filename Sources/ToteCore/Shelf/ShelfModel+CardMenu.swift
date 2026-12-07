@@ -5,7 +5,7 @@ extension ShelfCardMenu {
   /// the native menu ran before item R4a (`ShelfModel.perform(_:on:)`), so
   /// Tote's own menu cannot do anything the old one did not.
   public enum Command: Sendable, Equatable {
-    /// A host action, Pin, Favorite (and R6's Delete): `ShelfModel.choose`.
+    /// A host action, Pin, Favorite or Delete (R6): `ShelfModel.choose`.
     case item(Item)
     /// "Paste As": `ShelfModel.paste(_:as:)`.
     case paste(PasteVariant)
@@ -37,6 +37,9 @@ extension ShelfCardMenu {
             categories.map { .action($0.name, .category($0.id), isChecked: $0.isMember) }
               + (categories.isEmpty ? [] : [.separator])
               + [.action("New Category…", .newCategory)])
+        case .delete(let title):
+          // Last, in a group of its own (R6), drawn as destructive.
+          .action(title, .item(item), role: .destructive)
         }
       })
   }

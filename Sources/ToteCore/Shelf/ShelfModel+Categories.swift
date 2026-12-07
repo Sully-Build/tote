@@ -27,6 +27,8 @@ public struct ShelfCardMenu: Sendable, Equatable {
   /// The "Paste As" submenu (audit finding 2). Empty for a card with no
   /// text to change (an image, files), where a variant would write nothing.
   public var pasteOptions: [PasteOption] = []
+  /// The shelf can delete clips (R6), so the menu ends with Delete.
+  public var canDelete = false
 
   /// One entry of "Paste As". Picking it calls `ShelfModel.paste(_:as:)`.
   public struct PasteOption: Sendable, Equatable {
@@ -68,16 +70,21 @@ public struct ShelfCardMenu: Sendable, Equatable {
     case pasteAs
     /// The "Categories" submenu: `categories` plus "New Category…".
     case categories
+    /// Deletes the clip, with Undo (R6). Through `ShelfModel.delete`.
+    case delete(title: String)
   }
 
   /// The host's actions for the card first, then Paste As, each followed
   /// by a divider only when it shows; then Pin, Favorite, a divider and
-  /// Categories.
+  /// Categories; then, last and in a group of its own, Delete (R6), so it
+  /// is never hit by a slip from the entry above.
   public var items: [Item] {
     let host = hostActions.map(Item.host)
     let pasteAs: [Item] = pasteOptions.isEmpty ? [] : [.pasteAs]
+    let delete: [Item] = canDelete ? [.divider, .delete(title: "Delete")] : []
     return host + (host.isEmpty ? [] : [.divider]) + pasteAs + (pasteAs.isEmpty ? [] : [.divider])
       + [.pin(title: pinTitle), .favourite(title: favouriteTitle), .divider, .categories]
+      + delete
   }
 }
 
@@ -234,7 +241,7 @@ extension ShelfModel {
         ShelfCardMenu.Category(
           id: $0.id, name: $0.name, color: $0.color, isMember: member.contains($0.id))
       }, hostActions: actions(for: id),
-      pasteOptions: ShelfCardMenu.PasteOption.offered(for: card.kind))
+      pasteOptions: ShelfCardMenu.PasteOption.offered(for: card.kind), canDelete: canDelete)
   }
 
   /// Puts the clip in the category, or takes it out when it is in it.

@@ -118,6 +118,10 @@ extension ShelfTools: ShelfToolRunner {}
   public weak var notch: (any HelperNotch)? {
     didSet { parts.paster.keyFocus = notch }
   }
+  /// What the notch's drop target hands drops to (R2b): capture, so a drop
+  /// meets the host's rules like a copy. `nil` without a store; the notch
+  /// then never opens for a drag.
+  public var dropTaker: (any DropTaker)? { parts.pipeline }
   /// Where messages go. Set before `start`.
   public weak var output: (any HelperMessageSink)?
 
@@ -145,9 +149,16 @@ extension ShelfTools: ShelfToolRunner {}
 
   public init(_ parts: Parts) {
     self.parts = parts
-    shelf = parts.store.map { ShelfModel(source: StoreShelfSource(store: $0)) }
-    exporter = parts.exportFolder.flatMap { folder in
+    let exporter = parts.exportFolder.flatMap { folder in
       parts.store.map { HostClipExporter(store: $0, folder: folder) }
+    }
+    self.exporter = exporter
+    // R6: the shelf deletes through the store and removes the clip's
+    // exports when the undo window ends.
+    shelf = parts.store.map { store in
+      ShelfModel(
+        source: StoreShelfSource(store: store),
+        deleter: StoreClipDeleter(store: store, exporter: exporter))
     }
     if let shelf, let store = parts.store {
       shelf.offerFirstRunNotice(ledger: StoreNoticeLedger(store: store), hostName: parts.hostName)
@@ -161,6 +172,9 @@ extension ShelfTools: ShelfToolRunner {}
     // Copies of sent images go after about a day: at start, and after each
     // retention sweep (not only on the next image sent).
     exporter?.removeOldExports()
+    // R6: a delete whose undo window never ended (a crash) left the
+    // clip's exports; its blobs go at the first sweep, as orphans.
+    exporter?.removeExportsOfDeletedClips()
     // B1: the clip stays copied and no Cmd+V went out. The log and the
     // host get the step only, never the clip (AGENTS.md rule 7).
     parts.paster.onKeystrokeSkipped = { [unowned self] in
@@ -175,14 +189,23 @@ extension ShelfTools: ShelfToolRunner {}
 
   /// Call once the host has `hello` and the first status: sends what went
   /// wrong while opening the store, if anything.
+  ///
+  /// Then the one-time wipe of an older history runs on the pipeline
+  /// worker (R6 review round 1): a VACUUM of a large file can take seconds,
+  /// and the host stops a helper that sends no hello within 10 s.
   public func start() {
     if let error = parts.storeError { output?.send([.eventError(error)]) }
+    parts.pipeline?.wipeFreedPages()
   }
 
   /// The host is gone and the helper exits (`StdioHost.onExit`): a text
   /// capture selection still on screen ends with it (S15), or it would stay
   /// with no owner.
+  ///
+  /// A delete still in its undo window is final now (R6): its files go
+  /// before the helper exits.
   public func shutdown() {
+    shelf?.finishUndoNow()
     tools?.stop()
   }
 
@@ -215,6 +238,8 @@ extension ShelfTools: ShelfToolRunner {}
       self.refreshStatus()
       self.shelf?.refresh()
     }
+    // R6: a delete or an undo in the shelf changes the count the host sees.
+    shelf?.onHistoryChange = { [weak pipeline] in pipeline?.recount() }
     pipeline.onEvent = { [unowned self] event in
       // Failures only, and only the step: never content, never a
       // screenshot's file name (AGENTS.md rule 7).
@@ -271,6 +296,8 @@ extension ShelfTools: ShelfToolRunner {}
   /// answer goes first; the pipeline then sends the new count and refreshes
   /// the shelf (`onChange`).
   private func clearHistory(_ pipeline: CapturePipeline, replyTo id: String) {
+    // R6: the history is going; a delete waiting for Undo is final too.
+    shelf?.finishUndo()
     let folder = parts.exportFolder
     let dataDir = parts.dataDir
     pipeline.clearHistory(

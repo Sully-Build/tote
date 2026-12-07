@@ -14,8 +14,11 @@ import Testing
       onMainThread = onMainThread && Thread.isMainThread
     }
 
-    // Waits up to 2 s for three ticks, giving the main run loop time to run.
-    let deadline = ContinuousClock.now + .seconds(2)
+    // Waits for three ticks, giving the main run loop time to run. The
+    // limit only stops a ticker that never ticks; a pass takes about 30 ms.
+    // It is wall time, so it is long: under load (ENV-4, load average over
+    // 100) the main thread can wait seconds for a core, and 2 s failed once.
+    let deadline = ContinuousClock.now + .seconds(20)
     while ticks < 3, ContinuousClock.now < deadline {
       try? await Task.sleep(for: .milliseconds(10))
     }

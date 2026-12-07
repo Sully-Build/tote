@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import os
 
 /// The clip history: SQLite through GRDB, plus large data on disk.
 ///
@@ -15,6 +16,11 @@ public final class ClipStore: Sendable {
   let database: any DatabaseWriter
   let blobs: any BlobStore
   let now: @Sendable () -> Date
+  /// Blob hashes of clips deleted with Undo (R6), by clip, until their
+  /// undo window ends (`purge`). Sweeps and Clear history leave them, or
+  /// Undo would bring back a clip whose image is gone. Changed only inside
+  /// database writes, so it moves in step with the rows.
+  let heldBlobs = OSAllocatedUnfairLock<[Clip.ID: Set<String>]>(initialState: [:])
 
   /// The database file in the data folder.
   public static let databaseFileName = "tote.sqlite"
@@ -23,7 +29,9 @@ public final class ClipStore: Sendable {
   /// is `dataDir/tote.sqlite`, blobs are under `dataDir/blobs/`.
   public convenience init(dataDir: URL, now: @escaping @Sendable () -> Date = Date.init) throws {
     try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
-    let pool = try DatabasePool(path: dataDir.appendingPathComponent(Self.databaseFileName).path)
+    let pool = try DatabasePool(
+      path: dataDir.appendingPathComponent(Self.databaseFileName).path,
+      configuration: Self.configuration)
     let blobs = try DiskBlobStore(
       folder: dataDir.appendingPathComponent("blobs", isDirectory: true))
     try self.init(database: pool, blobs: blobs, now: now)
@@ -33,16 +41,145 @@ public final class ClipStore: Sendable {
   public static func inMemory(blobs: any BlobStore, now: @escaping @Sendable () -> Date) throws
     -> ClipStore
   {
-    try ClipStore(database: DatabaseQueue(), blobs: blobs, now: now)
+    try ClipStore(database: DatabaseQueue(configuration: configuration), blobs: blobs, now: now)
   }
 
-  init(database: any DatabaseWriter, blobs: any BlobStore, now: @escaping @Sendable () -> Date)
-    throws
-  {
+  /// `indexCleanup`: `nil` picks by the SQLite version (tests force one).
+  init(
+    database: any DatabaseWriter, blobs: any BlobStore, now: @escaping @Sendable () -> Date,
+    indexCleanup: IndexCleanup? = nil
+  ) throws {
     self.database = database
     self.blobs = blobs
     self.now = now
     try StoreSchema.migrator.migrate(database)
+    var cleanup =
+      try indexCleanup
+      ?? IndexCleanup(
+        sqliteVersion: database.read { try String.fetchOne($0, sql: "SELECT sqlite_version()") }
+          ?? "")
+    if cleanup == .secureDelete, !Self.turnOnIndexSecureDelete(database) { cleanup = .optimize }
+    self.indexCleanup = cleanup
+  }
+
+  /// How the full-text index forgets the text of deleted clips (R6 review
+  /// round 1, finding 1). An FTS5 delete only adds a "deleted" marker; the
+  /// old index segment keeps every 3-letter piece of the text until a
+  /// merge, and `secure_delete` does not touch those pages, as they are
+  /// not freed.
+  enum IndexCleanup: Sendable, Equatable {
+    /// FTS5's own `secure-delete` option (SQLite 3.44 and later): a delete
+    /// removes its index entries at once.
+    case secureDelete
+    /// Older SQLite (macOS 14 ships 3.43): `optimize` merges the index
+    /// into one new segment without the deleted entries, after each change
+    /// that deleted clips.
+    case optimize
+
+    init(sqliteVersion: String) {
+      let parts = sqliteVersion.split(separator: ".").compactMap { Int($0) }
+      guard parts.count >= 2 else {
+        self = .optimize
+        return
+      }
+      self = (parts[0], parts[1]) >= (3, 44) ? .secureDelete : .optimize
+    }
+  }
+
+  let indexCleanup: IndexCleanup
+
+  /// Turns on FTS5 `secure-delete` (stored in the index's own config, so
+  /// set once; checked first, so an open does not write every time).
+  /// `false` if this SQLite refuses it.
+  private static func turnOnIndexSecureDelete(_ database: any DatabaseWriter) -> Bool {
+    do {
+      return try database.write { db in
+        let on = try Int.fetchOne(
+          db, sql: "SELECT v FROM clips_fts_config WHERE k = 'secure-delete'")
+        if on != 1 { try setIndexSecureDelete(true, db) }
+        return true
+      }
+    } catch {
+      return false
+    }
+  }
+
+  static func setIndexSecureDelete(_ on: Bool, _ db: Database) throws {
+    try db.execute(
+      sql: "INSERT INTO clips_fts(clips_fts, rank) VALUES('secure-delete', ?)",
+      arguments: [on ? 1 : 0])
+  }
+
+  /// `optimize` the full-text index: one new segment, without the entries
+  /// of deleted clips.
+  static func optimizeIndex(_ db: Database) throws {
+    try db.execute(sql: "INSERT INTO clips_fts(clips_fts) VALUES('optimize')")
+  }
+
+  /// Every connection overwrites what it deletes (`secure_delete`, user
+  /// decision 4, audit item 13). Without it SQLite only unlinks a deleted
+  /// row: the text of a deleted, cleared or expired clip stays in the file's
+  /// free pages, and anyone with a copy of the file can read it back.
+  static var configuration: Configuration {
+    var configuration = Configuration()
+    configuration.prepareDatabase { db in
+      try db.execute(sql: "PRAGMA secure_delete = ON")
+    }
+    return configuration
+  }
+
+  /// Set once the free pages of a history written before `secure_delete`
+  /// were wiped.
+  static let freedPagesWipedKey = "store.freedPagesWiped"
+
+  /// A history written before this version still holds the text of clips
+  /// deleted then: in old full-text index segments and in free pages.
+  /// `optimize` rewrites the index without them, then VACUUM rewrites the
+  /// file without the free pages. Once: the flag is set after it worked (a
+  /// new history pays only for an empty file).
+  ///
+  /// It first runs a delete's `optimize` that a helper exit cut off
+  /// (`optimizeIndexIfPending`), at every launch.
+  ///
+  /// Not in `init`: the helper runs it after `hello`, on the pipeline
+  /// worker (`CapturePipeline.wipeFreedPages()`), because the host stops a
+  /// helper that sends no hello within 10 s, and a VACUUM of a large file
+  /// can take seconds (review round 1). A failure, or a helper killed in
+  /// the middle (SQLite rolls the VACUUM back as one transaction), leaves
+  /// the history as it was and no flag, so the next launch tries again.
+  /// The WAL is emptied either way, so a failed VACUUM does not leave a
+  /// large WAL behind.
+  ///
+  /// - Returns: whether it wiped now.
+  @discardableResult
+  public func wipeFreedPagesIfNeeded() -> Bool {
+    wipeFreedPagesIfNeeded(vacuum: { try $0.vacuum() })
+  }
+
+  /// `vacuum` is the VACUUM step, so a test can make it fail.
+  @discardableResult
+  func wipeFreedPagesIfNeeded(vacuum: (any DatabaseWriter) throws -> Void) -> Bool {
+    // First a delete's `optimize` the last run did not finish (review
+    // round 2): every launch, also when the wipe itself is long done.
+    optimizeIndexIfPending()
+    guard (try? setting(Bool.self, forKey: Self.freedPagesWipedKey)) != true else { return false }
+    defer { truncateLog() }
+    do {
+      try database.write { db in try Self.optimizeIndex(db) }
+      try vacuum(database)
+      try setSetting(true, forKey: Self.freedPagesWipedKey)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// Copies the WAL into the database file and empties it. The WAL keeps
+  /// old page images, deleted text included, until it is reset; a delete
+  /// is only gone from disk once this has run. Best effort: a reader in
+  /// the middle of a read makes it fail, and the next one catches up.
+  func truncateLog() {
+    _ = try? database.writeWithoutTransaction { db in try db.checkpoint(.truncate) }
   }
 
   // MARK: clips

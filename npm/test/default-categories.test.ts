@@ -17,6 +17,10 @@ import type { FakeLogEntry, FakeScenario } from "./fake-helper/fake-helper.ts";
 // The host's default categories (R5) against the fake helper. The client
 // only checks the list and sends it after every start; which defaults are
 // added is the helper's decision (ToteCore's DefaultCategoryPlan tests).
+//
+// Wall-clock limits here only stop a hang, so they are long (ENV-4): a
+// green run returns as soon as the event comes, and under load starting a
+// node process can take seconds.
 
 const fakeHelper = fileURLToPath(
   new URL("./fake-helper/fake-helper.ts", import.meta.url),
@@ -25,10 +29,10 @@ const root = mkdtempSync(path.join(tmpdir(), "tote-defaults-test-"));
 
 const fast: Timing = {
   backoffMs: [50, 150, 400],
-  stableMs: 600,
-  helloTimeoutMs: 2000,
-  requestTimeoutMs: 2000,
-  pasteboardRequestTimeoutMs: 2000,
+  stableMs: 5000,
+  helloTimeoutMs: 10000,
+  requestTimeoutMs: 10000,
+  pasteboardRequestTimeoutMs: 10000,
   stopGraceMs: 400,
 };
 
@@ -99,7 +103,7 @@ function next<E extends keyof ToteEvents>(
   tote: Tote,
   event: E,
   match: (value: ToteEvents[E]) => boolean = () => true,
-  ms = 5000,
+  ms = 20000,
 ): Promise<ToteEvents[E]> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -115,7 +119,7 @@ function next<E extends keyof ToteEvents>(
   });
 }
 
-async function until(check: () => boolean, ms = 5000): Promise<void> {
+async function until(check: () => boolean, ms = 20000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) {
     if (Date.now() > end) throw new Error("condition not met in time");
