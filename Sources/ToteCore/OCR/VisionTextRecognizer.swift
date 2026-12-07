@@ -53,12 +53,19 @@ public struct VisionTextRecognizer: TextRecognizer {
       beforePerform?()
       do {
         try handler.perform([request])
-      } catch let error as NSError
-        where error.domain == VNErrorDomain && error.code == VNErrorCode.invalidImage.rawValue
-      {
-        // Measured on macOS 26: bytes that are not an image, empty bytes and
-        // a missing file all give this code at once, before any model runs.
-        throw TextRecognitionError.unreadableImage
+      } catch {
+        // A cancelled read reports cancellation, whatever Vision threw while
+        // it stopped (an `e5rtError` was seen under load), so the caller
+        // never counts it as a failed read.
+        try Task.checkCancellation()
+        let error = error as NSError
+        if error.domain == VNErrorDomain && error.code == VNErrorCode.invalidImage.rawValue {
+          // Measured on macOS 26: bytes that are not an image, empty bytes
+          // and a missing file all give this code at once, before any
+          // model runs.
+          throw TextRecognitionError.unreadableImage
+        }
+        throw error
       }
     } onCancel: {
       cancel.cancel()

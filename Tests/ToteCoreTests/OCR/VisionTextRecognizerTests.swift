@@ -13,6 +13,9 @@ import os
 /// run in 5). Since W2 every read in the helper goes through the shared
 /// `VisionGate`, so production never does this.
 ///
+/// Reads that expect text go through `readWithOneRetry` (ENV-2): under
+/// load from other processes, a first read can fail with an `e5rtError`.
+///
 /// Time limit: a gate bug makes the gate test wait on a signal that never
 /// fires. The first read in a process can take about 40 s (model load).
 @Suite(.serialized, .timeLimit(.minutes(3))) struct VisionTextRecognizerTests {
@@ -21,8 +24,8 @@ import os
   }
 
   @Test func readsTheTextOfAFixtureImageFromItsFile() async throws {
-    let text = try await VisionTextRecognizer().recognizeText(
-      in: .file(Self.fixture("ocr-two-lines")))
+    let text = try await readWithOneRetry(
+      VisionTextRecognizer(), .file(Self.fixture("ocr-two-lines")))
 
     #expect(text.contains("Invoice number 48213"))
     #expect(text.contains("Shipped to Lisbon"))
@@ -30,14 +33,14 @@ import os
 
   @Test func readsTheSameTextFromTheImageBytes() async throws {
     let data = try Data(contentsOf: Self.fixture("ocr-two-lines"))
-    let text = try await VisionTextRecognizer().recognizeText(in: .data(data))
+    let text = try await readWithOneRetry(VisionTextRecognizer(), .data(data))
 
     #expect(text == "Invoice number 48213\nShipped to Lisbon")
   }
 
   @Test func anImageWithNoTextGivesEmptyText() async throws {
-    let text = try await VisionTextRecognizer().recognizeText(
-      in: .file(Self.fixture("ocr-blank")))
+    let text = try await readWithOneRetry(
+      VisionTextRecognizer(), .file(Self.fixture("ocr-blank")))
 
     #expect(text.isEmpty)
   }
