@@ -329,11 +329,17 @@ struct AutoTagTests {
 
   /// Windows line endings from a copied terminal or log keep their tags.
   @Test func crlfLineEndings() {
-    let text =
+    let trace =
       "Traceback (most recent call last):\r\n  File \"a.py\", line 1, in <module>\r\nKeyError: 'x'\r\n"
-    let detection = ContentDetector.detect(
-      DetectionInput(types: ["public.utf8-plain-text"], text: text))
-    #expect(detection.tags == [.error, .stackTrace])
+    let session = "$ ls\r\nLICENSE  Sources\r\n"
+    let traceTags = ContentDetector.detect(
+      DetectionInput(types: ["public.utf8-plain-text"], text: trace)
+    ).tags
+    let sessionTags = ContentDetector.detect(
+      DetectionInput(types: ["public.utf8-plain-text"], text: session)
+    ).tags
+    #expect(traceTags == [.error, .stackTrace])
+    #expect(sessionTags == [.terminalOutput])
   }
 }
 
@@ -344,7 +350,7 @@ extension AutoTagTests {
     let trace =
       "Traceback (most recent call last):\n  File \"a.py\", line 1, in <module>\nKeyError: 'x'\n"
     let filler = String(
-      repeating: "plain words only\n", count: ContentDetector.tagScanCharacterLimit / 17 + 1)
+      repeating: "plain words only\n", count: ContentDetector.scanCharacterLimit / 17 + 1)
     let late = ContentDetector.detect(
       DetectionInput(types: ["public.utf8-plain-text"], text: filler + trace))
     let early = ContentDetector.detect(

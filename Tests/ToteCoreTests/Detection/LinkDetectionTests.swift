@@ -21,6 +21,7 @@ struct LinkDetectionTests {
 
   static let notLinks: [String] = [
     "https://",
+    "https:///etc/passwd",
     "https:// example.com",
     "see https://example.com for more",
     "https://a.com\nhttps://b.com",
@@ -58,5 +59,15 @@ struct LinkDetectionTests {
         types: ["public.url", "public.url-name", "public.utf8-plain-text"],
         text: "https://www.swift.org/documentation/"))
     #expect(detection == Detection(kind: .link, tags: [.url]))
+  }
+
+  /// Detection looks at only the start of a long copy, so a "URL" longer
+  /// than that limit is text.
+  @Test func urlLongerThanTheScanLimitIsText() {
+    let text =
+      "https://example.com/" + String(repeating: "a", count: ContentDetector.scanCharacterLimit)
+    let detection = ContentDetector.detect(
+      DetectionInput(types: ["public.utf8-plain-text"], text: text))
+    #expect(detection.kind == .text)
   }
 }

@@ -1,18 +1,13 @@
 import Foundation
 
 extension ContentDetector {
-  /// Only the start of a copy is scanned for tags. A trace or a shell
-  /// session shows its shape in the first lines, and a full scan of a copy
-  /// of many megabytes would stall capture.
-  public static let tagScanCharacterLimit = 64 * 1024
-
   /// Error, stack trace and terminal output tags for plain text. Each test
   /// needs a shape that prose does not have (a frame line, a prompt, an
   /// `XxxError:` at the start of a line), so a sentence that only mentions
   /// an error gets no tag.
-  static func contentTags(_ text: String) -> Set<AutoTag> {
-    let sample = String(text.prefix(tagScanCharacterLimit))
-      .replacingOccurrences(of: "\r\n", with: "\n")
+  /// `sample` is the start of the copy (`scanCharacterLimit`).
+  static func contentTags(_ sample: String) -> Set<AutoTag> {
+    let sample = sample.replacingOccurrences(of: "\r\n", with: "\n")
     var tags: Set<AutoTag> = []
     if TagPatterns.error.matches(sample) { tags.insert(.error) }
     if isStackTrace(sample) { tags.insert(.stackTrace) }

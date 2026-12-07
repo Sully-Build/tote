@@ -22,17 +22,28 @@ public enum ContentDetector {
     return detectText(text)
   }
 
+  /// Only this many characters from the start of a copy are looked at for
+  /// links, colours, tags and code. A trace or a shell session shows its
+  /// shape in its first lines, and detection runs on every capture, so a copy
+  /// of many megabytes must not cost a scan of all of it. A copy longer than
+  /// this is never a link or a colour.
+  public static let scanCharacterLimit = 64 * 1024
+
   static func detectText(_ text: String) -> Detection {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    if isLink(trimmed) { return Detection(kind: .link, tags: [.url]) }
-    if let color = parseColor(trimmed) {
-      return Detection(kind: .color, tags: [.color], color: color)
+    let prefix = text.prefix(scanCharacterLimit)
+    let head = String(prefix)
+    if prefix.endIndex == text.endIndex {
+      let trimmed = head.trimmingCharacters(in: .whitespacesAndNewlines)
+      if isLink(trimmed) { return Detection(kind: .link, tags: [.url]) }
+      if let color = parseColor(trimmed) {
+        return Detection(kind: .color, tags: [.color], color: color)
+      }
     }
-    if isJSON(trimmed) { return Detection(kind: .json, tags: [.json]) }
+    if isJSON(text) { return Detection(kind: .json, tags: [.json]) }
     // A trace, an error message or a shell session is text with tags, not
     // code: its own tags say more than a `code` tag would.
-    let tags = contentTags(text)
-    if tags.isEmpty, isCode(text) { return Detection(kind: .code, tags: [.code]) }
+    let tags = contentTags(head)
+    if tags.isEmpty, isCode(head) { return Detection(kind: .code, tags: [.code]) }
     return Detection(kind: .text, tags: tags)
   }
 
@@ -70,8 +81,8 @@ public enum ContentDetector {
   /// An object or an array that parses whole. Bare values such as `42` or
   /// `true` are left as text: as JSON they would mislabel numbers and words.
   static func isJSON(_ text: String) -> Bool {
-    guard let first = text.first, first == "{" || first == "[",
-      text.utf8.count <= jsonByteLimit
+    guard text.utf8.count <= jsonByteLimit,
+      let first = text.first(where: { !$0.isWhitespace }), first == "{" || first == "["
     else { return false }
     return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
   }
