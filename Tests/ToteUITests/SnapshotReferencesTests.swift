@@ -78,7 +78,8 @@ import Testing
     let text = try #require(message)
     #expect(text.contains("macOS-26"))
     #expect(text.contains("TOTE_RECORD_SNAPSHOTS=1"))
-    #expect(text.contains(SnapshotReferences.recordWorkflow))
+    #expect(text.contains("swift test --filter ToteUITests"))
+    #expect(!text.contains("GitHub"))
     #expect(!FileManager.default.fileExists(atPath: directory.path))
   }
 
@@ -114,8 +115,8 @@ import Testing
   }
 
   /// Recording adds missing references only. An existing reference that
-  /// differs fails and stays byte for byte, so a recording run (or the
-  /// record workflow) never replaces a committed image by accident.
+  /// differs fails and stays byte for byte, so a recording run never replaces a
+  /// committed image by accident.
   @Test func recordingKeepsADifferentExistingReference() throws {
     let folder = try TempFolder()
     let directory = folder.url.appendingPathComponent("macOS-26/FakeTests")
