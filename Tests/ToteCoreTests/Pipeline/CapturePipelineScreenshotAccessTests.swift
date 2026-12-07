@@ -88,6 +88,9 @@ import Testing
 
     accessWorker.runAll()
     #expect(access(rig) == P.ScreenshotAccess(state: .granted, folder: Self.desktop))
+    // The watch itself starts on the access worker too (B2).
+    #expect(rig.shotEvents.watches.isEmpty)
+    accessWorker.runAll()
     #expect(rig.shotEvents.activeFolders == [Self.desktop])
   }
 
@@ -224,8 +227,7 @@ import Testing
     #expect(rig.shotProbe.lookups == 0)
     #expect(rig.shotFolders.calls == 0)
 
-    accessWorker.runAll()
-    accessWorker.runAll()
+    accessWorker.drain()
     #expect(rig.shotSettings.reads == 1)
     #expect(rig.shotProbe.lookups == 1)
     #expect(rig.shotEvents.activeFolders == ["/Volumes/Share/Shots"])
@@ -369,6 +371,91 @@ import Testing
 
     #expect(rig.shotProbe.reads == [Self.desktop, Self.desktop])
     #expect(access(rig) == P.ScreenshotAccess(state: .granted, folder: Self.desktop))
+  }
+
+  // MARK: the watch and file checks off the main thread (B2)
+
+  /// After the grant, the watch (which resolves the folder's real path) is
+  /// started on the access worker, and each folder event's file check runs
+  /// there too. Nothing touches the volume on the main actor.
+  @Test func theWatchAndEachFileCheckRunOnTheAccessWorker() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.pipeline.apply(rig.settings())
+    accessWorker.runAll()  // the lookup
+    accessWorker.runAll()  // the access read: granted
+    #expect(rig.shotEvents.watches.isEmpty)
+    accessWorker.runAll()  // the watch
+    #expect(rig.shotEvents.activeFolders == [Self.desktop])
+
+    let callsBefore = rig.shotFolders.calls
+    rig.takeScreenshot("Screenshot 1.png")
+    rig.shotEvents.send([.rescan])
+    #expect(rig.shotFolders.calls == callsBefore)
+    #expect(try storedScreenshots(rig).isEmpty)
+
+    accessWorker.drain()
+    #expect(rig.shotFolders.calls > callsBefore)
+    #expect(try storedScreenshots(rig).count == 1)
+  }
+
+  /// History turned off while the watch is still starting on the worker:
+  /// the watch that comes back is cancelled at once, not kept running.
+  @Test func aWatchThatStartsAfterOffIsCancelled() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.pipeline.apply(rig.settings())
+    accessWorker.runAll()
+    accessWorker.runAll()  // granted; the watch job waits
+
+    rig.pipeline.apply(rig.settings { $0.screenshotHistory = false })
+    accessWorker.drain()
+
+    #expect(rig.shotEvents.watches.count == 1)
+    #expect(rig.shotEvents.activeFolders.isEmpty)
+  }
+
+  /// With the real queue and a volume that stops answering after the
+  /// grant: while the watch start and then a file check hang, the main
+  /// actor stays free (copies are stored), and nothing ran on the main
+  /// thread. Count signals, no clock (ENV-4, ENV-5); the 1-minute time
+  /// limit is the hang limit.
+  @Test(.timeLimit(.minutes(1)))
+  func aVolumeThatHangsAfterTheGrantNeverBlocksTheMainThread() async throws {
+    let accessWorker = SerialQueueWorker(label: "tote.test.screenshot-access")
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.shotEvents.hold.hold()
+
+    rig.pipeline.apply(rig.settings())
+    await rig.shotEvents.hold.calls.wait(until: 1)
+    rig.copyText("while the watch hangs")
+    rig.poll()
+    #expect(try rig.storedTexts() == ["while the watch hangs"])
+    #expect(rig.shotEvents.watches.isEmpty)
+    rig.shotEvents.hold.release()
+    await rig.shotEvents.started.wait(until: 1)
+
+    rig.shotFolders.hold.hold()
+    let path = Self.desktop + "/Screenshot 1.png"
+    rig.shotFolders.add(path, createdAt: PipelineRig.shotStart.addingTimeInterval(5))
+    rig.shotFiles.set(path, Data([0x89, 0x50]))
+    // The watch's answer reaches the main actor before a later job's
+    // answer (one serial queue, answers in order on the main queue).
+    await withCheckedContinuation { done in
+      accessWorker.run({ () }, then: { _ in done.resume() })
+    }
+    rig.shotEvents.changed(path)
+    await rig.shotFolders.hold.calls.wait(until: 1)
+    rig.copyText("while the file check hangs")
+    rig.poll()
+    #expect(try rig.storedTexts().contains("while the file check hangs"))
+    #expect(try storedScreenshots(rig).isEmpty)
+    rig.shotFolders.hold.release()
+    await rig.shotFiles.contentSignal.wait(until: 1)
+
+    #expect(try storedScreenshots(rig).count == 1)
+    #expect(rig.shotEvents.hold.mainThreadCalls == 0)
+    #expect(rig.shotFolders.hold.mainThreadCalls == 0)
   }
 
   // MARK: the folder moves

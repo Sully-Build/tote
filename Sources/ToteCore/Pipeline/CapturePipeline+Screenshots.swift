@@ -130,15 +130,18 @@ extension CapturePipeline {
     case .watch(let folder):
       if let screenshotWatcher {
         // Started before, but the folder could not be watched then
-        // (`start(in:)` gives up quietly): try again.
+        // (`start(in:)` gives up quietly): try again. A watch still
+        // starting on the worker is left alone (`start(in:)` checks).
         if screenshotWatcher.folder == nil { screenshotWatcher.start(in: folder) }
         return
       }
       let relay = ScreenshotRelay()
       relay.pipeline = self
+      // The watch start and every file check run on the access worker
+      // (B2), like the folder lookup and the access read.
       let watcher = ScreenshotWatcher(
-        settings: sources.settings, fileSystem: sources.fileSystem, events: sources.events,
-        sink: relay, home: sources.home, now: sources.now)
+        fileSystem: sources.fileSystem, events: sources.events, sink: relay,
+        worker: sources.accessWorker, now: sources.now)
       screenshotWatcher = watcher
       watcher.start(in: folder)
     case .stopWatch:

@@ -40,9 +40,11 @@ public struct ScreenshotFileInfo: Sendable, Equatable {
 
 /// The file system, as the screenshot watcher needs it (AGENTS.md rule 2).
 /// Production uses `SystemScreenshotFileSystem`; tests use a fake.
-@MainActor public protocol ScreenshotFileSystem: AnyObject {
-  /// Whether the path is an existing folder (links followed).
-  func isDirectory(_ url: URL) -> Bool
+///
+/// Called on the access worker, never on the main actor (B2): the folder
+/// can be on a network volume that stops answering, and a `stat` there must
+/// not freeze the shelf or the protocol.
+public protocol ScreenshotFileSystem: Sendable {
   /// The entries of a folder, or `nil` when it cannot be listed.
   func contents(of folder: URL) -> [URL]?
   /// The file at the path, or `nil` when there is none.
@@ -59,11 +61,19 @@ public enum FolderEvent: Sendable, Equatable {
 
 /// Change events for a folder (AGENTS.md rule 2). Production uses
 /// `FSEventsFolderEventSource`; tests send events by hand.
-@MainActor public protocol FolderEventSource: AnyObject {
-  /// Starts watching `folder`. Events come on the main actor. Returns `nil`
+public protocol FolderEventSource: Sendable {
+  /// Starts watching `folder`. Called on the access worker, never on the
+  /// main actor (B2): starting a watch resolves the folder's real path,
+  /// which touches the volume. Events come on the main actor. Returns `nil`
   /// when the folder cannot be watched.
-  func watch(_ folder: URL, onEvents: @escaping @MainActor ([FolderEvent]) -> Void)
-    -> (any CaptureCancellable)?
+  func watch(_ folder: URL, onEvents: @escaping @MainActor @Sendable ([FolderEvent]) -> Void)
+    -> (any FolderWatch)?
+}
+
+/// A running folder watch. Made on the access worker, cancelled on the main
+/// actor.
+public protocol FolderWatch: AnyObject, Sendable {
+  func cancel()
 }
 
 /// The screenshot settings macOS keeps (AGENTS.md rule 2).

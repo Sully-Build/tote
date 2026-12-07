@@ -5,7 +5,7 @@ import Foundation
 /// only come in through the clipboard watcher instead.
 ///
 /// A file counts when it is a plain, visible file directly in the folder,
-/// has the `kMDItemIsScreenCapture` mark, and was made after `start()`.
+/// has the `kMDItemIsScreenCapture` mark, and was made after `start(in:)`.
 /// - The mark, not the name: users rename screenshots, the name changes
 ///   with the language, and other files can look like one.
 /// - Visible only: macOS writes a hidden temp file and then renames it into
@@ -14,95 +14,124 @@ import Foundation
 ///   the user moves in, is not a new screenshot (as with the clipboard).
 /// Each file (by identity, not path) is reported once, so a rename in Finder
 /// does not report it again.
+///
+/// Every call that touches the volume (starting the watch, which resolves
+/// the folder's real path, and each file check or folder listing) runs on
+/// `worker`, never on the main actor (B2): the folder can be on a network
+/// volume that stops answering, and the shelf and the protocol must not
+/// wait for it. The decisions (which file counts, which was reported) stay
+/// here on the main actor, in event order, because the worker is serial.
 @MainActor public final class ScreenshotWatcher {
-  private let settings: any ScreenshotSettingsSource
   private let fileSystem: any ScreenshotFileSystem
   private let events: any FolderEventSource
   private let sink: any ScreenshotSink
-  private let home: URL
+  private let worker: any PipelineWorker
   private let now: @Sendable () -> Date
 
-  /// The folder being watched, or `nil` when the watcher is not running.
+  /// The folder being watched, or `nil` when the watcher is not running
+  /// (also while the watch is still starting on the worker).
   public private(set) var folder: URL?
-  private var watch: (any CaptureCancellable)?
+  /// The folder a watch is being started on.
+  private var starting: URL?
+  private var watch: (any FolderWatch)?
+  /// Bumped by every start and stop, so work that comes back from the worker
+  /// after a stop (or for an older watch) is dropped.
+  private var generation = 0
   private var startedAt = Date.distantFuture
   private var reported: Set<FileIdentity> = []
 
   public init(
-    settings: any ScreenshotSettingsSource, fileSystem: any ScreenshotFileSystem,
-    events: any FolderEventSource, sink: any ScreenshotSink, home: URL,
+    fileSystem: any ScreenshotFileSystem, events: any FolderEventSource,
+    sink: any ScreenshotSink, worker: any PipelineWorker,
     now: @escaping @Sendable () -> Date = Date.init
   ) {
-    self.settings = settings
     self.fileSystem = fileSystem
     self.events = events
     self.sink = sink
-    self.home = home
+    self.worker = worker
     self.now = now
   }
 
-  /// Starts watching the screenshot folder. Does nothing when running.
-  public func start() {
-    start(in: currentLocation())
-  }
-
   /// Starts watching `target`, the folder the caller already resolved (and,
-  /// in the pipeline, checked for access, R11). Does nothing when running.
+  /// in the pipeline, checked for access, R11). Does nothing when running
+  /// or starting. When the folder cannot be watched, the watcher stays
+  /// stopped (`folder == nil`) and the caller may try again later.
   public func start(in target: URL) {
-    guard folder == nil else { return }
-    // A late event from an old watch is harmless: after `stop()` there is no
-    // folder, and after a move its paths are not in the new folder.
-    guard
-      let watch = events.watch(
-        target,
-        onEvents: { [weak self] events in
-          self?.handle(events)
-        })
-    else { return }
-    self.watch = watch
-    folder = target
+    guard folder == nil, starting == nil else { return }
+    generation += 1
+    let current = generation
+    starting = target
+    // Files made from now on are new, also those made while the watch is
+    // still starting on the worker.
     startedAt = now()
+    let events = self.events
+    let handler: @MainActor @Sendable ([FolderEvent]) -> Void = { [weak self] found in
+      self?.handle(found, generation: current)
+    }
+    worker.run(
+      { events.watch(target, onEvents: handler) },
+      then: { [weak self] watch in
+        guard let self, current == self.generation else {
+          watch?.cancel()
+          return
+        }
+        self.starting = nil
+        guard let watch else { return }
+        self.watch = watch
+        self.folder = target
+      })
   }
 
   public func stop() {
+    generation += 1
     watch?.cancel()
     watch = nil
     folder = nil
+    starting = nil
   }
 
-  /// Reads the screenshot location again and moves the watch when it
-  /// changed. The user can change it in the Screenshot app at any time; the
-  /// helper calls this now and then. A stopped watcher stays stopped.
-  public func refreshLocation() {
-    guard let folder, currentLocation() != folder else { return }
-    stop()
-    start()
+  /// One step of the file work done on the worker.
+  private enum Check: Sendable {
+    case file(URL)
+    case wholeFolder
   }
 
-  private func currentLocation() -> URL {
-    ScreenshotLocation.resolve(
-      setting: settings.configuredLocation(), home: home,
-      isDirectory: { [fileSystem] in fileSystem.isDirectory($0) })
-  }
-
-  private func handle(_ events: [FolderEvent]) {
-    guard let folder else { return }
-    for event in events {
+  private func handle(_ events: [FolderEvent], generation current: Int) {
+    guard current == generation, let folder else { return }
+    let checks = events.compactMap { event -> Check? in
       switch event {
       case .changed(let url):
-        guard url.deletingLastPathComponent().standardizedFileURL.path == folder.path else {
-          continue
-        }
-        check(url)
-      case .rescan:
-        for url in fileSystem.contents(of: folder) ?? [] { check(url) }
+        // A path check only: no file access.
+        url.deletingLastPathComponent().standardizedFileURL.path == folder.path
+          ? .file(url) : nil
+      case .rescan: .wholeFolder
       }
     }
+    guard !checks.isEmpty else { return }
+    let fileSystem = self.fileSystem
+    worker.run(
+      {
+        var found: [(URL, ScreenshotFileInfo)] = []
+        for check in checks {
+          let urls: [URL] =
+            switch check {
+            case .file(let url): [url]
+            case .wholeFolder: fileSystem.contents(of: folder) ?? []
+            }
+          for url in urls {
+            if let info = fileSystem.info(at: url) { found.append((url, info)) }
+          }
+        }
+        return found
+      },
+      then: { [weak self] found in
+        guard let self, current == self.generation else { return }
+        for (url, info) in found { self.decide(url, info) }
+      })
   }
 
-  private func check(_ url: URL) {
-    guard let info = fileSystem.info(at: url),
-      info.isRegularFile, !info.isHidden, info.isScreenCapture,
+  private func decide(_ url: URL, _ info: ScreenshotFileInfo) {
+    guard info.isRegularFile, !info.isHidden, info.isScreenCapture,
       info.createdAt >= startedAt.addingTimeInterval(-Self.clockSlack),
       !reported.contains(info.identity)
     else { return }
@@ -111,6 +140,6 @@ import Foundation
   }
 
   /// File times are kept to the second on some volumes, so a screenshot
-  /// taken in the same second as `start()` can look a little older.
+  /// taken in the same second as `start(in:)` can look a little older.
   static let clockSlack: TimeInterval = 1
 }

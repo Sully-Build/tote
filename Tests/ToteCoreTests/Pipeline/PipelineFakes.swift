@@ -93,7 +93,6 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
     self.store = store
     self.storeClock = clock
     self.worker = worker
-    shotFolders.folders = [Self.desktop]
     shotProbe.folders = [Self.desktop]
     let start = Self.shotStart
     let sources =
@@ -123,7 +122,6 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
   /// A folder exists (for the screenshot location lookup, R11, and the
   /// watcher).
   func addShotFolder(_ path: String) {
-    shotFolders.folders.insert(path)
     shotProbe.folders.insert(path)
   }
 
