@@ -83,6 +83,17 @@ import Observation
     send(.previewChanged(shown: shown), to: screen)
   }
 
+  /// The card menu's panels showed, moved or closed (item R4a). They
+  /// belong to the open screen; every other screen forgets any it had.
+  public func setMenuFrames(_ frames: [CGRect]) {
+    for placement in placements {
+      let screen = placement.screen.id
+      let wanted = screen == openScreen ? frames : []
+      guard interactions[screen]?.menuFrames != wanted else { continue }
+      send(.menuChanged(frames: wanted), to: screen)
+    }
+  }
+
   /// The screen whose shelf is open, if any. At most one is.
   public var openScreen: ScreenID? {
     placements.first { interactions[$0.screen.id]?.phase == .open }?.screen.id

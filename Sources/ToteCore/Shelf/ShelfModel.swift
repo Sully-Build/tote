@@ -130,6 +130,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private var noticeHiddenThisOpen = false
   /// The category editor (S12), when open. It takes the keyboard.
   public internal(set) var editor: CategoryEditor?
+  /// The card menu, while it is open (item R4a, Tote's own menu). It
+  /// takes the keyboard (`handleBeforeText`).
+  public internal(set) var cardMenu: CardMenu?
+  /// The clock of the menu's hover delays. Tests set a manual one.
+  @ObservationIgnored public var menuScheduler: any NotchScheduler = TaskNotchScheduler()
+  @ObservationIgnored var menuTimer: (any NotchCancellable)?
   /// Receives paste, copy, tool and host action requests.
   @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
 
@@ -186,6 +192,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    closeCardMenu()
     noticeHiddenThisOpen = false
     focus = .cards
     size = .shelf
@@ -208,6 +215,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// so the next open shows cards at once while it loads again; `refresh()`
   /// keeps that page true to the store while closed.
   public func closed() {
+    closeCardMenu()
     generation += 1
     loadingMore = false
     next = nil
@@ -370,6 +378,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     // An open preview follows the selection; with no cards left, it closes.
     if previewed != nil { previewed = selection }
     if let hovered, !ids.contains(hovered) { self.hovered = nil }
+    if let cardMenu, !ids.contains(cardMenu.clipID) { closeCardMenu() }
     syncPreview()
   }
 

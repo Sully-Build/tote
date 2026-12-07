@@ -1,0 +1,194 @@
+import CoreGraphics
+
+extension ShelfCardMenu {
+  /// What a pick in the card menu runs. Each case is one `ShelfModel` call
+  /// the native menu ran before item R4a (`ShelfModel.perform(_:on:)`), so
+  /// Tote's own menu cannot do anything the old one did not.
+  public enum Command: Sendable, Equatable {
+    /// A host action, Pin, Favorite (and R6's Delete): `ShelfModel.choose`.
+    case item(Item)
+    /// "Paste As": `ShelfModel.paste(_:as:)`.
+    case paste(PasteVariant)
+    /// A category in "Categories": `ShelfModel.toggle(category:for:)`.
+    case category(ClipCategory.ID)
+    /// "New Category…": `ShelfModel.newCategory(adding:)`.
+    case newCategory
+  }
+
+  /// `items` as Tote's menu: the one card menu definition (S16), drawn by
+  /// the black menu (R4a). The switch has no default, so an entry added to
+  /// `Item` (R6's Delete) does not build until it has a row here.
+  public var toteMenu: ToteMenu<Command> {
+    ToteMenu(
+      items.map { item in
+        switch item {
+        case .host(let action):
+          .action(action.label, .item(item))
+        case .pin(let title), .favourite(let title):
+          .action(title, .item(item))
+        case .divider:
+          .separator
+        case .pasteAs:
+          .submenu(
+            "Paste As", pasteOptions.map { .action($0.title, .paste($0.variant)) })
+        case .categories:
+          .submenu(
+            "Categories",
+            categories.map { .action($0.name, .category($0.id), isChecked: $0.isMember) }
+              + (categories.isEmpty ? [] : [.separator])
+              + [.action("New Category…", .newCategory)])
+        }
+      })
+  }
+}
+
+/// Where the card menu opens.
+public enum CardMenuAnchor: Sendable, Equatable {
+  /// A right click: at the pointer, in screen coordinates.
+  case point(CGPoint)
+  /// The card's three-dot button (a click on it, or Ctrl+Return on the
+  /// selected card). The view finds the button on screen.
+  case moreButton
+}
+
+/// The open card menu: whose it is, where it opens, and its state.
+public struct CardMenu: Sendable, Equatable {
+  public let clipID: Clip.ID
+  public let anchor: CardMenuAnchor
+  public internal(set) var state: ToteMenuState<ShelfCardMenu.Command>
+}
+
+/// The card menu in Tote's own black menu (item R4a): opened by a right
+/// click, the three dots or Ctrl+Return, driven by keys and the pointer,
+/// and closed by a pick, Esc, a click outside or the shelf closing.
+extension ShelfModel {
+  /// Opens `id`'s menu, replacing any open one. Not while the editor or
+  /// the notice covers the cards: no card is there to have a menu.
+  public func openCardMenu(for id: Clip.ID, at anchor: CardMenuAnchor, fromKeyboard: Bool = false) {
+    closeCardMenu()
+    guard editor == nil, notice == nil, let definition = menu(for: id) else { return }
+    cardMenu = CardMenu(
+      clipID: id, anchor: anchor,
+      state: ToteMenuState(menu: definition.toteMenu, fromKeyboard: fromKeyboard))
+  }
+
+  /// A right click in the shelf at `point`: opens the menu of the card
+  /// under the pointer (the hovered one). Returns whether it did; a right
+  /// click anywhere else goes on to what is there (a chip's own menu).
+  @discardableResult
+  public func rightClick(at point: CGPoint) -> Bool {
+    guard let hovered else {
+      closeCardMenu()
+      return false
+    }
+    openCardMenu(for: hovered, at: .point(point))
+    return cardMenu != nil
+  }
+
+  public func closeCardMenu() {
+    menuTimer?.cancel()
+    menuTimer = nil
+    if cardMenu != nil { cardMenu = nil }
+  }
+
+  /// A key, before any text field or the card row sees it. While the menu
+  /// is open it takes every key (Esc closes only the menu, never the shelf;
+  /// letters jump in the menu, not into the search). With no menu open,
+  /// Ctrl+Return opens the selected card's menu (user decision, FINAL);
+  /// every other key goes on.
+  @discardableResult
+  public func handleBeforeText(_ press: ShelfKeyPress) -> Bool {
+    if let cardMenu {
+      guard let key = ToteMenuKey(press) else { return true }
+      var state = cardMenu.state
+      let step = state.handle(key)
+      apply(step, to: state, of: cardMenu)
+      return true
+    }
+    guard ShelfKeyMap.opensCardMenu(press), let selection else { return false }
+    openCardMenu(for: selection, at: .moreButton, fromKeyboard: true)
+    return cardMenu != nil
+  }
+
+  // MARK: - Pointer (screen coordinates)
+
+  public func menuPointerMoved(to point: CGPoint) {
+    step { $0.pointerMoved(to: point) }
+  }
+
+  public func menuPointerDown(at point: CGPoint) {
+    step { $0.pointerDown(at: point) }
+  }
+
+  public func menuPointerUp(at point: CGPoint) {
+    step { $0.pointerUp(at: point) }
+  }
+
+  /// VoiceOver pressed a row.
+  public func activateMenuRow(level: Int, row: Int) {
+    step { $0.activate(level: level, row: row) }
+  }
+
+  /// Where the view put each open level, root first.
+  public func setCardMenuFrames(_ frames: [CGRect]) {
+    guard var menu = cardMenu, menu.state.frames != frames else { return }
+    menu.state.setFrames(frames)
+    cardMenu = menu
+  }
+
+  // MARK: - Picks
+
+  /// Runs a pick: exactly the call the native card menu made for it.
+  public func perform(_ command: ShelfCardMenu.Command, on id: Clip.ID) {
+    switch command {
+    case .item(let item): choose(item, on: id)
+    case .paste(let variant): paste(id, as: variant)
+    case .category(let category): toggle(category: category, for: id)
+    case .newCategory: newCategory(adding: id)
+    }
+  }
+
+  // MARK: - Steps
+
+  private func step(
+    _ change: (inout ToteMenuState<ShelfCardMenu.Command>) -> ToteMenuStep<ShelfCardMenu.Command>
+  ) {
+    guard let cardMenu else { return }
+    var state = cardMenu.state
+    let step = change(&state)
+    apply(step, to: state, of: cardMenu)
+  }
+
+  private func apply(
+    _ step: ToteMenuStep<ShelfCardMenu.Command>, to state: ToteMenuState<ShelfCardMenu.Command>,
+    of menu: CardMenu
+  ) {
+    switch step.outcome {
+    case .pick(let command):
+      // Closed first, so a pick that opens something (the editor) or
+      // pastes finds no menu in the way.
+      closeCardMenu()
+      perform(command, on: menu.clipID)
+      return
+    case .close:
+      closeCardMenu()
+      return
+    case .none:
+      break
+    }
+    if state != menu.state { cardMenu?.state = state }
+    switch step.timer {
+    case .start(let delay):
+      menuTimer?.cancel()
+      menuTimer = menuScheduler.schedule(after: delay) { [weak self] in
+        self?.menuTimer = nil
+        self?.step { $0.hoverDelayElapsed() }
+      }
+    case .cancel:
+      menuTimer?.cancel()
+      menuTimer = nil
+    case nil:
+      break
+    }
+  }
+}
