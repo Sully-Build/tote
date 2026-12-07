@@ -9,7 +9,8 @@ import os
 let minimumTimeBudget = Duration.milliseconds(250)
 
 /// Runs `body` once and records a test issue when its work takes more than
-/// `budget` of CPU time. Use it for worst-case-input tests (AGENTS.md,
+/// `budget` of CPU time, or when it takes more than `hangLimit(for:)` on the
+/// wall clock. Use it for worst-case-input tests (AGENTS.md,
 /// Testing rules): code that scans clip content or the store, fed the
 /// largest allowed input and adversarial shapes such as one long line or no
 /// separators.
@@ -30,6 +31,12 @@ let minimumTimeBudget = Duration.milliseconds(250)
 /// thread and waits for is not counted; every body checked today does its
 /// work on the calling thread (SQLite through GRDB's `DatabaseQueue` runs
 /// there too); ENV-4 compared thread and process CPU time per site.
+///
+/// Waiting (a sleep, a lock, disk, work on another thread) is not counted
+/// by the budget. If the risk is a wait, check a count (callers, reads)
+/// instead. The wall-clock hang limit still fails a wait in bounded time:
+/// twice the budget and at least 10 s, far above what load does to a body
+/// that is 10 times under its budget.
 ///
 /// The body runs once, with no retry: many bodies write to a store, and a
 /// second run of those would be fast for the wrong reason and hide a real
@@ -59,7 +66,9 @@ func expectWithinBudget<T>(
 /// own work counts, including its child tasks and `@concurrent` calls, and
 /// time spent suspended or waiting for a core does not. Code bound to an
 /// actor with its own executor, such as the main actor, still runs there
-/// and is not counted. Child tasks run one at a time on that one thread, so
+/// and is not counted. Unstructured tasks (`Task {}`, `Task.detached`) and
+/// dispatch work started in the body do not follow the executor preference
+/// and are not counted either; only the hang limit sees them. Child tasks run one at a time on that one thread, so
 /// a body must not block a thread to wait for its own child task (it would
 /// hang until the `check.sh` step limit).
 @discardableResult
@@ -74,8 +83,9 @@ func expectWithinBudget<T, Failure: Error>(
   return result
 }
 
-/// What a body cost: `cpu` is checked against budgets; `wall` is only
-/// reported, so a log shows how much of the time was waiting.
+/// What a body cost: `cpu` is checked against the budget; `wall` against
+/// the much wider hang limit, and it shows in the log how much of the time
+/// was waiting.
 struct Work {
   var cpu: Duration
   var wall: Duration
@@ -121,7 +131,16 @@ private func timed<T, Failure: Error>(
   return (result, clock.now - start)
 }
 
-/// Records an issue when `work` used more CPU time than `budget`, or when
+/// The wall-clock limit for a body with this CPU `budget`: twice the
+/// budget, and at least 10 s. A budget is about 10 times the body's work,
+/// so a body reaches this only when it waits about 20 times longer than it
+/// works; load does about 7 times at a load average of 100 on 14 cores.
+func hangLimit(for budget: Duration) -> Duration {
+  max(budget * 2, .seconds(10))
+}
+
+/// Records an issue when `work` used more CPU time than `budget`, when it
+/// took longer than `hangLimit(for: budget)` on the wall clock, or when
 /// `budget` is under `minimumTimeBudget`.
 func expectWork(
   _ work: Work, within budget: Duration, sourceLocation: SourceLocation = #_sourceLocation
@@ -135,6 +154,13 @@ func expectWork(
   if work.cpu > budget {
     Issue.record(
       "used \(work.cpu) of CPU time (\(work.wall) on the wall clock), over the budget of \(budget)",
+      sourceLocation: sourceLocation
+    )
+  }
+  let limit = hangLimit(for: budget)
+  if work.wall > limit {
+    Issue.record(
+      "took \(work.wall) on the wall clock (\(work.cpu) of CPU time), over the hang limit of \(limit): the body waits",
       sourceLocation: sourceLocation
     )
   }

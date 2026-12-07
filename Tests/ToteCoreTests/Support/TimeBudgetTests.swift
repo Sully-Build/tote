@@ -4,7 +4,7 @@ import Testing
 /// Proves `expectWithinBudget` can fail. A budget check that never fails
 /// would let a quadratic search or a backtracking regex land green.
 ///
-/// The three `withKnownIssue` tests here are the expected known issues in
+/// The four `withKnownIssue` tests here are the expected known issues in
 /// every `swift test` run; the run's summary line counts them.
 @Suite struct TimeBudgetTests {
   @Test func bodyUnderTheBudgetRecordsNoIssue() {
@@ -56,6 +56,32 @@ import Testing
     await expectWithinBudget(minimumTimeBudget) {
       try? await Task.sleep(for: .milliseconds(400))
     }
+  }
+
+  /// A slowdown that is a wait (a sleep, a lock, disk, another thread) uses
+  /// no CPU time, so the budget cannot see it. The wall clock still stops
+  /// it, at a limit far above anything load causes (ENV-4 review, mutation
+  /// D: a 2 ms wait per caller took 25 s and passed a CPU budget).
+  @Test func aWaitPastTheHangLimitRecordsAnIssue() {
+    withKnownIssue {
+      expectWork(Work(cpu: .zero, wall: .seconds(11)), within: minimumTimeBudget)
+    } matching: { issue in
+      issue.comments.contains { $0.rawValue.contains("hang limit") }
+    }
+  }
+
+  @Test(arguments: [
+    (budget: minimumTimeBudget, limit: Duration.seconds(10)),
+    (budget: .seconds(5), limit: .seconds(10)),
+    (budget: .seconds(10), limit: .seconds(20)),
+    (budget: .seconds(60), limit: .seconds(120)),
+  ])
+  func theHangLimitIsTwiceTheBudgetAndAtLeastTenSeconds(budget: Duration, limit: Duration) {
+    #expect(hangLimit(for: budget) == limit)
+  }
+
+  @Test func aWaitUnderTheHangLimitRecordsNoIssue() {
+    expectWork(Work(cpu: .zero, wall: .seconds(9)), within: minimumTimeBudget)
   }
 
   /// Uses `work` of CPU time on the calling thread, however long a loaded
