@@ -23,6 +23,39 @@ final class NotchPanel: NSPanel {
   /// pointer opens Tote's card menu (item R4a). Returns whether it did; if
   /// not, the click goes on (a chip's own menu).
   var onRightClick: ((CGPoint) -> Bool)?
+  /// A plain press on a card's three dots (`MenuAnchorView`), with that
+  /// card and the screen point: Tote's card menu opens on the press, not
+  /// the release, so the button can be held and dragged onto a row (item
+  /// R7). Returns whether it opened; if not, the press goes on.
+  var onMoreButtonPress: ((Clip.ID, CGPoint) -> Bool)?
+  /// The button of a press that opened Tote's menu, while it is down. Its
+  /// drag and release go to the menu (the controller's monitors) and not
+  /// to the views: the card under it must not take them as a tap (which
+  /// pastes) or a drag-out (S13).
+  private var menuPress: MenuPress?
+  /// Sees each event the panel passes on to AppKit (and so to the views),
+  /// for a test: AppKit does not hand events to the views of a window
+  /// that is not on screen.
+  var onPassOn: ((NSEvent) -> Void)?
+
+  private enum MenuPress {
+    case left, right
+
+    init(_ down: NSEvent.EventType) {
+      self = down == .rightMouseDown ? .right : .left
+    }
+
+    func owns(_ type: NSEvent.EventType) -> Bool {
+      switch self {
+      case .left: type == .leftMouseDragged || type == .leftMouseUp
+      case .right: type == .rightMouseDragged || type == .rightMouseUp
+      }
+    }
+
+    func ends(with type: NSEvent.EventType) -> Bool {
+      type == (self == .left ? .leftMouseUp : .rightMouseUp)
+    }
+  }
   /// Whether the panel may become key: only while its shelf is open
   /// (`NotchWindowController.apply`). A closed panel that could still take
   /// key would get it back from AppKit when another Tote panel orders out,
@@ -62,11 +95,25 @@ final class NotchPanel: NSPanel {
 
   /// The first stop of every event in this window. Keys go to the card
   /// menu before the search field's editor can take them, and a right
-  /// click opens Tote's menu instead of an AppKit one.
+  /// click or a press on the three dots opens Tote's menu instead of an
+  /// AppKit one (R4a), on the press (R7).
   override func sendEvent(_ event: NSEvent) {
+    if let press = menuPress, press.owns(event.type) {
+      if press.ends(with: event.type) { menuPress = nil }
+      return
+    }
+    if Self.isMouseDown(event) { menuPress = nil }
     if Self.isRightClick(event),
       onRightClick?(convertPoint(toScreen: event.locationInWindow)) == true
     {
+      menuPress = MenuPress(event.type)
+      return
+    }
+    if event.type == .leftMouseDown,
+      let dots = MenuAnchorView.at(event.locationInWindow, in: contentView),
+      onMoreButtonPress?(dots.clipID, convertPoint(toScreen: event.locationInWindow)) == true
+    {
+      menuPress = .left
       return
     }
     if event.type == .keyDown, let press = ShelfKeyPress(event: event),
@@ -74,7 +121,12 @@ final class NotchPanel: NSPanel {
     {
       return
     }
+    onPassOn?(event)
     super.sendEvent(event)
+  }
+
+  private static func isMouseDown(_ event: NSEvent) -> Bool {
+    [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
   }
 
   static func isRightClick(_ event: NSEvent) -> Bool {

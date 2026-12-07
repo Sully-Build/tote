@@ -177,7 +177,7 @@ import ToteCore
       panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
       panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
       panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
-      panel.onRightClick = { [weak self] point in self?.shelf?.rightClick(at: point) ?? false }
+      Self.connectCardMenu(of: panel, to: shelf)
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
       if let shelf, let resources, let frame = placement.geometry.previewFrame {
@@ -186,6 +186,16 @@ import ToteCore
       }
     }
     apply()
+  }
+
+  /// The panel's right click and three-dot press open the card under the
+  /// pointer's menu on the press (R4a, R7). Static so a test can send
+  /// events to a panel never shown.
+  static func connectCardMenu(of panel: NotchPanel, to shelf: ShelfModel?) {
+    panel.onRightClick = { [weak shelf] point in shelf?.rightClick(at: point) ?? false }
+    panel.onMoreButtonPress = { [weak shelf] id, point in
+      shelf?.pressMoreButton(on: id, at: point) ?? false
+    }
   }
 
   private func makePreviewPanel(
@@ -218,17 +228,21 @@ import ToteCore
     .leftMouseDown, .rightMouseDown, .otherMouseDown,
   ]
 
+  /// Moves, presses, and releases: the left one ends a drag (R2b); both
+  /// end a press held in the card menu (R7: hold, drag, release).
+  static let monitoredEvents: NSEvent.EventTypeMask = [
+    .mouseMoved, .leftMouseDragged, .rightMouseDragged,
+    .leftMouseDown, .rightMouseDown, .otherMouseDown,
+    .leftMouseUp, .rightMouseUp,
+  ]
+
   private func installMonitors() {
-    let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
-    let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-    // The end of a drag (R2b).
-    let ups: NSEvent.EventTypeMask = [.leftMouseUp]
     // Global monitors see events sent to other apps (the pointer over the
     // menu bar or another app, and another app's drag); local ones see
     // events sent to our panels. Mouse monitors need no permission; key
     // monitors would.
     if let monitor = NSEvent.addGlobalMonitorForEvents(
-      matching: moves.union(downs).union(ups),
+      matching: Self.monitoredEvents,
       handler: { [weak self] event in
         let type = event.type
         let location = NSEvent.mouseLocation
@@ -238,7 +252,7 @@ import ToteCore
       monitors.append(monitor)
     }
     if let monitor = NSEvent.addLocalMonitorForEvents(
-      matching: moves.union(downs).union(ups),
+      matching: Self.monitoredEvents,
       handler: { [weak self] event in
         let type = event.type
         let location = NSEvent.mouseLocation
@@ -256,7 +270,10 @@ import ToteCore
   /// The card menu first (R4a): a press outside it closes it, and the press
   /// still goes on to the notch and to whatever is under it. A click on a
   /// menu row ends with the button going up in a menu panel (`inTote`).
-  private func pointer(_ type: NSEvent.EventType, at location: CGPoint, inTote: Bool) {
+  /// The press that opened the menu ends with its release in the Tote
+  /// panel it started in (AppKit sends a press's drag and release to its
+  /// window), for either button (R7: hold, drag, release).
+  func pointer(_ type: NSEvent.EventType, at location: CGPoint, inTote: Bool) {
     switch type {
     case _ where Self.buttonDowns.contains(type):
       shelf?.menuPointerDown(at: location)
@@ -265,6 +282,8 @@ import ToteCore
     case .leftMouseUp:
       if inTote { shelf?.menuPointerUp(at: location) }
       drops?.mouseUp()
+    case .rightMouseUp:
+      if inTote { shelf?.menuPointerUp(at: location) }
     case .leftMouseDragged:
       shelf?.menuPointerMoved(to: location)
       model.pointerMoved(to: location)

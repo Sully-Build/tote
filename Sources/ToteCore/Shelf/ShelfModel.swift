@@ -133,9 +133,11 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The card menu, while it is open (item R4a, Tote's own menu). It
   /// takes the keyboard (`handleBeforeText`).
   public internal(set) var cardMenu: CardMenu?
-  /// The clock of the menu's hover delays. Tests set a manual one.
+  /// The clock of the menu's hover and hold delays. Tests set a manual one.
   @ObservationIgnored public var menuScheduler: any NotchScheduler = TaskNotchScheduler()
   @ObservationIgnored var menuTimer: (any NotchCancellable)?
+  /// The hold timer of the press that opened the menu (item R7).
+  @ObservationIgnored var menuPressTimer: (any NotchCancellable)?
   /// The "Deleted · Undo" bar (R6), while a delete can be undone.
   public internal(set) var undo: ShelfUndo?
   /// A clip was deleted or put back in the store (R6): the helper sends

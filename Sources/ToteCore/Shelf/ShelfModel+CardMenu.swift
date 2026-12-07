@@ -67,30 +67,54 @@ public struct CardMenu: Sendable, Equatable {
 extension ShelfModel {
   /// Opens `id`'s menu, replacing any open one. Not while the editor or
   /// the notice covers the cards: no card is there to have a menu.
-  public func openCardMenu(for id: Clip.ID, at anchor: CardMenuAnchor, fromKeyboard: Bool = false) {
+  ///
+  /// `pressedAt`: the menu opens on a mouse press that is still down, at
+  /// that screen point (item R7). Its release may then pick, after a hold
+  /// or a drag (`ToteMenuState.pointerUp(at:)`). `nil` for the keyboard
+  /// and VoiceOver.
+  public func openCardMenu(
+    for id: Clip.ID, at anchor: CardMenuAnchor, fromKeyboard: Bool = false,
+    pressedAt press: CGPoint? = nil
+  ) {
     closeCardMenu()
     guard editor == nil, notice == nil, let definition = menu(for: id) else { return }
-    cardMenu = CardMenu(
+    let menu = CardMenu(
       clipID: id, anchor: anchor,
       state: ToteMenuState(menu: definition.toteMenu, fromKeyboard: fromKeyboard))
+    cardMenu = menu
+    if let press { step { $0.beginOpeningPress(at: press) } }
   }
 
-  /// A right click in the shelf at `point`: opens the menu of the card
-  /// under the pointer (the hovered one). Returns whether it did; a right
-  /// click anywhere else goes on to what is there (a chip's own menu).
+  /// A right click (or Control-click) in the shelf at `point`: opens the
+  /// menu of the card under the pointer (the hovered one), on the press
+  /// (R7: hold, drag, release). Returns whether it did; a right click
+  /// anywhere else goes on to what is there (a chip's own menu).
   @discardableResult
   public func rightClick(at point: CGPoint) -> Bool {
     guard let hovered else {
       closeCardMenu()
       return false
     }
-    openCardMenu(for: hovered, at: .point(point))
+    openCardMenu(for: hovered, at: .point(point), pressedAt: point)
+    return cardMenu != nil
+  }
+
+  /// The button went down on a card's three dots (item R7): the menu
+  /// opens on the press, not the release, so the button can be held and
+  /// dragged onto a row. A quick click still just opens it. Only while
+  /// the dots show (R3, `showsMoreButton`); returns whether it opened.
+  @discardableResult
+  public func pressMoreButton(on id: Clip.ID, at point: CGPoint) -> Bool {
+    guard showsMoreButton(on: id) else { return false }
+    openCardMenu(for: id, at: .moreButton, pressedAt: point)
     return cardMenu != nil
   }
 
   public func closeCardMenu() {
     menuTimer?.cancel()
     menuTimer = nil
+    menuPressTimer?.cancel()
+    menuPressTimer = nil
     if cardMenu != nil { cardMenu = nil }
   }
 
@@ -190,6 +214,19 @@ extension ShelfModel {
     case .cancel:
       menuTimer?.cancel()
       menuTimer = nil
+    case nil:
+      break
+    }
+    switch step.pressTimer {
+    case .start(let delay):
+      menuPressTimer?.cancel()
+      menuPressTimer = menuScheduler.schedule(after: delay) { [weak self] in
+        self?.menuPressTimer = nil
+        self?.step { $0.openingPressHeld() }
+      }
+    case .cancel:
+      menuPressTimer?.cancel()
+      menuPressTimer = nil
     case nil:
       break
     }
