@@ -82,6 +82,10 @@ example/               dev/test Electron app. Never published.
 8. **The npm client is thin.** It starts, stops and restarts the helper,
    sends settings, reads status and relays events. It holds no clipboard
    logic and has no native dependencies.
+9. **Text inputs in `ToteUI` are a wrapped AppKit `NSTextField`** (like
+   `ShelfSearchField` and `CategoryNameField`), never a SwiftUI `TextField`:
+   SwiftUI sometimes lays a `TextField` out with the height of an earlier
+   field in another font, 1 pt off, so its snapshots fail (ENV-6).
 
 ## Testing rules
 
