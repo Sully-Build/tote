@@ -334,6 +334,40 @@ import os
     #expect(try rig.clips().isEmpty)
   }
 
+  /// A run cancelled while the selection is up reads nothing, even when
+  /// the selection then ends with a picture.
+  @Test func aRunCancelledDuringTheSelectionReadsNothing() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.area.holds = true
+
+    let run = Task { await rig.tools.use(.textCapture) }
+    while !rig.area.isSelecting { await Task.yield() }
+    run.cancel()
+    rig.area.finish(ToolRig.png)
+
+    #expect(await run.value == .cancelled)
+    #expect(rig.recognizer.images.isEmpty)
+    #expect(try rig.clips().isEmpty)
+    #expect(rig.log.entries == ["close", "capture"])
+  }
+
+  /// Same for the loupe: a colour that arrives after the cancel is dropped.
+  @Test func aRunCancelledWhileTheLoupeIsUpStoresNothing() async throws {
+    let rig = try ToolRig()
+    rig.applySettings()
+    rig.sampler.holds = true
+
+    let run = Task { await rig.tools.use(.colorPicker) }
+    while !rig.sampler.isShowing { await Task.yield() }
+    run.cancel()
+    rig.sampler.finish(Self.picked)
+
+    #expect(await run.value == .cancelled)
+    #expect(try rig.clips().isEmpty)
+    #expect(rig.log.entries == ["close", "sampler"])
+  }
+
   /// The screen is free again once the selection ends, so the colour
   /// picker can open while the text is still being read.
   @Test func theScreenIsFreeWhileTheTextIsRead() async throws {
