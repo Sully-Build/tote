@@ -56,6 +56,8 @@ Decided: MIT licence. Notch shelf in v1. Drops into Sully with little work.
     taken on npm, which is fine.)
 24. Sully Settings section: on/off and pause; shortcuts (open notch, paste
     last 10); history length; max item size; ignored apps; skipped types;
+    secret checks on/off (`skipSecrets`, on by default; never reaches
+    marked-private or password manager copies, item R12);
     notch per screen (notch / pill / off); click action (paste / copy);
     permission status with Grant buttons; Clear history.
 25. No design pass first. Agents build from the reference screenshot

@@ -766,6 +766,14 @@ export interface Settings {
    * list.
    */
   skippedTypes: string[];
+  /**
+   * Tote's own secret checks: copies, drops and text capture whose text
+   * looks like a card number, a private key, an API key or token, or a .env
+   * password are not stored. Absent or true: on. False: off. Copies an app
+   * marks private (concealed, transient or auto-generated types) and
+   * password manager copies are never stored, whatever this says.
+   */
+  skipSecrets?: boolean;
   /** What a click on a card does. */
   clickAction: ClickAction;
   /**
@@ -806,6 +814,9 @@ export function decodeSettings(value: unknown, path = "$"): Settings {
       : { maxItemSizeMB: readInteger(object["maxItemSizeMB"], `${path}.maxItemSizeMB`) }),
     ignoredApps: readArray(object["ignoredApps"], `${path}.ignoredApps`, readString),
     skippedTypes: readArray(object["skippedTypes"], `${path}.skippedTypes`, readString),
+    ...(object["skipSecrets"] == null
+      ? {}
+      : { skipSecrets: readBoolean(object["skipSecrets"], `${path}.skipSecrets`) }),
     clickAction: decodeClickAction(object["clickAction"], `${path}.clickAction`),
     screens: readArray(object["screens"], `${path}.screens`, decodeScreenSetting),
     ...(object["shortcuts"] == null
