@@ -101,7 +101,7 @@
         "actions": {
           "type": "array",
           "items": { "$ref": "#/$defs/HostAction" },
-          "description": "Every host action, in the order the notch lists them. Empty: none. Ids must be unique and not empty, and every label must have text."
+          "description": "Every host action, in the order the notch lists them. Empty: none. At most 12. Ids must be unique and not empty, and every label must have text (limits in HostAction)."
         }
       },
       "required": ["type", "id", "actions"]
@@ -129,11 +129,11 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Comes back as actionId in event.action. Not empty, unique among the host's actions."
+          "description": "Comes back as actionId in event.action. Not empty, at most 100 characters, unique among the host's actions."
         },
         "label": {
           "type": "string",
-          "description": "The text the notch shows, for example Send to chat. Not empty."
+          "description": "The text the notch shows, for example Send to chat. Not empty, at most 40 characters."
         },
         "types": {
           "type": "array",

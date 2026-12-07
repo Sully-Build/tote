@@ -38,6 +38,34 @@ public struct HostTheme: Sendable, Hashable {
     }
   }
 
+  // MARK: contrast guard
+
+  /// The colour of text on the accent (the "Got it" label): white while
+  /// white on the accent reaches 3:1 (WCAG large-text contrast), else
+  /// black. A pale host accent (yellow, white) would hide a white label.
+  public var onAccent: ShelfColor {
+    let white = ShelfColor(red: 1, green: 1, blue: 1)
+    let contrast = 1.05 / (Self.luminance(of: accent) + 0.05)
+    return contrast >= 3 ? white : ShelfColor(red: 0, green: 0, blue: 0)
+  }
+
+  /// The colour of the selection outline and the notice icon, drawn on the
+  /// black panel: the accent while it reaches 3:1 against black, else
+  /// Tote's blue. A dark host accent would hide which card Enter pastes.
+  public var outline: ShelfColor {
+    let contrast = (Self.luminance(of: accent) + 0.05) / 0.05
+    return contrast >= 3 ? accent : Self.tote.accent
+  }
+
+  /// WCAG 2 relative luminance of an sRGB colour, 0 (black) to 1 (white).
+  static func luminance(of color: ShelfColor) -> Double {
+    func linear(_ channel: Double) -> Double {
+      channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(color.red) + 0.7152 * linear(color.green)
+      + 0.0722 * linear(color.blue)
+  }
+
   /// Large enough for round-looking cards, small enough that a 172 pt card
   /// keeps straight edges.
   public static let cornerRadiusRange = 0...32

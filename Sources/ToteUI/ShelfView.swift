@@ -387,9 +387,9 @@ private struct NoticeView: View {
     HStack(alignment: .top, spacing: 14) {
       Image(systemName: "doc.on.clipboard")
         .font(.system(size: 22, weight: .regular))
-        .foregroundStyle(theme.accent)
+        .foregroundStyle(theme.outline)
         .frame(width: 28)
-      VStack(alignment: .leading, spacing: 7) {
+      VStack(alignment: .leading, spacing: 5) {
         Text(notice.title)
           .font(theme.font(size: 15, weight: .semibold))
           .foregroundStyle(.white)
@@ -402,24 +402,27 @@ private struct NoticeView: View {
         Button(action: dismiss) {
           Text(notice.button)
             .font(theme.font(size: 13, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(theme.onAccent)
             .padding(.horizontal, 16)
             .frame(height: 28)
             .background(theme.accent, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .padding(.top, 5)
+        .padding(.top, 4)
       }
       .frame(maxWidth: 560, alignment: .leading)
     }
-    .padding(18)
+    .padding(.horizontal, 18)
+    .padding(.vertical, 14)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(
       Color.white.opacity(0.07),
       in: RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
     )
-    .padding(.top, ShelfView.Layout.header + 6)
+    // Starts where the day header would: in the pill (shorter than the
+    // notch) a long host name or a wide font still leaves room below.
+    .padding(.top, ShelfView.Layout.header)
     .frame(maxHeight: .infinity, alignment: .top)
     .accessibilityElement(children: .contain)
   }

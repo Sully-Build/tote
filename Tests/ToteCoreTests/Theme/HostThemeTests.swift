@@ -96,3 +96,49 @@ import Testing
     #expect(SettingsCheck.problem(in: settings)?.contains("secret") == false)
   }
 }
+
+/// The accent contrast guard (S16 UI review 1, item 1): text on the accent
+/// and the selection outline on the black panel must stay readable, whatever
+/// colour the host sends.
+@Suite struct HostThemeContrastTests {
+  static let white = ShelfColor(red: 1, green: 1, blue: 1)
+  static let black = ShelfColor(red: 0, green: 0, blue: 0)
+
+  struct Row: Sendable, CustomTestStringConvertible {
+    let accent: String
+    /// `true`: white text on the accent; `false`: black.
+    let whiteOnAccent: Bool
+    /// `true`: the outline is the accent; `false`: Tote's blue.
+    let outlineIsAccent: Bool
+    var testDescription: String { accent }
+  }
+
+  static let rows: [Row] = [
+    Row(accent: "#000000", whiteOnAccent: true, outlineIsAccent: false),
+    Row(accent: "#1c1c1e", whiteOnAccent: true, outlineIsAccent: false),
+    Row(accent: "#2a9d8f", whiteOnAccent: true, outlineIsAccent: true),
+    Row(accent: "#e76f51", whiteOnAccent: true, outlineIsAccent: true),
+    Row(accent: "#4290ff", whiteOnAccent: true, outlineIsAccent: true),
+    Row(accent: "#ffd60a", whiteOnAccent: false, outlineIsAccent: true),
+    Row(accent: "#ffffff", whiteOnAccent: false, outlineIsAccent: true),
+  ]
+
+  @Test(arguments: rows)
+  func textOnTheAccentAndTheOutlineStayReadable(row: Row) {
+    let theme = HostTheme(ToteProtocol.Theme(accent: row.accent))
+    #expect(theme.onAccent == (row.whiteOnAccent ? Self.white : Self.black))
+    #expect(theme.outline == (row.outlineIsAccent ? theme.accent : HostTheme.tote.accent))
+  }
+
+  @Test func totesOwnBlueKeepsWhiteTextAndItsOwnOutline() {
+    #expect(HostTheme.tote.onAccent == Self.white)
+    #expect(HostTheme.tote.outline == HostTheme.tote.accent)
+  }
+
+  /// WCAG 2 relative luminance, the base of both rules.
+  @Test func luminanceFollowsWCAG() {
+    #expect(HostTheme.luminance(of: Self.black) == 0)
+    #expect(abs(HostTheme.luminance(of: Self.white) - 1) < 1e-9)
+    #expect(abs(HostTheme.luminance(of: ShelfColor(hex: "#808080")!) - 0.2159) < 0.001)
+  }
+}

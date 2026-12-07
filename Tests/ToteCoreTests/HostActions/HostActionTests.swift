@@ -98,6 +98,23 @@ import Testing
       actions: [action("a", "A", [.any]), action("b", "B", [.any]), action("a", "C", [.text])],
       problem: "$.actions[2].id: used by an earlier action"),
     CheckRow(
+      name: "label of 40",
+      actions: [action("a", String(repeating: "L", count: 40), [.any])], problem: nil),
+    CheckRow(
+      name: "label of 41",
+      actions: [action("a", String(repeating: "L", count: 41), [.any])],
+      problem: "$.actions[0].label: at most 40 characters"),
+    CheckRow(
+      name: "label of 40 emoji",
+      actions: [action("a", String(repeating: "👍🏽", count: 40), [.any])], problem: nil),
+    CheckRow(
+      name: "id of 100",
+      actions: [action(String(repeating: "i", count: 100), "A", [.any])], problem: nil),
+    CheckRow(
+      name: "id of 101",
+      actions: [action("a", "A", [.any]), action(String(repeating: "i", count: 101), "B", [.any])],
+      problem: "$.actions[1].id: at most 100 characters"),
+    CheckRow(
       name: "too many",
       actions: (0...HostActionCheck.maxCount).map { action("a\($0)", "A", [.any]) },
       problem: "$.actions: at most \(HostActionCheck.maxCount) actions"),

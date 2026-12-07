@@ -15,17 +15,26 @@ public struct ShelfTheme: Sendable {
   public var cardSize: CGSize
   /// An installed font family, or `nil` for the system font.
   public var fontFamily: String?
+  /// Text on the accent (`HostTheme.onAccent`).
+  public var onAccent: Color
+  /// The selection outline and notice icon on the black panel
+  /// (`HostTheme.outline`).
+  public var outline: Color
 
   public init(
     accent: Color = Color(.sRGB, red: 0.26, green: 0.56, blue: 1, opacity: 1),
     cardRadius: CGFloat = 16,
     cardSize: CGSize = CGSize(width: 240, height: 172),
-    fontFamily: String? = nil
+    fontFamily: String? = nil,
+    onAccent: Color = .white,
+    outline: Color? = nil
   ) {
     self.accent = accent
     self.cardRadius = cardRadius
     self.cardSize = cardSize
     self.fontFamily = fontFamily
+    self.onAccent = onAccent
+    self.outline = outline ?? accent
   }
 
   /// The host's theme. A family that is not installed on this Mac becomes
@@ -33,21 +42,29 @@ public struct ShelfTheme: Sendable {
   /// whatever SwiftUI picks for a missing name.
   @MainActor public init(host: HostTheme, cardSize: CGSize = CGSize(width: 240, height: 172)) {
     self.init(
-      accent: Color(
-        .sRGB, red: host.accent.red, green: host.accent.green, blue: host.accent.blue,
-        opacity: host.accent.alpha),
-      cardRadius: CGFloat(host.cornerRadius), cardSize: cardSize,
-      fontFamily: host.fontFamily.flatMap { Self.isInstalled($0) ? $0 : nil })
+      accent: Color(host.accent), cardRadius: CGFloat(host.cornerRadius), cardSize: cardSize,
+      fontFamily: host.fontFamily.flatMap { Self.isUsable($0) ? $0 : nil },
+      onAccent: Color(host.onAccent), outline: Color(host.outline))
   }
 
-  /// Whether a font family is installed, asked once per family: the views
-  /// build a theme on every redraw, for every card.
-  @MainActor private static var installed: [String: Bool] = [:]
+  /// Whether a font family can draw the shelf's text, asked once per
+  /// family: the views build a theme on every redraw, for every card.
+  @MainActor private static var usable: [String: Bool] = [:]
 
-  @MainActor private static func isInstalled(_ family: String) -> Bool {
-    if let known = installed[family] { return known }
-    let found = NSFontManager.shared.availableMembers(ofFontFamily: family) != nil
-    installed[family] = found
+  /// Installed, and its regular face has Latin letters and digits. A
+  /// symbol font (Zapf Dingbats, Webdings) is installed but would turn
+  /// every label into pictures.
+  @MainActor static func isUsable(_ family: String) -> Bool {
+    if let known = usable[family] { return known }
+    var found = false
+    if NSFontManager.shared.availableMembers(ofFontFamily: family) != nil,
+      let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: 12)
+    {
+      let sample = Array("Aa1".utf16)
+      var glyphs = [CGGlyph](repeating: 0, count: sample.count)
+      found = CTFontGetGlyphsForCharacters(font as CTFont, sample, &glyphs, sample.count)
+    }
+    usable[family] = found
     return found
   }
 
@@ -159,5 +176,12 @@ public struct ShelfResources {
       cgImage: cgImage, size: CGSize(width: cgImage.width, height: cgImage.height))
     cache.setObject(thumbnail, forKey: key)
     return thumbnail
+  }
+}
+
+extension Color {
+  /// An sRGB colour from ToteCore.
+  init(_ color: ShelfColor) {
+    self.init(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha)
   }
 }

@@ -105,3 +105,45 @@ import Testing
     #expect(rig.log.entries.isEmpty)
   }
 }
+
+/// S16 review 1, item 4: without an exports folder (it could not be made),
+/// paste and copy keep working; only sending to the host degrades.
+@MainActor @Suite struct ShelfActionHandlerWithoutExportsTests {
+  typealias P = ToteProtocol
+
+  let rig = PasteRig(trusted: true)
+  let store: ClipStore
+  let recorder = ShelfActionHandlerTests.Recorder()
+  let handler: ShelfActionHandler
+
+  init() throws {
+    store = try StoreFixtures.inMemoryStore()
+    handler = ShelfActionHandler(
+      store: store, paster: rig.paster, exporter: nil,
+      send: { [recorder] in recorder.sent.append($0) },
+      finishPaste: { [recorder] in recorder.finished.append($0) },
+      closeNotch: { [recorder] in recorder.closes += 1 })
+  }
+
+  @Test func pasteAndCopyStillWork() throws {
+    let id = try store.insert(StoreFixtures.text("hello")).clip.id
+    handler.handle(.paste(id))
+    handler.handle(.copy(id))
+    #expect(recorder.finished == [.pasted, .copied])
+    #expect(rig.log.writes.count == 2)
+  }
+
+  @Test func aHostActionSendsAnErrorAndKeepsTheShelfOpen() throws {
+    let id = try store.insert(StoreFixtures.text("hello")).clip.id
+    handler.handle(.host(actionID: "send-to-chat", clipID: id))
+    #expect(
+      recorder.sent == [
+        [
+          .eventError(
+            P.ErrorEventMessage(
+              code: .internal, message: "host action: the exports folder could not be made"))
+        ]
+      ])
+    #expect(recorder.closes == 0)
+  }
+}

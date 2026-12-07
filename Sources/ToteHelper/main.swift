@@ -127,10 +127,24 @@ case .run(let dataDir, let headless):
   }
 
   // MARK: S16 shelf actions (begin)
-  if let shelf, let store, let exportFolder {
+  // Without an exports folder, paste and copy still work; only a host
+  // action reports an error (ShelfActionHandler).
+  let exporter = exportFolder.flatMap { folder in
+    store.map { HostClipExporter(store: $0, folder: folder) }
+  }
+  // Copies of sent images go after about a day: at start, and after each
+  // retention sweep (not only on the next image sent).
+  exporter?.removeOldExports()
+  if let exporter {
+    let logEvent = pipeline?.onEvent
+    pipeline?.onEvent = { event in
+      logEvent?(event)
+      exporter.removeOldExports(after: event)
+    }
+  }
+  if let shelf, let store {
     let handler = ShelfActionHandler(
-      store: store, paster: paster,
-      exporter: HostClipExporter(store: store, folder: exportFolder),
+      store: store, paster: paster, exporter: exporter,
       send: { StdioHost.current?.send($0) }, finishPaste: finish,
       closeNotch: { notch.model.didPaste() })
     shelf.onAction = { handler.handle($0) }

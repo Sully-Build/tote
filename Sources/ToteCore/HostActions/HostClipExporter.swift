@@ -73,6 +73,20 @@ public struct HostClipExporter: Sendable {
     self.now = now
   }
 
+  /// Removes exports older than `keepFor`. The helper calls it at start
+  /// and after each retention sweep, so a copy goes after about a day even
+  /// when no other image is ever sent. Errors are ignored: a folder that
+  /// cannot be read must not stop the helper.
+  public func removeOldExports() {
+    try? folder.removeFiles(olderThan: now().addingTimeInterval(-Self.keepFor))
+  }
+
+  /// Sweeps the exports when the pipeline has just run its retention sweep
+  /// (hourly, and when retention changes); other events do nothing.
+  public func removeOldExports(after event: PipelineEvent) {
+    if case .swept = event { removeOldExports() }
+  }
+
   /// The message for a picked action. Throws when the clip is gone or its
   /// data cannot be read; then nothing is sent.
   public func event(actionID: String, clipID: Clip.ID) throws -> ToteProtocol.HelperMessage {
@@ -107,7 +121,7 @@ public struct HostClipExporter: Sendable {
     else { return nil }
     let data = try store.data(of: picture)
     // Old exports go first; a failed sweep must not stop the user's send.
-    try? folder.removeFiles(olderThan: now().addingTimeInterval(-Self.keepFor))
+    removeOldExports()
     return try folder.write(data, named: "clip-\(clip.id).\(ext)").path
   }
 

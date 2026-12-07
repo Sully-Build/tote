@@ -39,7 +39,7 @@ struct ShelfCardView: View {
     .overlay(alignment: .topTrailing) { corner }
     .overlay {
       shape.strokeBorder(
-        isSelected ? theme.accent : Color.white.opacity(0.08), lineWidth: isSelected ? 2.5 : 1)
+        isSelected ? theme.outline : Color.white.opacity(0.08), lineWidth: isSelected ? 2.5 : 1)
     }
     .contentShape(shape)
   }

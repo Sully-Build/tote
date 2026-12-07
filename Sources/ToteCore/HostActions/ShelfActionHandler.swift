@@ -7,7 +7,7 @@ import Foundation
 @MainActor public final class ShelfActionHandler {
   private let store: ClipStore
   private let paster: Paster
-  private let exporter: HostClipExporter
+  private let exporter: HostClipExporter?
   private let send: ([ToteProtocol.HelperMessage]) -> Void
   private let finishPaste: (PasteResult) -> Void
   private let closeNotch: () -> Void
@@ -16,8 +16,10 @@ import Foundation
   /// - `finishPaste` is the helper's end of every paste or copy (close the
   ///   notch after a paste, report a failure, refresh status).
   /// - `closeNotch` closes the open shelf.
+  /// - `exporter` is `nil` when the exports folder could not be made: paste
+  ///   and copy still work, a host action reports an error.
   public init(
-    store: ClipStore, paster: Paster, exporter: HostClipExporter,
+    store: ClipStore, paster: Paster, exporter: HostClipExporter?,
     send: @escaping ([ToteProtocol.HelperMessage]) -> Void,
     finishPaste: @escaping (PasteResult) -> Void,
     closeNotch: @escaping () -> Void
@@ -37,6 +39,14 @@ import Foundation
     case .copy(let id):
       paste(.copy, id)
     case .host(let actionID, let clipID):
+      guard let exporter else {
+        send([
+          .eventError(
+            ToteProtocol.ErrorEventMessage(
+              code: .internal, message: "host action: the exports folder could not be made"))
+        ])
+        return
+      }
       do {
         send([try exporter.event(actionID: actionID, clipID: clipID)])
         // The host takes over (a chat, a note); the open shelf would cover

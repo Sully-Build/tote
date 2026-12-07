@@ -68,6 +68,11 @@ public enum HostActionCheck {
   /// A menu with more than this many entries on every card is not a menu
   /// any more; the limit also bounds the work done per card.
   public static let maxCount = 12
+  /// Characters (what the user sees as letters). A longer label makes the
+  /// card menu wider than a small screen.
+  public static let maxLabelLength = 40
+  /// Ids come back in every `event.action`; a long one is a host bug.
+  public static let maxIDLength = 100
 
   /// The first problem, as `$.path: rule`, or `nil` when the list is fine.
   /// Never holds an id or label (the same form as `SettingsCheck`).
@@ -76,8 +81,14 @@ public enum HostActionCheck {
     var ids: Set<String> = []
     for (index, action) in actions.enumerated() {
       if action.id.isEmpty { return "$.actions[\(index)].id: must not be empty" }
+      if action.id.count > maxIDLength {
+        return "$.actions[\(index)].id: at most \(maxIDLength) characters"
+      }
       if action.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         return "$.actions[\(index)].label: must have text"
+      }
+      if action.label.count > maxLabelLength {
+        return "$.actions[\(index)].label: at most \(maxLabelLength) characters"
       }
       if !ids.insert(action.id).inserted {
         return "$.actions[\(index)].id: used by an earlier action"

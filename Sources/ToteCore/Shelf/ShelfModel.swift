@@ -108,7 +108,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public var theme: HostTheme = .tote
   /// The one-time notice, while it shows (S16). The card area shows it
   /// instead of the cards.
-  public private(set) var notice: ShelfNotice?
+  public var notice: ShelfNotice? { noticeHiddenThisOpen ? nil : pendingNotice }
+  /// The notice until "Got it" (S16 review 1 ruling: only "Got it", or
+  /// Enter, its key, marks it seen for good).
+  private var pendingNotice: ShelfNotice?
+  /// Another key hid the notice for this open only; the next open shows it
+  /// again.
+  private var noticeHiddenThisOpen = false
   /// Receives paste, copy, tool and "+" requests.
   @ObservationIgnored public var onAction: (@MainActor (ShelfAction) -> Void)?
 
@@ -157,6 +163,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    noticeHiddenThisOpen = false
     focus = .cards
     hovered = nil
     previewed = nil
@@ -301,14 +308,18 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public func perform(_ command: ShelfCommand) {
     if notice != nil {
       // The cards are hidden behind the notice: a card command must not
-      // act on a card the user cannot see. It only closes the notice.
-      // Typing closes it and goes on into the search field.
+      // act on a card the user cannot see. Enter is "Got it". Any other
+      // card key only hides the notice until the next open; typing hides it
+      // and goes on into the search field.
       switch command {
-      case .move, .togglePreview, .activate, .copy:
+      case .activate:
         dismissNotice()
         return
+      case .move, .togglePreview, .copy:
+        noticeHiddenThisOpen = true
+        return
       case .focusSearch, .deleteBackwardInSearch:
-        dismissNotice()
+        noticeHiddenThisOpen = true
       case .focusCards:
         break
       }
@@ -458,13 +469,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public func offerFirstRunNotice(ledger: any NoticeLedger, hostName: String?) {
     guard !ledger.hasSeenFirstRunNotice() else { return }
     noticeLedger = ledger
-    notice = .firstRun(hostName: hostName)
+    pendingNotice = .firstRun(hostName: hostName)
   }
 
   /// "Got it": hides the notice for good.
   public func dismissNotice() {
-    guard notice != nil else { return }
-    notice = nil
+    guard pendingNotice != nil else { return }
+    pendingNotice = nil
     noticeLedger?.markFirstRunNoticeSeen()
   }
 }

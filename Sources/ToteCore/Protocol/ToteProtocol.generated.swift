@@ -336,8 +336,9 @@ extension ToteProtocol {
     /// Request id chosen by the host, unique while the request is open.
     public var id: String
 
-    /// Every host action, in the order the notch lists them. Empty: none. Ids
-    /// must be unique and not empty, and every label must have text.
+    /// Every host action, in the order the notch lists them. Empty: none. At most
+    /// 12. Ids must be unique and not empty, and every label must have text
+    /// (limits in HostAction).
     public var actions: [HostAction]
 
     /// Creates a `ActionsSetMessage` from its fields.
@@ -418,11 +419,12 @@ extension ToteProtocol {
   /// action with id quick-note also runs from the quick note button in the
   /// shelf's top row (DESIGN.md decision 17); without one, that button is hidden.
   public struct HostAction: Codable, Equatable, Sendable {
-    /// Comes back as actionId in event.action. Not empty, unique among the host's
-    /// actions.
+    /// Comes back as actionId in event.action. Not empty, at most 100 characters,
+    /// unique among the host's actions.
     public var id: String
 
-    /// The text the notch shows, for example Send to chat. Not empty.
+    /// The text the notch shows, for example Send to chat. Not empty, at most 40
+    /// characters.
     public var label: String
 
     /// The clip kinds the action shows on; any shows it on every clip. Empty: on

@@ -175,6 +175,32 @@ import os
     #expect(folder.sweeps.isEmpty)
   }
 
+  /// S16 review 1, item 1: a user who sends one image and no other still
+  /// loses the copy after a day. The helper sweeps at start and after each
+  /// retention sweep, not only on the next image export.
+  @Test func removeOldExportsSweepsWithTheOneDayCutOff() {
+    exporter.removeOldExports()
+    #expect(folder.sweeps == [clock.now.addingTimeInterval(-HostClipExporter.keepFor)])
+  }
+
+  @Test func theRetentionSweepAlsoSweepsExportsAndOtherEventsDoNot() {
+    exporter.removeOldExports(after: .stored(1, isNew: true))
+    exporter.removeOldExports(after: .failed(.sweep))
+    #expect(folder.sweeps.isEmpty)
+    exporter.removeOldExports(after: .swept(deleted: 0))
+    #expect(folder.sweeps == [clock.now.addingTimeInterval(-HostClipExporter.keepFor)])
+  }
+
+  /// A folder that cannot be read must not stop anything else.
+  @Test func aSweepThatFailsIsIgnored() throws {
+    struct Broken: ExportFolder {
+      struct Failure: Error {}
+      func write(_ data: Data, named name: String) throws -> URL { throw Failure() }
+      func removeFiles(olderThan date: Date) throws { throw Failure() }
+    }
+    HostClipExporter(store: store, folder: Broken()).removeOldExports()
+  }
+
   // MARK: files
 
   @Test func filesGoAsTheirPathsInPasteboardOrder() throws {

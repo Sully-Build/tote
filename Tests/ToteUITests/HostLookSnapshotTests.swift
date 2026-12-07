@@ -98,6 +98,43 @@ import Testing
       model, named: "notice-pill-coral", screen: NotchViewSnapshotTests.pillScreen, style: .pill)
   }
 
+  /// The longest host name the notice takes (40 characters) in a wide
+  /// font, on the pill, which is the shortest panel (UI review 1, item 2).
+  @Test func noticeWithTheLongestHostNameOnThePill() async {
+    let theme = HostTheme(
+      ToteProtocol.Theme(accent: "#2a9d8f", fontFamily: "Georgia", cornerRadius: 16))
+    let model = await loaded(theme: theme)
+    let name = "Example Workspace for Long Product Names"
+    #expect(name.count == ShelfNotice.hostNameMaxLength)
+    model.offerFirstRunNotice(ledger: SeenLedger(), hostName: name)
+    assertShelf(
+      model, named: "notice-pill-long-name", screen: NotchViewSnapshotTests.pillScreen,
+      style: .pill)
+  }
+
+  /// A pale accent: "Got it" turns black (UI review 1, item 1).
+  @Test func noticeWithALightAccent() async {
+    let model = await loaded(theme: HostTheme(ToteProtocol.Theme(accent: "#ffd60a")))
+    model.offerFirstRunNotice(ledger: SeenLedger(), hostName: "Example")
+    assertShelf(model, named: "notice-light-accent")
+  }
+
+  /// A dark accent: the selected card keeps Tote's blue outline.
+  @Test func darkAccentKeepsAVisibleOutline() async {
+    let model = await loaded(theme: HostTheme(ToteProtocol.Theme(accent: "#1c1c1e")))
+    model.handle(ShelfKeyPress(.right))
+    assertShelf(model, named: "theme-dark-accent")
+  }
+
+  /// A symbol font is installed but has no letters: the system font.
+  @Test func aSymbolFontFallsBackToTheSystemFont() {
+    #expect(!ShelfTheme.isUsable("Zapf Dingbats"))
+    #expect(ShelfTheme.isUsable("Georgia"))
+    #expect(!ShelfTheme.isUsable("Tote Test Font That Does Not Exist"))
+    let theme = ShelfTheme(host: HostTheme(ToteProtocol.Theme(fontFamily: "Zapf Dingbats")))
+    #expect(theme.fontFamily == nil)
+  }
+
   // MARK: host actions
 
   @Test func aHoveredCardShowsTheActionsMenu() async {

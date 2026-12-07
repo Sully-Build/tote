@@ -43,9 +43,10 @@ export interface StartToteOptions {
    * user picks one, the "action" event carries the clip. The action with id
    * "quick-note" also runs from the notch's quick note button; without one,
    * that button is hidden. Sent after every start, before the settings.
-   * The helper refuses a list with an empty or repeated id, a blank label or
-   * more than 12 actions; that is reported through `on("error")` with code
-   * "badMessage", and the notch then offers no actions.
+   * The helper refuses a list with an empty or repeated id, an id over 100
+   * characters, a blank label, a label over 40 characters or more than 12
+   * actions; that is reported through `on("error")` with code "badMessage",
+   * and the notch keeps the actions it had (none after a start).
    */
   actions?: readonly HostAction[];
 }

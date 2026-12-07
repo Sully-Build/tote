@@ -121,24 +121,46 @@ import os
     #expect(ledger.writes == 1)
   }
 
+  /// Chief-of-staff ruling (S16 review 1): only "Got it" (the button, or
+  /// Enter, its key) marks the notice seen for good. Any other card key
+  /// hides it for this open only, and acts on no card.
   @Test(arguments: [ShelfCommand.move(.next), .move(.last), .togglePreview, .copy])
-  func aCardCommandOnlyClosesTheNotice(command: ShelfCommand) async {
-    model.offerFirstRunNotice(ledger: FakeLedger(), hostName: nil)
+  func aCardCommandHidesTheNoticeForThisOpenOnly(command: ShelfCommand) async {
+    let ledger = FakeLedger()
+    model.offerFirstRunNotice(ledger: ledger, hostName: nil)
     await open()
     model.perform(command)
     #expect(model.notice == nil)
     #expect(model.selection == 1)
     #expect(model.previewed == nil)
     #expect(recorder.actions.isEmpty)
+    #expect(ledger.writes == 0)
+    await open()
+    #expect(model.notice != nil)
   }
 
-  @Test func typingClosesTheNoticeAndSearches() async {
-    model.offerFirstRunNotice(ledger: FakeLedger(), hostName: nil)
+  @Test func typingHidesTheNoticeForThisOpenAndSearches() async {
+    let ledger = FakeLedger()
+    model.offerFirstRunNotice(ledger: ledger, hostName: nil)
     await open()
     model.perform(.focusSearch(typing: "c"))
     #expect(model.notice == nil)
     #expect(model.searchText == "c")
     #expect(model.focus == .search)
+    #expect(ledger.writes == 0)
+    await open()
+    #expect(model.notice != nil)
+  }
+
+  @Test func gotItAfterTheNoticeWasHiddenStillNeedsTheButton() async {
+    let ledger = FakeLedger()
+    model.offerFirstRunNotice(ledger: ledger, hostName: nil)
+    await open()
+    model.perform(.move(.next))
+    // Hidden for this open: Enter now acts on the cards again.
+    #expect(model.handle(ShelfKeyPress(.enter)))
+    #expect(recorder.actions == [.paste(1)])
+    #expect(ledger.writes == 0)
   }
 
   @Test func aHostActionOrQuickNoteSendsNothingWhileTheNoticeShows() async {

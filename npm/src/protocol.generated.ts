@@ -222,8 +222,9 @@ export interface ActionsSetMessage {
   /** Request id chosen by the host, unique while the request is open. */
   id: string;
   /**
-   * Every host action, in the order the notch lists them. Empty: none. Ids
-   * must be unique and not empty, and every label must have text.
+   * Every host action, in the order the notch lists them. Empty: none. At
+   * most 12. Ids must be unique and not empty, and every label must have
+   * text (limits in HostAction).
    */
   actions: HostAction[];
 }
@@ -273,11 +274,14 @@ export function decodeActionsMessage(value: unknown, path = "$"): ActionsMessage
  */
 export interface HostAction {
   /**
-   * Comes back as actionId in event.action. Not empty, unique among the
-   * host's actions.
+   * Comes back as actionId in event.action. Not empty, at most 100
+   * characters, unique among the host's actions.
    */
   id: string;
-  /** The text the notch shows, for example Send to chat. Not empty. */
+  /**
+   * The text the notch shows, for example Send to chat. Not empty, at most
+   * 40 characters.
+   */
   label: string;
   /**
    * The clip kinds the action shows on; any shows it on every clip. Empty:
