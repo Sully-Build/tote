@@ -54,6 +54,7 @@ extension ClipStore {
               """,
             arguments: [clip.id, Self.fileURLType.rawValue, fileNameLimit])
           item.fileNames = urls.compactMap(Self.fileName(fromURLData:))
+          item.firstFileURL = urls.lazy.compactMap(Self.fileURL(fromURLData:)).first
           item.fileCount =
             try Int.fetchOne(
               db,
@@ -99,6 +100,16 @@ extension ClipStore {
       }
     }
     return result
+  }
+
+  /// `file:///Users/ana/Report%20Final.pdf` as a URL; `nil` for anything
+  /// that is not a file URL (only a file has a picture to make).
+  static func fileURL(fromURLData data: Data) -> URL? {
+    guard let text = String(data: data.prefix(4_096), encoding: .utf8),
+      let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+      url.isFileURL, !url.path.isEmpty
+    else { return nil }
+    return url
   }
 
   /// `file:///Users/ana/Report%20Final.pdf` gives `Report Final.pdf`.

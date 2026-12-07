@@ -96,31 +96,39 @@ public struct ShelfTheme: Sendable {
   func thumbnail(for image: ShelfImage) -> NSImage?
 }
 
-/// What the shelf views need from outside: the look, the two readers, and
+/// What the shelf views need from outside: the look, the readers, and
 /// drag-out.
 public struct ShelfResources {
   public var theme: ShelfTheme
   public var icons: any ShelfAppIcons
   public var thumbnails: any ShelfThumbnails
+  /// Pictures of files for file cards (item R8). `nil`: file cards show
+  /// the plain icon.
+  public var filePictures: FilePictures?
   /// Drags cards into other apps (S13). `nil`: cards do not drag.
   public var drag: ShelfDrag?
 
   public init(
     theme: ShelfTheme = ShelfTheme(), icons: any ShelfAppIcons,
-    thumbnails: any ShelfThumbnails, drag: ShelfDrag? = nil
+    thumbnails: any ShelfThumbnails, filePictures: FilePictures? = nil, drag: ShelfDrag? = nil
   ) {
     self.theme = theme
     self.icons = icons
     self.thumbnails = thumbnails
+    self.filePictures = filePictures
     self.drag = drag
   }
 
-  /// The real readers, and drag-out when a drag source is given.
+  /// The real readers, and drag-out when a drag source is given. Image
+  /// card and file card pictures share one cache, so together they stay
+  /// inside the S18 budget.
   @MainActor public static func live(
     theme: ShelfTheme = ShelfTheme(), dragSource: (any DragSource)? = nil
   ) -> ShelfResources {
-    ShelfResources(
-      theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails(),
+    let cache = PictureCache()
+    return ShelfResources(
+      theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails(cache: cache),
+      filePictures: FilePictures(maker: QuickLookFilePictures(), cache: cache),
       drag: dragSource.map { ShelfDrag(source: $0) })
   }
 }
@@ -151,21 +159,21 @@ public struct ShelfResources {
 @MainActor public final class ImageIOThumbnails: ShelfThumbnails {
   /// Twice the card width, for Retina screens.
   public static let maxPixelSize = 520
-  /// Bitmap bytes the cache keeps (S18). By count alone, 200 screenshot
-  /// thumbnails were about 135 MB, most of the helper's memory, kept while
-  /// the shelf is closed. 48 MB is about 70 of them: more than the expanded
-  /// grid shows at once.
-  public static let cacheByteLimit = 48 * 1_024 * 1_024
+  /// Bitmap bytes the cache keeps (S18), shared with the file cards'
+  /// pictures (item R8): `PictureCache.byteLimit`.
+  public static let cacheByteLimit = PictureCache.byteLimit
   /// Keyed by `NSURL` or by `NSData`, whose equality compares every byte,
-  /// so two small inline images never share a picture.
-  private let cache = NSCache<NSObject, NSImage>()
+  /// so two small inline images never share a picture. File pictures use
+  /// string keys, so the two never meet.
+  /// Readable so a test can check the live shelf shares it with the file
+  /// cards (item R8).
+  let cache: PictureCache
 
-  public init() {
-    cache.countLimit = 200
-    cache.totalCostLimit = Self.cacheByteLimit
+  public init(cache: PictureCache = PictureCache()) {
+    self.cache = cache
   }
 
-  var cacheByteLimitInForce: Int { cache.totalCostLimit }
+  var cacheByteLimitInForce: Int { cache.byteLimitInForce }
 
   /// What one picture costs the cache: its decoded bytes.
   static func cost(of image: CGImage) -> Int {
@@ -178,11 +186,11 @@ public struct ShelfResources {
     switch image {
     case .file(let url):
       key = url as NSURL
-      if let cached = cache.object(forKey: key) { return cached }
+      if let cached = cache.object(forKey: key) as? NSImage { return cached }
       source = CGImageSourceCreateWithURL(url as CFURL, nil)
     case .data(let data):
       key = data as NSData
-      if let cached = cache.object(forKey: key) { return cached }
+      if let cached = cache.object(forKey: key) as? NSImage { return cached }
       source = CGImageSourceCreateWithData(data as CFData, nil)
     }
     let options: [CFString: Any] = [

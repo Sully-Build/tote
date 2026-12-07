@@ -33,6 +33,13 @@ struct ShelfCardView: View {
   /// The fade under the row's backing on those cards.
   static let rowBottomFade: CGFloat = 10
 
+  /// Bumped when the file picture request answers, so the card draws the
+  /// answer. The picture itself stays in the shared cache (S18 budget),
+  /// not in view state.
+  @State private var filePictureAnswers = 0
+
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
     RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
@@ -43,13 +50,26 @@ struct ShelfCardView: View {
       content
         .frame(width: theme.cardSize.width, height: theme.cardSize.height)
         .clipped()
-      if isFullBleed {
+      if hasFilePicture {
+        // A document page is mostly white: a stronger fade keeps the name
+        // and age readable on it (R8 UI review 1). File pictures only, so
+        // image and colour cards keep their look.
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0.4),
+            .init(color: .black.opacity(0.6), location: 0.72),
+            .init(color: .black.opacity(0.85), location: 1),
+          ], startPoint: .top, endPoint: .bottom)
+      } else if isFullBleed {
         // Keeps white text readable on a pale colour or a bright photo.
         LinearGradient(
           colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
       }
       footer
     }
+    // The file picture fades in when it arrives, instead of replacing the
+    // plain icon in one frame. No fade with Reduce Motion.
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: filePictureAnswers)
     .frame(width: theme.cardSize.width, height: theme.cardSize.height)
     .clipShape(shape)
     .overlay(alignment: .topTrailing) { corner }
@@ -58,13 +78,37 @@ struct ShelfCardView: View {
         isSelected ? theme.outline : Color.white.opacity(0.08), lineWidth: isSelected ? 2.5 : 1)
     }
     .contentShape(shape)
+    // Item R8: the first file's picture, off the main actor and under a
+    // time limit. SwiftUI cancels this when the card leaves the screen
+    // (scrolled away, shelf closed), which cancels the Quick Look request.
+    .task(id: card.firstFileURL) {
+      guard let url = card.firstFileURL, let pictures = resources.filePictures else { return }
+      if await pictures.load(url, size: .card, clipID: card.id) != nil {
+        filePictureAnswers += 1
+      }
+    }
   }
 
   private var isFullBleed: Bool {
     switch card.content {
     case .color(.some), .image(.some): true
+    case .files(let count): fileLook(count: count).isFullBleed
     default: false
     }
+  }
+
+  /// A file card that shows its file's content full-bleed.
+  private var hasFilePicture: Bool {
+    guard case .files(let count) = card.content else { return false }
+    return fileLook(count: count).isFullBleed
+  }
+
+  /// What a file card draws (`FileCardLook`, ToteCore): the last answer
+  /// for its first file, at once from the cache, or the plain icon.
+  private func fileLook(count: Int) -> FileCardLook {
+    _ = filePictureAnswers
+    let outcome = card.firstFileURL.flatMap { resources.filePictures?.current($0, size: .card) }
+    return FileCardLook(fileCount: count, outcome: outcome)
   }
 
   // MARK: content
@@ -113,7 +157,104 @@ struct ShelfCardView: View {
     case .image(nil):
       symbol("photo")
     case .files(let count):
-      symbol(count > 1 ? "doc.on.doc" : "doc", caption: card.caption)
+      let look = fileLook(count: count)
+      switch look.face {
+      case .symbol(let name):
+        symbol(name, caption: card.caption)
+      case .icon(let icon):
+        fileIcon(icon, caption: card.caption)
+      case .picture(let picture):
+        filePicture(picture, stack: look.showsStack)
+      }
+    }
+  }
+
+  /// Stack sign geometry (item R8): two card edges peek above the picture.
+  enum Stack {
+    /// Where the picture starts, below the two edges.
+    static let pictureTop: CGFloat = 10
+    /// Each edge shows this much above the one in front of it.
+    static let step: CGFloat = 5
+    /// Each edge is this much narrower on each side than the one in front.
+    static let inset: CGFloat = 11
+  }
+
+  /// A file's picture, full-bleed like an image card. A stack starts a
+  /// little lower, under two card edges, with its count in a capsule: the
+  /// "12 files" the plain look writes under its icon.
+  private func filePicture(_ picture: CGImage, stack: Bool) -> some View {
+    ZStack(alignment: .top) {
+      Self.surface
+      if stack {
+        stackEdge(level: 2, white: 0.3)
+        stackEdge(level: 1, white: 0.45)
+      }
+      Image(decorative: picture, scale: 2)
+        .resizable()
+        .aspectRatio(contentMode: .fill)
+        // Top first: a document's heading and title, not its middle.
+        .frame(
+          width: theme.cardSize.width,
+          height: theme.cardSize.height - (stack ? Stack.pictureTop : 0), alignment: .top
+        )
+        .clipped()
+        .clipShape(
+          UnevenRoundedRectangle(
+            topLeadingRadius: stack ? theme.cardRadius - 2 : 0,
+            topTrailingRadius: stack ? theme.cardRadius - 2 : 0, style: .continuous)
+        )
+        .padding(.top, stack ? Stack.pictureTop : 0)
+    }
+    .overlay(alignment: .topLeading) {
+      // Hidden under the hover row's buttons, which can span a narrow card;
+      // the edges still say it is a stack.
+      if stack, !showsButtons, let caption = card.caption {
+        HStack(spacing: 4) {
+          Image(systemName: "square.stack.fill")
+            .font(.system(size: 9.5, weight: .semibold))
+          Text(caption)
+            .font(theme.font(size: 11, weight: .semibold))
+            .lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .frame(height: 20)
+        .background(.black.opacity(0.55), in: Capsule())
+        .padding(.top, Stack.pictureTop + 8)
+        .padding(.leading, 8)
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+
+  /// One card edge behind a stack's picture. Level 1 is just behind it.
+  private func stackEdge(level: CGFloat, white: CGFloat) -> some View {
+    RoundedRectangle(cornerRadius: theme.cardRadius - 2 - level * 2, style: .continuous)
+      .fill(Color(white: white))
+      .frame(
+        width: theme.cardSize.width - 2 * level * Stack.inset,
+        height: theme.cardRadius * 2
+      )
+      .padding(.top, Stack.pictureTop - level * Stack.step)
+  }
+
+  /// A folder's Finder icon, or the icon of a type Quick Look cannot draw:
+  /// the plain look's layout with the real icon in place of the symbol.
+  private func fileIcon(_ icon: CGImage, caption: String?) -> some View {
+    ZStack {
+      Self.surface
+      VStack(spacing: 6) {
+        Image(decorative: icon, scale: 2)
+          .resizable()
+          .aspectRatio(contentMode: .fit)
+          .frame(width: 64, height: 64)
+        if let caption {
+          Text(caption)
+            .font(theme.font(size: 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.6))
+        }
+      }
+      .padding(.bottom, 24)
     }
   }
 

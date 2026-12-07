@@ -43,8 +43,10 @@ public enum PreviewBody: Sendable, Equatable {
   case color(ShelfColor?)
   /// The picture (`nil` when there is none to show) and the text OCR found.
   case image(CGImage?, text: String?)
-  /// The listed names, and "and 12 more" when the copy holds more.
-  case files(names: [String], more: String?)
+  /// The listed names, and "and 12 more" when the copy holds more. Above
+  /// them, the picture of the first file (item R8) once Quick Look made
+  /// one; `nil` while it loads and when there is none (a missing file).
+  case files(names: [String], more: String?, picture: FilePicture? = nil)
 }
 
 /// Everything the preview panel draws (BUILD_PLAN S11, DESIGN.md section
@@ -66,8 +68,10 @@ public struct ShelfPreview: Sendable, Equatable, Identifiable {
   /// pick never acts on a guess.
   public let canMoveToCategory: Bool
 
+  /// `filePicture` is the answer for a file clip's first file (item R8).
   public init(
-    card: ShelfCard, detail: ClipPreviewDetail?, failed: Bool, categories: [ClipCategory]
+    card: ShelfCard, detail: ClipPreviewDetail?, failed: Bool, categories: [ClipCategory],
+    filePicture: FilePictureOutcome? = nil
   ) {
     id = card.id
     kind = card.kind
@@ -156,9 +160,12 @@ public struct ShelfPreview: Sendable, Equatable, Identifiable {
       let capped = detail.fileCount > PreviewLimits.fileCountCap
       let count = capped ? PreviewLimits.fileCountCap : detail.fileCount
       let rest = count - detail.fileNames.count
+      var picture: FilePicture?
+      if case .picture(let made) = filePicture { picture = made }
       body = .files(
         names: detail.fileNames,
-        more: rest > 0 ? "and \(Self.number(rest))\(capped ? "+" : "") more" : nil)
+        more: rest > 0 ? "and \(Self.number(rest))\(capped ? "+" : "") more" : nil,
+        picture: picture)
       details =
         [
           PreviewDetailRow(label: "Files", value: Self.number(count) + (capped ? "+" : "")),

@@ -12,11 +12,19 @@ import Observation
   /// Called after the clip moved in or out of a category, so the shelf can
   /// load again (a shelf filtered by that category changes).
   @ObservationIgnored var onCategoriesChanged: (@MainActor () -> Void)?
+  /// Makes the picture of a file clip's first file (item R8). `nil`: the
+  /// panel lists the names only.
+  @ObservationIgnored var filePictures: FilePictures?
 
   @ObservationIgnored private let source: (any ClipPreviewSource)?
   @ObservationIgnored private var card: ShelfCard?
   @ObservationIgnored private var detail: ClipPreviewDetail?
   @ObservationIgnored private var failed = false
+  @ObservationIgnored private var filePicture: FilePictureOutcome?
+  /// The picture request of the clip shown. Cancelled when the panel moves
+  /// to another clip or closes, so arrowing through 50 file cards does not
+  /// leave 50 Quick Look requests running.
+  @ObservationIgnored private var pictureTask: Task<Void, Never>?
   @ObservationIgnored private var categories: [ClipCategory] = []
   /// Bumped whenever the panel moves to another clip or closes. A load
   /// that answers after that is dropped, so arrowing quickly through cards
@@ -39,6 +47,7 @@ import Observation
       self.card = nil
       detail = nil
       failed = false
+      dropPicture()
       state = nil
       return
     }
@@ -48,7 +57,9 @@ import Observation
       generation += 1
       detail = nil
       failed = false
+      dropPicture()
       load(card.id)
+      loadPicture(card)
     }
     rebuild()
   }
@@ -100,18 +111,41 @@ import Observation
     }
   }
 
-  private func rebuild() {
-    state = card.map {
-      ShelfPreview(card: $0, detail: detail, failed: failed, categories: categories)
+  /// The larger picture of the first file, made while the panel shows
+  /// this clip (item R8).
+  private func loadPicture(_ card: ShelfCard) {
+    guard let filePictures, let url = card.firstFileURL else { return }
+    let generation = generation
+    pictureTask = run {
+      let outcome = await filePictures.load(url, size: .preview, clipID: card.id)
+      guard generation == self.generation, let outcome else { return }
+      self.filePicture = outcome
+      self.rebuild()
     }
   }
 
-  private func run(_ work: @escaping @MainActor () async -> Void) {
+  private func dropPicture() {
+    pictureTask?.cancel()
+    pictureTask = nil
+    filePicture = nil
+  }
+
+  private func rebuild() {
+    state = card.map {
+      ShelfPreview(
+        card: $0, detail: detail, failed: failed, categories: categories, filePicture: filePicture)
+    }
+  }
+
+  @discardableResult
+  private func run(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
     let id = nextTaskID
     nextTaskID += 1
-    tasks[id] = Task { @MainActor in
+    let task = Task { @MainActor in
       await work()
       self.tasks[id] = nil
     }
+    tasks[id] = task
+    return task
   }
 }

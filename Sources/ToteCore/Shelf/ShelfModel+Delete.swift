@@ -101,6 +101,9 @@ extension ShelfModel {
     }
     deletedIDs.insert(id)
     show(items.filter { $0.clip.id != id }, next: next, keepSelection: true)
+    // Its file pictures leave the memory cache now, not when the cache
+    // happens to evict them (R8 closes R6's open point for file cards).
+    filePictures?.forget(clipID: id)
 
     let deletion = Task { () -> DeletedClip? in try? await deleter.delete(clipID: id) }
     let timer = scheduler.schedule(after: Self.undoWindow) { [weak self] in self?.finishUndo() }

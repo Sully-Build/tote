@@ -119,6 +119,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public var hostActions: [ShelfHostAction] = []
   /// The host's look (S16, DESIGN.md decision 25).
   public var theme: HostTheme = .tote
+  /// Pictures of files for the file cards and the preview (item R8). The
+  /// window controller passes the views' own, so a delete can drop a
+  /// clip's pictures from the cache the cards draw from. `nil`: file cards
+  /// show the plain icon.
+  @ObservationIgnored public var filePictures: FilePictures? {
+    didSet { preview.filePictures = filePictures }
+  }
   /// The one-time notice, while it shows (S16). The card area shows it
   /// instead of the cards.
   public var notice: ShelfNotice? { noticeHiddenThisOpen ? nil : pendingNotice }
