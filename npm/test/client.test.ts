@@ -683,11 +683,7 @@ test("a clear the helper refuses rejects with its code", async () => {
 test("an answer of the wrong kind rejects the request and is reported", async () => {
   const tote = start(dataDirWith({ answerGetWithPasteboardAccess: true }));
   await running(tote);
-  const error = next(
-    tote,
-    "error",
-    (event) => event.code === "badHelperOutput",
-  );
+  const error = next(tote, "error", (event) => event.code === "badHelperOutput");
   await assert.rejects(tote.getSettings(), { code: "badHelperOutput" });
   assert.match((await error).message, /pasteboard\.access/);
 });
@@ -835,11 +831,7 @@ test("relays a picked image as its exported path", async () => {
     kind: "image",
     paths: ["/data/exports/clip-7.png"],
   };
-  const line = JSON.stringify({
-    type: "event.action",
-    actionId: "quick-note",
-    clip,
-  });
+  const line = JSON.stringify({ type: "event.action", actionId: "quick-note", clip });
   const tote = start(dataDirWith({ afterActions: [line] }), {
     actions: hostActions,
   });

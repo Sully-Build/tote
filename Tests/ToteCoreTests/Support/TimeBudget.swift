@@ -68,9 +68,10 @@ func expectWithinBudget<T>(
 /// actor with its own executor, such as the main actor, still runs there
 /// and is not counted. Unstructured tasks (`Task {}`, `Task.detached`) and
 /// dispatch work started in the body do not follow the executor preference
-/// and are not counted either; only the hang limit sees them. Child tasks run one at a time on that one thread, so
-/// a body must not block a thread to wait for its own child task (it would
-/// hang until the `check.sh` step limit).
+/// and are not counted either; only the hang limit sees them. Child tasks
+/// run one at a time on that one thread, so a body must not block a thread
+/// to wait for its own child task (it would hang until the `check.sh` step
+/// limit).
 @discardableResult
 func expectWithinBudget<T, Failure: Error>(
   _ budget: Duration,
