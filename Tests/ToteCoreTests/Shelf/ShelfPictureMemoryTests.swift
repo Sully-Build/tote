@@ -11,9 +11,12 @@ final class FakeMemoryRelief: MemoryRelief {
   var calls: Int { threads.withLock { $0.count } }
   /// For each call, whether it ran on the main thread.
   var onMainThread: [Bool] { threads.withLock { $0 } }
+  /// Counts calls, for a wait with no clock (ENV-8).
+  let called = CountSignal()
   func relieve() {
     let main = Thread.isMainThread
     threads.withLock { $0.append(main) }
+    called.add()
   }
 }
 
@@ -23,7 +26,7 @@ final class FakeMemoryRelief: MemoryRelief {
 /// freed pages back a moment later. In the R14 benchmark the picture cache
 /// held 28 MB of thumbnails and 19 MB of file pictures while closed.
 /// Checked by what stays in the cache and its bytes, not by time.
-@MainActor @Suite struct ShelfPictureMemoryTests {
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ShelfPictureMemoryTests {
   typealias F = FilePictureFixtures
 
   /// Clip ids 1...30 (1 the newest): every 3rd an image, the one after it
@@ -159,11 +162,9 @@ final class FakeMemoryRelief: MemoryRelief {
     memory.notchClosed(firstCards: [])
     scheduler.advance(by: ShelfPictureMemory.reliefDelay)
 
-    // A count check with a hang limit (ENV-4), not a time check.
-    let deadline = ContinuousClock.now + .seconds(10)
-    while relief.calls == 0 && ContinuousClock.now < deadline {
-      try? await Task.sleep(for: .milliseconds(2))
-    }
+    // A count wait (ENV-4, ENV-8): no clock; the suite's time limit is the
+    // hang limit.
+    await relief.called.wait(until: 1)
     #expect(relief.calls == 1)
     #expect(relief.onMainThread == [false])
   }
