@@ -148,7 +148,7 @@ its own.
 | `skipSecrets` | boolean | Tote's own secret checks: a copy, drop or text capture whose text looks like a card number, a private key, an API key or token, or a `.env` password is not stored. Absent or `true`: on. `false`: off. Copies an app marks private (concealed, transient or auto-generated types) and password manager copies are never stored, whatever this says. |
 | `clickAction` | `paste`, `copy` | What a click on a card does. |
 | `screens` | a list of `{ screenId, mode }` | Per screen: `notch`, `pill` or `off`. `screenId` is the display UUID. A screen that is not listed shows the notch if it has one, else a pill. |
-| `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Ctrl+Cmd+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. A shortcut left out of the object is off. Each one must hold Command, Control or Option. |
+| `shortcuts` | `{ openNotch, pasteRecent }` | Absent: Cmd+Shift+V opens the notch, and Ctrl+Cmd+1 to 0 paste the last 10 clips. Your own `openNotch` replaces Cmd+Shift+V. The open shortcut only opens; it never closes the notch. A shortcut left out of the object is off. Each one must hold Command, Control or Option. While Tote runs, Cmd+Shift+V no longer does "Paste and Match Style" in apps that use it (Slack, Google Docs and many web apps). |
 | `screenshotHistory` | boolean | Stores each screenshot that macOS saves to its screenshot folder. Off by default: that folder is often the Desktop, and macOS can ask the user for access to it. |
 | `theme` | `{ accent, fontFamily, cornerRadius }` | Your app's look in the notch: an accent `#rrggbb`, an installed font family, a card radius of 0 to 32 pt. |
 

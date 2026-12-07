@@ -129,7 +129,8 @@ import ToteCore
     if running { rebuild() }
   }
 
-  /// The open shortcut (S8 registers Ctrl+Cmd+V and calls this).
+  /// The open shortcut (S8 registers it, Cmd+Shift+V by default, and calls
+  /// this).
   public func openFromShortcut() {
     model.openFromShortcut(pointerAt: NSEvent.mouseLocation)
   }

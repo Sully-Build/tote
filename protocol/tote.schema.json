@@ -376,7 +376,7 @@
         },
         "shortcuts": {
           "$ref": "#/$defs/Shortcuts",
-          "description": "Tote's global shortcuts. Absent: the defaults (Ctrl+Cmd+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10 clips)."
+          "description": "Tote's global shortcuts. Absent: the defaults (Cmd+Shift+V opens the notch, Ctrl+Cmd+1 to 0 paste the last 10 clips)."
         },
         "screenshotHistory": {
           "type": "boolean",

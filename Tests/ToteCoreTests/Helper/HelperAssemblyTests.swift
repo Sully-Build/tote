@@ -445,7 +445,7 @@ import Testing
     copy("newest")
 
     registrar.press(HotkeyControllerTests.ctrlCmdDigit(0x12))  // 1: the newest
-    registrar.press(HotkeyControllerTests.ctrlCmdV)
+    registrar.press(HotkeyControllerTests.cmdShiftV)  // the default open shortcut
 
     #expect(paste.log.writes == [PasteRecentTests.written("newest")])
     #expect(notch.closes == 1)

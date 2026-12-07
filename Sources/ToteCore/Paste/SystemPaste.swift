@@ -25,8 +25,9 @@ extension SystemPasteboard: PasteboardWriter {}
       let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
     else { return }
     // Command only, set on the event itself: the user may still be holding
-    // Ctrl+Cmd from a Ctrl+Cmd+digit shortcut, and Ctrl+Cmd+V would open
-    // the notch instead of pasting.
+    // Ctrl+Cmd from a Ctrl+Cmd+digit shortcut (or Shift), and a V with those
+    // keys could match the open shortcut (Cmd+Shift+V by default, or one the
+    // host set) and open the notch instead of pasting.
     down.flags = .maskCommand
     up.flags = .maskCommand
     down.post(tap: .cgSessionEventTap)
