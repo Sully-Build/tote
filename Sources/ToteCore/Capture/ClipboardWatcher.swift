@@ -52,33 +52,58 @@ import Foundation
     timer = nil
   }
 
+  /// Checks the pasteboard once. Reads content only when `changeCount` has
+  /// moved, and handles each change exactly once: a change that could not be
+  /// read is not tried again, because a denied or unanswered read would block
+  /// the main thread again on every poll.
   @discardableResult public func poll() -> CaptureOutcome {
     let count = pasteboard.changeCount
     guard count != lastChangeCount else { return .unchanged }
     lastChangeCount = count
-    let types = pasteboard.itemTypes() ?? []
+    let outcome = read(changeCount: count)
+    switch outcome {
+    case .captured(let copy): sink.didCapture(copy)
+    case .skipped(let reason): sink.didSkip(reason, changeCount: count)
+    case .unchanged: break
+    }
+    return outcome
+  }
+
+  private func read(changeCount count: Int) -> CaptureOutcome {
+    let started = clock.uptime()
+    guard let types = pasteboard.itemTypes() else { return .skipped(.unreadable) }
+    let allTypes = types.flatMap(\.self)
+    if allTypes.isEmpty { return .skipped(.empty) }
     // Decide on the type list alone, before any content is read: a skipped
     // copy's content must never reach Tote's memory (AGENTS.md rule 6), and
     // reading it could make the copying app render it for nothing.
-    if let reason = skipReason(forTypes: types.flatMap(\.self)) {
-      sink.didSkip(reason, changeCount: count)
-      return .skipped(reason)
-    }
+    if let reason = skipReason(forTypes: allTypes) { return .skipped(reason) }
+
     var items: [CapturedCopy.Item] = []
     for (index, itemTypes) in types.enumerated() {
-      var representations: [CapturedCopy.Representation] = []
+      var item = CapturedCopy.Item(representations: [])
       for type in itemTypes {
+        // A pasteboard read cannot be cut short on the main thread (an
+        // unanswered read blocks about 60 s), so the limit is checked before
+        // each read: one slow read can pass it, but no read starts after it.
+        // The whole copy is dropped, so a half-read copy is never stored.
+        if clock.uptime() - started >= configuration.readTimeLimit {
+          return .skipped(.readTimedOut)
+        }
         if let data = pasteboard.data(forType: type, itemAt: index) {
-          representations.append(.init(type: type, data: data))
+          item.representations.append(.init(type: type, data: data))
+        } else {
+          item.missingTypes.append(type)
         }
       }
-      items.append(.init(representations: representations))
+      if !item.representations.isEmpty { items.append(item) }
     }
-    let copy = CapturedCopy(
-      changeCount: count, capturedAt: clock.now(), sourceApp: sourceApp(of: items),
-      items: items)
-    sink.didCapture(copy)
-    return .captured(copy)
+    // `nil` for every type is access denied or no answer, not an empty copy.
+    if items.isEmpty { return .skipped(.unreadable) }
+    return .captured(
+      CapturedCopy(
+        changeCount: count, capturedAt: clock.now(), sourceApp: sourceApp(of: items),
+        items: items))
   }
 
   private func skipReason(forTypes types: [PasteboardType]) -> CaptureSkipReason? {

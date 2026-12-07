@@ -14,10 +14,11 @@ import Foundation
 
   /// When true, `itemTypes()` returns `nil` (denied or not answered).
   var denyTypes = false
+  /// Called before the type list returns, for example to move a fake clock.
+  var onTypesRead: (@MainActor () -> Void)?
   /// Called before each data read returns, for example to move a fake clock.
   var onDataRead: (@MainActor (PasteboardType) -> Void)?
 
-  private(set) var changeCountReads = 0
   private(set) var typeReads = 0
   private(set) var dataReads: [PasteboardType] = []
 
@@ -31,6 +32,7 @@ import Foundation
 
   func itemTypes() -> [[PasteboardType]]? {
     typeReads += 1
+    onTypesRead?()
     if denyTypes { return nil }
     return items.map { $0.map(\.0) }
   }

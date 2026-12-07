@@ -209,4 +209,100 @@ private let notes = SourceApp(bundleID: "com.apple.Notes", name: "Notes")
     }
     #expect(copy.sourceApp == nil)
   }
+
+  // MARK: nil is "denied or not answered", never "empty"
+
+  @Test func aDeniedTypeListIsUnreadableAndNotRetried() {
+    let watcher = makeWatcher()
+    pasteboard.denyTypes = true
+    pasteboard.copy([(.plainText, Data(utf8: "x"))])
+
+    #expect(watcher.poll() == .skipped(.unreadable))
+    #expect(pasteboard.dataReads.isEmpty)
+    for _ in 0..<3 { #expect(watcher.poll() == .unchanged) }
+    #expect(pasteboard.typeReads == 1)
+    #expect(sink.captured.isEmpty)
+    #expect(sink.skipped.map(\.reason) == [.unreadable])
+  }
+
+  @Test func aCopyWhoseEveryTypeReadsNilIsUnreadableAndNotRetried() {
+    let watcher = makeWatcher()
+    pasteboard.copy([(.plainText, nil), (.html, nil)])
+
+    #expect(watcher.poll() == .skipped(.unreadable))
+    #expect(watcher.poll() == .unchanged)
+    #expect(pasteboard.dataReads == [.plainText, .html])
+    #expect(sink.captured.isEmpty)
+  }
+
+  @Test func aTypeThatReadsNilIsLeftOutAndListedAsMissing() {
+    let watcher = makeWatcher()
+    pasteboard.copy([(.rtf, nil), (.plainText, Data(utf8: "kept")), (.html, Data())])
+
+    guard case .captured(let copy) = watcher.poll() else {
+      Issue.record("expected a capture")
+      return
+    }
+    #expect(
+      copy.items == [
+        .init(
+          representations: [
+            .init(type: .plainText, data: Data(utf8: "kept")),
+            // Empty data is a real answer, so it is kept.
+            .init(type: .html, data: Data()),
+          ],
+          missingTypes: [.rtf])
+      ])
+  }
+
+  @Test(arguments: [
+    [] as [FakePasteboard.Item],
+    [[]] as [FakePasteboard.Item],
+  ])
+  func aClearedPasteboardIsEmptyNotACopy(items: [FakePasteboard.Item]) {
+    let watcher = makeWatcher()
+    pasteboard.copy(items)
+
+    #expect(watcher.poll() == .skipped(.empty))
+    #expect(pasteboard.dataReads.isEmpty)
+    #expect(sink.captured.isEmpty)
+  }
+
+  // MARK: read time limit
+
+  @Test func readingStopsOnceTheTimeLimitHasPassed() {
+    let watcher = makeWatcher()
+    pasteboard.onDataRead = { _ in clock.elapsed += .milliseconds(1500) }
+    pasteboard.copy([
+      (.rtf, Data(utf8: "a")), (.html, Data(utf8: "b")), (.plainText, Data(utf8: "c")),
+    ])
+
+    #expect(watcher.poll() == .skipped(.readTimedOut))
+    // Reads 1 and 2 start at 0 s and 1.5 s; read 3 would start at 3 s.
+    #expect(pasteboard.dataReads == [.rtf, .html])
+    #expect(sink.captured.isEmpty)
+    #expect(watcher.poll() == .unchanged)
+  }
+
+  @Test func aSlowTypeListCountsAgainstTheTimeLimit() {
+    let watcher = makeWatcher()
+    pasteboard.onTypesRead = { clock.elapsed += .seconds(60) }
+    pasteboard.copy([(.plainText, Data(utf8: "late"))])
+
+    #expect(watcher.poll() == .skipped(.readTimedOut))
+    #expect(pasteboard.dataReads.isEmpty)
+  }
+
+  @Test func aCopyWhoseReadsAllStartInTimeIsKept() {
+    let watcher = makeWatcher()
+    clock.elapsed = .seconds(100)  // the limit is per copy, not since launch
+    pasteboard.onDataRead = { _ in clock.elapsed += .milliseconds(1500) }
+    pasteboard.copy([(.rtf, Data(utf8: "a")), (.plainText, Data(utf8: "b"))])
+
+    guard case .captured(let copy) = watcher.poll() else {
+      Issue.record("expected a capture")
+      return
+    }
+    #expect(copy.items.first?.representations.map(\.type) == [.rtf, .plainText])
+  }
 }
