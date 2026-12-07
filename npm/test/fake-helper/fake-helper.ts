@@ -21,6 +21,7 @@ import {
   PROTOCOL_VERSION,
   decodeHostMessage,
   type HelperMessage,
+  type HostAction,
   type PasteboardAccessMessage,
   type Settings,
   type Status,
@@ -66,6 +67,12 @@ export interface FakeScenario {
   refusePasteboardRequest?: boolean;
   /** Answer settings.get with a pasteboard.access message (a helper bug). */
   answerGetWithPasteboardAccess?: boolean;
+  /** Answer settings.get with an actions message (a helper bug). */
+  answerGetWithActions?: boolean;
+  /** Answer actions.set with event.error badMessage, as the real helper does for a bad list. */
+  refuseActions?: boolean;
+  /** Raw lines written after each actions.set answer (for example the user's pick). */
+  afterActions?: string[];
 }
 
 export interface FakeLogEntry {
@@ -78,6 +85,8 @@ export interface FakeLogEntry {
   id?: string;
   /** For a received settings.set: the settings it carried. */
   settings?: Settings;
+  /** For a received actions.set: the actions it carried. */
+  actions?: HostAction[];
 }
 
 const args = process.argv.slice(2);
@@ -112,6 +121,7 @@ function write(message: HelperMessage | string): void {
 
 log({ event: "start", args, pid: process.pid, at: Date.now() });
 
+let actions: HostAction[] = [];
 let settings: Settings = {
   paused: false,
   retention: "days30",
@@ -192,6 +202,7 @@ function handle(line: string): void {
     type: message.type,
     id: message.id,
     ...(message.type === "settings.set" ? { settings: message.settings } : {}),
+    ...(message.type === "actions.set" ? { actions: message.actions } : {}),
   });
   if (scenario.exitOnRequest) process.exit(1);
   if (scenario.ignoreRequests) return;
@@ -199,6 +210,10 @@ function handle(line: string): void {
     case "settings.get":
       if (scenario.answerGetWithPasteboardAccess) {
         write({ type: "pasteboard.access", replyTo: message.id, ...defaultPasteboardAnswer });
+        break;
+      }
+      if (scenario.answerGetWithActions) {
+        write({ type: "actions", replyTo: message.id, actions });
         break;
       }
       write({ type: "settings", replyTo: message.id, settings });
@@ -219,6 +234,20 @@ function handle(line: string): void {
       settings = message.settings;
       write({ type: "settings", replyTo: message.id, settings });
       for (const extra of scenario.afterSet ?? []) write(extra);
+      break;
+    case "actions.set":
+      if (scenario.refuseActions) {
+        write({
+          type: "event.error",
+          code: "badMessage",
+          message: "fake: actions refused",
+          replyTo: message.id,
+        });
+        break;
+      }
+      actions = message.actions;
+      write({ type: "actions", replyTo: message.id, actions });
+      for (const extra of scenario.afterActions ?? []) write(extra);
       break;
     case "pasteboard.requestAccess": {
       if (scenario.refusePasteboardRequest) {

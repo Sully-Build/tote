@@ -11,7 +11,6 @@ import {
 export { ToteError } from "./client.ts";
 export type {
   ActionEvent,
-  HostAction,
   PasteboardAccessAnswer,
   StartToteOptions,
   Tote,
@@ -27,6 +26,8 @@ export type {
   Clip,
   ClipKind,
   ErrorCode,
+  HostAction,
+  HostActionType,
   NotchMode,
   PasteboardAccess,
   PasteboardAccessState,
@@ -37,6 +38,7 @@ export type {
   ScreenSetting,
   Settings,
   Status,
+  Theme,
 } from "./protocol.generated.ts";
 
 /**
