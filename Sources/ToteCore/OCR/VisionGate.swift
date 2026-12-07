@@ -57,14 +57,32 @@ public final class VisionGate: Sendable {
   }
 
   private let state = OSAllocatedUnfairLock(initialState: State())
+  /// Test hook: called when a caller finds the gate busy and gets its place
+  /// number, before it joins the queue.
+  private let didIssue: (@Sendable () -> Void)?
   /// Test hook: called when a caller starts to wait.
   private let didQueue: (@Sendable () -> Void)?
 
-  public init() { didQueue = nil }
+  public init() {
+    didIssue = nil
+    didQueue = nil
+  }
 
-  init(didQueue: @escaping @Sendable () -> Void) { self.didQueue = didQueue }
+  init(didQueue: @escaping @Sendable () -> Void) {
+    didIssue = nil
+    self.didQueue = didQueue
+  }
+
+  init(didIssue: @escaping @Sendable () -> Void, didQueue: @escaping @Sendable () -> Void) {
+    self.didIssue = didIssue
+    self.didQueue = didQueue
+  }
 
   /// Runs `body` when no other body of this gate runs.
+  ///
+  /// Never call `run` from inside a body of the same gate: the inner call
+  /// waits for the outer body to end, and the outer body waits for the inner
+  /// call, forever.
   public func run<T>(_ body: () async throws -> T) async throws -> T {
     try await acquire()
     defer { release() }
@@ -83,6 +101,7 @@ public final class VisionGate: Sendable {
       return state.nextID
     }
     guard let id else { return }
+    didIssue?()
 
     try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in

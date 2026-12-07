@@ -114,6 +114,42 @@ import os
     #expect(ran.withLock { $0 } == false)
   }
 
+  /// Cancelled after it got its place number but before it joined the
+  /// queue: it must leave at once, not wait its whole turn (review round 1).
+  /// If it joins the queue anyway (the bug), the queue hook frees the gate,
+  /// so the test ends and fails instead of hanging.
+  @Test func aCallerCancelledBeforeItJoinsTheQueueLeavesAtOnce() async throws {
+    let releaseGate = Signal()
+    let joinedQueue = OSAllocatedUnfairLock(initialState: false)
+    let gate = VisionGate(
+      didIssue: { withUnsafeCurrentTask { $0?.cancel() } },
+      didQueue: {
+        joinedQueue.withLock { $0 = true }
+        releaseGate.fire()
+      })
+    let holding = Signal()
+    let holder = Task {
+      try await gate.run {
+        holding.fire()
+        await releaseGate.wait()
+      }
+    }
+    await holding.wait()
+    let ran = OSAllocatedUnfairLock(initialState: false)
+
+    let caller = Task { try await gate.run { ran.withLock { $0 = true } } }
+
+    await #expect(throws: CancellationError.self) { try await caller.value }
+    #expect(joinedQueue.withLock { $0 } == false)
+    #expect(ran.withLock { $0 } == false)
+    releaseGate.fire()
+    try await holder.value
+    // The gate is free again. (A caller that finds it free gets no place
+    // number, so the hook does not run.)
+    let next = try await gate.run { 1 }
+    #expect(next == 1)
+  }
+
   @Test func aBodyThatThrowsFreesTheGate() async throws {
     struct Broken: Error {}
     let gate = VisionGate()
