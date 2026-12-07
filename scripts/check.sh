@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The one gate (BUILD_PLAN.md, S0). Every slice must pass it before it lands,
-# and CI runs exactly this script, so a green local run means a green CI run.
+# (there is no CI; this local run is the only gate).
 #
 # Usage:  scripts/check.sh            (from any folder or worktree; it checks
 #                                      the checkout it lives in)

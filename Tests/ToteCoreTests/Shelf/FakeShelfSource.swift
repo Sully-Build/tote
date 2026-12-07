@@ -27,6 +27,10 @@ final class FakeShelfSource: ShelfSource {
     var failingDeletes = false
     var holdingDeletes = false
     var heldDeletes: [CheckedContinuation<Void, Never>] = []
+    /// R14b: the picture an image clip's item carries, and a file clip's
+    /// first file.
+    var images: [Clip.ID: ShelfImage] = [:]
+    var firstFiles: [Clip.ID: URL] = [:]
   }
 
   /// A write the shelf asked for, in order (S12).
@@ -66,6 +70,8 @@ final class FakeShelfSource: ShelfSource {
   func add(_ clip: Clip.ID, to category: ClipCategory.ID) {
     state.withLock { _ = $0.members[category, default: []].insert(clip) }
   }
+  func set(image: ShelfImage, for id: Clip.ID) { state.withLock { $0.images[id] = image } }
+  func set(firstFile: URL, for id: Clip.ID) { state.withLock { $0.firstFiles[id] = firstFile } }
   func set(failing: Bool) { state.withLock { $0.failing = failing } }
   func set(failingWrites: Bool) { state.withLock { $0.failingWrites = failingWrites } }
   func set(failingMembers: Bool) { state.withLock { $0.failingMembers = failingMembers } }
@@ -126,10 +132,10 @@ final class FakeShelfSource: ShelfSource {
       }
       if !parked { continuation.resume() }
     }
-    let (clips, failing, members, categories) = state.withLock { state in
+    let (clips, failing, members, categories, images, firstFiles) = state.withLock { state in
       (
         state.clips.filter { Self.matches($0, query, state.members) }, state.failing,
-        state.members, state.categories
+        state.members, state.categories, state.images, state.firstFiles
       )
     }
     if failing { throw Failure() }
@@ -146,9 +152,10 @@ final class FakeShelfSource: ShelfSource {
     return ShelfPage(
       items: slice.map { clip in
         ShelfItem(
-          clip: clip,
+          clip: clip, image: images[clip.id],
           categoryIDs: categories.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
-            .map(\.id).filter { members[$0]?.contains(clip.id) == true })
+            .map(\.id).filter { members[$0]?.contains(clip.id) == true },
+          firstFileURL: firstFiles[clip.id])
       },
       next: hasMore ? slice.last.map(SearchCursor.init(after:)) : nil)
   }

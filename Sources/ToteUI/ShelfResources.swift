@@ -107,29 +107,36 @@ public struct ShelfResources {
   public var filePictures: FilePictures?
   /// Drags cards into other apps (S13). `nil`: cards do not drag.
   public var drag: ShelfDrag?
+  /// Trims the card pictures when the notch closes (R14b). `nil`: they
+  /// stay until the cache lets them go.
+  public var pictureMemory: ShelfPictureMemory?
 
   public init(
     theme: ShelfTheme = ShelfTheme(), icons: any ShelfAppIcons,
-    thumbnails: any ShelfThumbnails, filePictures: FilePictures? = nil, drag: ShelfDrag? = nil
+    thumbnails: any ShelfThumbnails, filePictures: FilePictures? = nil, drag: ShelfDrag? = nil,
+    pictureMemory: ShelfPictureMemory? = nil
   ) {
     self.theme = theme
     self.icons = icons
     self.thumbnails = thumbnails
     self.filePictures = filePictures
     self.drag = drag
+    self.pictureMemory = pictureMemory
   }
 
   /// The real readers, and drag-out when a drag source is given. Image
   /// card and file card pictures share one cache, so together they stay
-  /// inside the S18 budget.
+  /// inside the S18 budget, and it is trimmed when the notch closes
+  /// (R14b).
   @MainActor public static func live(
     theme: ShelfTheme = ShelfTheme(), dragSource: (any DragSource)? = nil
   ) -> ShelfResources {
     let cache = PictureCache()
+    let filePictures = FilePictures(maker: QuickLookFilePictures(), cache: cache)
     return ShelfResources(
       theme: theme, icons: WorkspaceAppIcons(), thumbnails: ImageIOThumbnails(cache: cache),
-      filePictures: FilePictures(maker: QuickLookFilePictures(), cache: cache),
-      drag: dragSource.map { ShelfDrag(source: $0) })
+      filePictures: filePictures, drag: dragSource.map { ShelfDrag(source: $0) },
+      pictureMemory: ShelfPictureMemory(cache: cache, filePictures: filePictures))
   }
 }
 
@@ -181,18 +188,13 @@ public struct ShelfResources {
   }
 
   public func thumbnail(for image: ShelfImage) -> NSImage? {
-    let key: NSObject
-    let source: CGImageSource?
-    switch image {
-    case .file(let url):
-      key = url as NSURL
-      if let cached = cache.object(forKey: key) as? NSImage { return cached }
-      source = CGImageSourceCreateWithURL(url as CFURL, nil)
-    case .data(let data):
-      key = data as NSData
-      if let cached = cache.object(forKey: key) as? NSImage { return cached }
-      source = CGImageSourceCreateWithData(data as CFData, nil)
-    }
+    let key = PictureCache.key(for: image)
+    if let cached = cache.object(forKey: key) as? NSImage { return cached }
+    let source: CGImageSource? =
+      switch image {
+      case .file(let url): CGImageSourceCreateWithURL(url as CFURL, nil)
+      case .data(let data): CGImageSourceCreateWithData(data as CFData, nil)
+      }
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,

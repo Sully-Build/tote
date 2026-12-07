@@ -126,6 +126,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored public var filePictures: FilePictures? {
     didSet { preview.filePictures = filePictures }
   }
+  /// Trims the card pictures when the notch closes (R14b). The window
+  /// controller passes the views' own. `nil`: pictures stay until the
+  /// cache lets them go.
+  @ObservationIgnored public var pictureMemory: ShelfPictureMemory?
   /// The one-time notice, while it shows (S16). The card area shows it
   /// instead of the cards.
   public var notice: ShelfNotice? { noticeHiddenThisOpen ? nil : pendingNotice }
@@ -183,6 +187,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   var next: SearchCursor?
   private var query: SearchQuery?
   private var slots: [Clip.ID: QuickPasteSlot] = [:]
+  /// What the loaded cards were built from, without text
+  /// (`ShelfItem.keptOnShelf`): the card holds the only copy. Never build a
+  /// card from these.
   var items: [ShelfItem] = []
   /// Where each day section starts in `entries`, for the grid's arrows.
   @ObservationIgnored private var sectionStarts: [Int] = []
@@ -236,6 +243,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    pictureMemory?.notchOpened()
     closeCardMenu()
     closeControlMenu()
     hoveredChip = nil
@@ -270,10 +278,14 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     generation += 1
     loadingMore = false
     next = nil
-    guard items.count > Self.pageSize else { return }
-    items.removeSubrange(Self.pageSize...)
-    entries.removeSubrange(Self.pageSize...)
-    followEntries(keepSelection: true)
+    if items.count > Self.pageSize {
+      items.removeSubrange(Self.pageSize...)
+      entries.removeSubrange(Self.pageSize...)
+      followEntries(keepSelection: true)
+    }
+    // R14b: only the first cards' pictures stay while closed.
+    pictureMemory?.notchClosed(
+      firstCards: entries.prefix(ShelfPictureMemory.keptCards).map(\.card))
   }
 
   /// Loads again and keeps the selected card if it is still there. Call it
@@ -397,13 +409,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       known.reserveCapacity(self.items.count)
       for (item, entry) in zip(self.items, entries) { known[item.clip.id] = (item, entry.card) }
     }
-    self.items = items
+    self.items = items.map(\.keptOnShelf)
     self.next = next
     var built = 0
     let entries = Self.entries(
       for: items, slots: slots, now: now(), calendar: calendar,
       reusing: { item, now, slot in
-        guard let old = known[item.clip.id], old.item == item,
+        guard let old = known[item.clip.id], old.item == item.keptOnShelf,
           old.card.shortcut == slot?.label,
           old.card.age == RelativeTime.text(for: item.clip.copiedAt, now: now)
         else {
@@ -428,11 +440,25 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     let lastDay = items.last.map {
       ShelfSectionDay(for: $0.clip.copiedAt, now: now, calendar: calendar)
     }
-    items += added
+    items += added.map(\.keptOnShelf)
     self.next = next
     cardsBuilt += added.count
     entries += Self.entries(
       for: added, after: lastDay, slots: slots, now: now, calendar: calendar)
+    followEntries(keepSelection: true)
+  }
+
+  /// Takes one card off the row (a delete, R6) and keeps every other card
+  /// as it was built: the kept items have no text (R14b), so no card may be
+  /// built from them again. Day headers are worked out again, so the card
+  /// after a deleted first card of its day gets the header.
+  func removeShown(_ id: Clip.ID) {
+    let cards = Dictionary(
+      entries.map { ($0.id, $0.card) }, uniquingKeysWith: { first, _ in first })
+    items.removeAll { $0.clip.id == id }
+    entries = Self.entries(
+      for: items, slots: slots, now: now(), calendar: calendar,
+      reusing: { item, _, _ in cards[item.clip.id] })
     followEntries(keepSelection: true)
   }
 
