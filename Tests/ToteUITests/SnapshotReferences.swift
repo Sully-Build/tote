@@ -12,13 +12,11 @@ import Testing
 /// `__Snapshots__/macOS-<major>/<TestFile>/`, with the same strict match.
 ///
 /// Recording is off unless `TOTE_RECORD_SNAPSHOTS=1` is set. Without it a
-/// missing reference fails and writes nothing, so CI can never pass by
+/// missing reference fails and writes nothing, so a run can never pass by
 /// recording its own references. The library's own `SNAPSHOT_TESTING_RECORD`
 /// is ignored: the mode is always passed in explicitly.
 enum SnapshotReferences {
   static let recordVariable = "TOTE_RECORD_SNAPSHOTS"
-  /// The GitHub workflow that records the set for CI's macOS.
-  static let recordWorkflow = "Record snapshots"
 
   // One strictness for every snapshot. Changing it is a product decision
   // (a looser match hides real layout changes), not a way to pass CI.
@@ -52,8 +50,8 @@ enum SnapshotReferences {
     "\(pathComponent(testName)).\(pathComponent(name)).png"
   }
 
-  /// Only the exact value `1` records, so a stray or misspelt value in CI
-  /// cannot turn recording on.
+  /// Only the exact value `1` records, so a stray or misspelt value in the
+  /// environment cannot turn recording on.
   static func isRecording(_ environment: [String: String]) -> Bool {
     environment[recordVariable] == "1"
   }
@@ -84,9 +82,8 @@ enum SnapshotReferences {
       No \(set) snapshot reference: \(reference.path)
       References are kept per macOS major version (AGENTS.md, testing rules). \
       To record the missing \(set) references, run \
-      `\(recordVariable)=1 swift test --filter ToteUITests` on macOS \(osMajor), \
-      or run the "\(recordWorkflow)" GitHub workflow and unzip its artifact \
-      snapshots-\(set) into Tests/ToteUITests/__Snapshots__/\(set)/. \
+      `\(recordVariable)=1 swift test --filter ToteUITests` on a Mac with \
+      macOS \(osMajor), into Tests/ToteUITests/__Snapshots__/\(set)/. \
       Check the new images before you commit them.
       """
   }
