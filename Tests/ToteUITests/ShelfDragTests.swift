@@ -119,6 +119,74 @@ import os
     #expect(writer.delegate === writer.promise)
   }
 
+  // MARK: the writers' NSPasteboardWriting methods
+
+  /// A private pasteboard, only passed to the writers' methods (AppKit's
+  /// signatures need one). Nothing is written to it, and it is never the
+  /// general pasteboard (the user's clipboard).
+  static func withPrivatePasteboard(_ body: (NSPasteboard) throws -> Void) rethrows {
+    let pasteboard = NSPasteboard(name: .init("build.sully.tote.tests.\(UUID().uuidString)"))
+    defer { pasteboard.releaseGlobally() }
+    try body(pasteboard)
+  }
+
+  static let imagePlan = DragPlan(items: [
+    DragItem(
+      representations: [DragRepresentation(type: png, data: .blob(blobURL))],
+      filePromise: DragFilePromise(fileType: png, fileName: "Image.png", data: .blob(blobURL)))
+  ])
+
+  /// Rule 4 for the largest blobs, and the original types for images: an
+  /// image drags as its data types first (Figma, Slack take those), then
+  /// the file promise (Finder), and the image bytes are promised, not read
+  /// at drag start.
+  @Test func theImageWriterOffersItsDataFirstThenThePromise() throws {
+    let files = FakeDragFiles(contents: [Self.blobURL: Data("png".utf8)])
+    let writer = try #require(
+      ShelfDrag.writers(for: Self.imagePlan, files: files).first as? ShelfFilePromiseWriter)
+    try Self.withPrivatePasteboard { pasteboard in
+      let types = writer.writableTypes(for: pasteboard)
+      #expect(types.first == Self.pb(Self.png))
+      #expect(types.count > 1)
+      // What a plain file promise of the same type offers.
+      let plain = NSFilePromiseProvider(fileType: "public.png", delegate: writer.promise)
+      let promiseTypes = plain.writableTypes(for: pasteboard)
+      #expect(!promiseTypes.isEmpty)
+      #expect(Array(types.dropFirst()) == promiseTypes)
+      #expect(
+        writer.writingOptions(forType: Self.pb(Self.png), pasteboard: pasteboard) == .promised)
+      #expect(files.reads == [])
+      let data = try #require(writer.pasteboardPropertyList(forType: Self.pb(Self.png)) as? Data)
+      #expect(data == Data("png".utf8))
+      #expect(files.reads == [Self.blobURL])
+    }
+  }
+
+  @Test func theDataWriterOffersTheItemsTypesAndPromisesItsBlobs() throws {
+    let files = FakeDragFiles(contents: [Self.blobURL: Data("long text".utf8)])
+    let plan = DragPlan(items: [
+      DragItem(representations: [
+        Self.bytes(Self.rtf, "{\\rtf1 Hi}"),
+        DragRepresentation(type: Self.plain, data: .blob(Self.blobURL)),
+      ])
+    ])
+    let writer = try #require(
+      ShelfDrag.writers(for: plan, files: files).first as? ShelfDragWriter)
+    Self.withPrivatePasteboard { pasteboard in
+      #expect(writer.writableTypes(for: pasteboard) == [Self.pb(Self.rtf), Self.pb(Self.plain)])
+      #expect(writer.writingOptions(forType: Self.pb(Self.rtf), pasteboard: pasteboard) == [])
+      #expect(
+        writer.writingOptions(forType: Self.pb(Self.plain), pasteboard: pasteboard) == .promised)
+      #expect(files.reads == [])
+      #expect(
+        writer.pasteboardPropertyList(forType: Self.pb(Self.rtf)) as? Data
+          == Data("{\\rtf1 Hi}".utf8))
+      #expect(
+        writer.pasteboardPropertyList(forType: Self.pb(Self.plain)) as? Data
+          == Data("long text".utf8))
+    }
+  }
+
   // MARK: file promise
 
   @Test func aPromisedImageFromABlobIsCopied() throws {
@@ -181,6 +249,35 @@ import os
       now: ShelfFixtures.now, slot: nil)
   }
 
+  /// A mouse-dragged event made in the test; never posted.
+  static var dragEvent: NSEvent {
+    NSEvent.mouseEvent(
+      with: .leftMouseDragged, location: CGPoint(x: 100, y: 100), modifierFlags: [],
+      timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+  }
+
+  @Test func withoutAMouseEventNoDragStarts() {
+    let launcher = FakeDragLauncher()
+    let drag = ShelfDrag(
+      source: FakeDragSource(plans: [
+        7: DragPlan(items: [DragItem(representations: [Self.bytes(Self.plain, "x")])])
+      ]), files: FakeDragFiles(), launcher: launcher)
+    #expect(
+      !drag.start(Self.card, grabbedAt: .zero, event: nil, resources: ShelfFixtures.resources))
+    #expect(launcher.launches.isEmpty)
+  }
+
+  @Test func theLauncherGetsTheStartingEvent() {
+    let launcher = FakeDragLauncher()
+    let drag = ShelfDrag(
+      source: FakeDragSource(plans: [
+        7: DragPlan(items: [DragItem(representations: [Self.bytes(Self.plain, "x")])])
+      ]), files: FakeDragFiles(), launcher: launcher)
+    let event = Self.dragEvent
+    _ = drag.start(Self.card, grabbedAt: .zero, event: event, resources: ShelfFixtures.resources)
+    #expect(launcher.launches.first?.event === event)
+  }
+
   @Test func aDragStartsWithOneWriterPerItemAndTheCardPreview() {
     let source = FakeDragSource(
       plans: [
@@ -192,7 +289,8 @@ import os
     let launcher = FakeDragLauncher()
     let drag = ShelfDrag(source: source, files: FakeDragFiles(), launcher: launcher)
     let started = drag.start(
-      Self.card, grabbedAt: CGPoint(x: 40, y: 100), resources: ShelfFixtures.resources)
+      Self.card, grabbedAt: CGPoint(x: 40, y: 100), event: Self.dragEvent,
+      resources: ShelfFixtures.resources)
     #expect(started)
     #expect(source.asked == [7])
     let launch = launcher.launches.first
@@ -208,7 +306,9 @@ import os
     let launcher = FakeDragLauncher()
     let drag = ShelfDrag(
       source: FakeDragSource(plans: [:]), files: FakeDragFiles(), launcher: launcher)
-    #expect(!drag.start(Self.card, grabbedAt: .zero, resources: ShelfFixtures.resources))
+    #expect(
+      !drag.start(
+        Self.card, grabbedAt: .zero, event: Self.dragEvent, resources: ShelfFixtures.resources))
     #expect(launcher.launches.isEmpty)
   }
 
@@ -216,7 +316,9 @@ import os
     let launcher = FakeDragLauncher()
     let drag = ShelfDrag(
       source: FakeDragSource(fails: true), files: FakeDragFiles(), launcher: launcher)
-    #expect(!drag.start(Self.card, grabbedAt: .zero, resources: ShelfFixtures.resources))
+    #expect(
+      !drag.start(
+        Self.card, grabbedAt: .zero, event: Self.dragEvent, resources: ShelfFixtures.resources))
     #expect(launcher.launches.isEmpty)
   }
 
@@ -228,7 +330,8 @@ import os
       ]),
       files: FakeDragFiles(), launcher: launcher)
     _ = drag.start(
-      Self.card, grabbedAt: CGPoint(x: -20, y: 900), resources: ShelfFixtures.resources)
+      Self.card, grabbedAt: CGPoint(x: -20, y: 900), event: Self.dragEvent,
+      resources: ShelfFixtures.resources)
     let scale = ShelfDragPreview.scale
     #expect(launcher.launches.first?.grab == CGPoint(x: 0, y: 172 * scale))
   }
@@ -317,12 +420,15 @@ final class FakeDragSource: DragSource, Sendable {
     let writers: [any NSPasteboardWriting]
     let preview: NSImage
     let grab: CGPoint
+    let event: NSEvent
   }
   var launches: [Launch] = []
   var accepts = true
 
-  func begin(_ writers: [any NSPasteboardWriting], preview: NSImage, grab: CGPoint) -> Bool {
-    launches.append(Launch(writers: writers, preview: preview, grab: grab))
+  func begin(
+    _ writers: [any NSPasteboardWriting], preview: NSImage, grab: CGPoint, event: NSEvent
+  ) -> Bool {
+    launches.append(Launch(writers: writers, preview: preview, grab: grab, event: event))
     return accepts
   }
 }

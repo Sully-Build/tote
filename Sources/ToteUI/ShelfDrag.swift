@@ -105,8 +105,9 @@ final class ShelfDragWriter: NSObject, NSPasteboardWriting, Sendable {
 /// An image item: its data types, so an app that takes image data gets
 /// the original bytes, plus a file promise for Finder and the Desktop.
 final class ShelfFilePromiseWriter: NSFilePromiseProvider, @unchecked Sendable {
-  // @unchecked: NSFilePromiseProvider is not Sendable. Every stored
-  // property here is a `let` of a Sendable type, set once in init.
+  // @unchecked: NSFilePromiseProvider is not Sendable. Our own stored
+  // properties are `let`s of Sendable types; the inherited `fileType` and
+  // `delegate` are set once in init and never changed after.
   let offer: DragOffer
   /// Held strongly: `NSFilePromiseProvider.delegate` is weak.
   let promise: ShelfFilePromise
@@ -194,20 +195,24 @@ final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate, Sendable 
 /// what would be dragged without a real drag.
 @MainActor public protocol ShelfDragLauncher {
   /// `grab` is the pointer's spot on `preview`, from its top-left corner.
-  /// Returns `false` when no drag could start.
-  func begin(_ writers: [any NSPasteboardWriting], preview: NSImage, grab: CGPoint) -> Bool
+  /// `event` is the mouse-down or mouse-dragged event that starts the drag
+  /// (AppKit needs it); the caller passes it so an event monitor can start
+  /// a drag too, not only a SwiftUI gesture. Returns `false` when no drag
+  /// could start.
+  func begin(
+    _ writers: [any NSPasteboardWriting], preview: NSImage, grab: CGPoint, event: NSEvent
+  ) -> Bool
 }
 
-/// Begins the session from the mouse event being handled (a drag can only
-/// start inside one) in that event's window, and is the session's source.
+/// Begins the session from the given mouse event (a drag can only start
+/// inside one) in that event's window, and is the session's source.
 @MainActor public final class AppKitDragLauncher: NSObject, ShelfDragLauncher, NSDraggingSource {
   override public init() {}
 
-  public func begin(_ writers: [any NSPasteboardWriting], preview: NSImage, grab: CGPoint)
-    -> Bool
-  {
-    guard let event = NSApp.currentEvent,
-      event.type == .leftMouseDragged || event.type == .leftMouseDown,
+  public func begin(
+    _ writers: [any NSPasteboardWriting], preview: NSImage, grab: CGPoint, event: NSEvent
+  ) -> Bool {
+    guard event.type == .leftMouseDragged || event.type == .leftMouseDown,
       let view = event.window?.contentView, !writers.isEmpty
     else { return false }
     let frame = Self.draggingFrame(
@@ -264,14 +269,15 @@ final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate, Sendable 
   }
 
   /// `point` is where the pointer went down on the card, from its top-left
-  /// corner. Returns `false` when nothing was dragged: the clip is gone,
-  /// has nothing to offer, or the store could not be read. The card then
-  /// stays put; the error text is not kept (it may name a file).
+  /// corner; `event` is the mouse event that starts the drag. Returns
+  /// `false` when nothing was dragged: no event, the clip is gone, has
+  /// nothing to offer, or the store could not be read. The card then stays
+  /// put; the error text is not kept (it may name a file).
   @discardableResult
-  public func start(_ card: ShelfCard, grabbedAt point: CGPoint, resources: ShelfResources)
-    -> Bool
-  {
-    guard let plan = try? source.dragPlan(for: card.id) else { return false }
+  public func start(
+    _ card: ShelfCard, grabbedAt point: CGPoint, event: NSEvent?, resources: ShelfResources
+  ) -> Bool {
+    guard let event, let plan = try? source.dragPlan(for: card.id) else { return false }
     let scale = ShelfDragPreview.scale
     let size = resources.theme.cardSize
     let renderer = ImageRenderer(content: ShelfDragPreview(card: card, resources: resources))
@@ -279,7 +285,8 @@ final class ShelfFilePromise: NSObject, NSFilePromiseProviderDelegate, Sendable 
     guard let preview = renderer.nsImage else { return false }
     let grab = CGPoint(
       x: min(max(point.x, 0), size.width) * scale, y: min(max(point.y, 0), size.height) * scale)
-    return launcher.begin(Self.writers(for: plan, files: files), preview: preview, grab: grab)
+    return launcher.begin(
+      Self.writers(for: plan, files: files), preview: preview, grab: grab, event: event)
   }
 
   nonisolated static func writers(for plan: DragPlan, files: any ShelfDragFiles)
@@ -336,7 +343,10 @@ private struct ShelfCardDragModifier: ViewModifier {
           .updating($started) { value, started, _ in
             guard !started else { return }
             started = true
-            drag.start(card, grabbedAt: value.startLocation, resources: resources)
+            // The mouse-dragged event SwiftUI is handling right now.
+            drag.start(
+              card, grabbedAt: value.startLocation, event: NSApp.currentEvent,
+              resources: resources)
           })
     } else {
       content
