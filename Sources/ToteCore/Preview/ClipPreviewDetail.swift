@@ -97,3 +97,30 @@ public protocol ClipPreviewSource: Sendable {
   /// Puts the clip in the category (`member`) or takes it out.
   func setCategory(_ categoryID: ClipCategory.ID, member: Bool, clipID: Clip.ID) async throws
 }
+
+extension StoreShelfSource: ClipPreviewSource {
+  /// Reads the record, then decodes the picture, both off the main actor.
+  @concurrent
+  public func preview(of clipID: Clip.ID) async throws -> ClipPreviewDetail {
+    guard let record = try store.previewRecord(clipID: clipID) else {
+      throw ClipStoreError.clipNotFound(clipID)
+    }
+    var detail = record.detail
+    if let source = record.pictureSource {
+      try Task.checkCancellation()
+      detail.picture = PreviewPictureReader.read(source, byteCount: record.pictureByteCount)
+    }
+    return detail
+  }
+
+  @concurrent
+  public func setCategory(_ categoryID: ClipCategory.ID, member: Bool, clipID: Clip.ID)
+    async throws
+  {
+    if member {
+      try store.add(clipID: clipID, to: categoryID)
+    } else {
+      try store.remove(clipID: clipID, from: categoryID)
+    }
+  }
+}
