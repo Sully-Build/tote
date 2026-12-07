@@ -21,7 +21,9 @@ extension ClipStore {
           arguments: [cutoff.timeIntervalSince1970])
         deleted = db.changesCount
       }
-      let used = try Set(String.fetchAll(db, sql: "SELECT DISTINCT blob_hash FROM clip_types WHERE blob_hash IS NOT NULL"))
+      let used = try Set(
+        String.fetchAll(
+          db, sql: "SELECT DISTINCT blob_hash FROM clip_types WHERE blob_hash IS NOT NULL"))
       return (deleted, try self.blobs.allHashes().subtracting(used))
     }
   }
@@ -37,7 +39,8 @@ extension ClipStore {
       let stillUsed = try Set(
         String.fetchAll(
           db,
-          sql: "SELECT DISTINCT blob_hash FROM clip_types WHERE blob_hash IN (SELECT value FROM json_each(?))",
+          sql:
+            "SELECT DISTINCT blob_hash FROM clip_types WHERE blob_hash IN (SELECT value FROM json_each(?))",
           arguments: [Self.jsonArray(hashes)]))
       return ((), Set(hashes).subtracting(stillUsed))
     }
@@ -50,7 +53,7 @@ extension ClipStore {
   /// removed file. A blob that fails to go stays as an orphan for the next
   /// sweep; that is never worse than a missing file.
   private func deleteThenRemoveBlobs<T>(
-    _ change: @escaping (Database) throws -> (T, Set<String>)
+    _ change: (Database) throws -> (T, Set<String>)
   ) throws -> T {
     try database.writeWithoutTransaction { db in
       var result: (T, Set<String>)?

@@ -21,7 +21,8 @@ public final class ClipStore: Sendable {
   public convenience init(dataDir: URL, now: @escaping @Sendable () -> Date = Date.init) throws {
     try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
     let pool = try DatabasePool(path: dataDir.appendingPathComponent("tote.sqlite").path)
-    let blobs = try DiskBlobStore(folder: dataDir.appendingPathComponent("blobs", isDirectory: true))
+    let blobs = try DiskBlobStore(
+      folder: dataDir.appendingPathComponent("blobs", isDirectory: true))
     try self.init(database: pool, blobs: blobs, now: now)
   }
 
@@ -184,7 +185,8 @@ extension ClipStore {
         } else {
           content = .inline(row["data"])
         }
-        return StoredRepresentation(type: row["type"], byteCount: row["byte_count"], content: content)
+        return StoredRepresentation(
+          type: row["type"], byteCount: row["byte_count"], content: content)
       }
     }
   }

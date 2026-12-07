@@ -20,7 +20,8 @@ import Testing
 
     try store.setSetting(Sample(retention: .days90, paused: true), forKey: "rules")
 
-    #expect(try store.setting(Sample.self, forKey: "rules") == Sample(retention: .days90, paused: true))
+    #expect(
+      try store.setting(Sample.self, forKey: "rules") == Sample(retention: .days90, paused: true))
   }
 
   @Test func writingASettingAgainReplacesIt() throws {
@@ -35,8 +36,10 @@ import Testing
   @Test func settingsSurviveAReopen() throws {
     let folder = try StoreFixtures.temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
-    try ClipStore(dataDir: folder).setSetting(Sample(retention: .days15, paused: true), forKey: "rules")
+    try ClipStore(dataDir: folder).setSetting(
+      Sample(retention: .days15, paused: true), forKey: "rules")
 
-    #expect(try ClipStore(dataDir: folder).setting(Sample.self, forKey: "rules")?.retention == .days15)
+    #expect(
+      try ClipStore(dataDir: folder).setting(Sample.self, forKey: "rules")?.retention == .days15)
   }
 }

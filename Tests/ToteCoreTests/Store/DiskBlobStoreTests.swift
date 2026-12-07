@@ -14,7 +14,8 @@ import Testing
 
     try blobs.write(Data("bytes".utf8), hash: hash)
 
-    #expect(blobs.url(for: hash) == folder.appendingPathComponent("blobs").appendingPathComponent(hash))
+    #expect(
+      blobs.url(for: hash) == folder.appendingPathComponent("blobs").appendingPathComponent(hash))
     #expect(try Data(contentsOf: blobs.url(for: hash)) == Data("bytes".utf8))
     #expect(try blobs.read(hash: hash) == Data("bytes".utf8))
     #expect(try blobs.allHashes() == [hash])
@@ -39,8 +40,12 @@ import Testing
     let folder = try StoreFixtures.temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     let blobs = try DiskBlobStore(folder: folder)
-    for name in [".DS_Store", "notes.txt", String(repeating: "A", count: 64), String(repeating: "a", count: 63)] {
-      FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data())
+    for name in [
+      ".DS_Store", "notes.txt", String(repeating: "A", count: 64),
+      String(repeating: "a", count: 63),
+    ] {
+      FileManager.default.createFile(
+        atPath: folder.appendingPathComponent(name).path, contents: Data())
     }
     try blobs.write(Data("x".utf8), hash: hash)
 
@@ -59,7 +64,9 @@ import Testing
       Issue.record("expected a blob")
       return
     }
-    #expect(url.deletingLastPathComponent().standardizedFileURL == folder.appendingPathComponent("blobs").standardizedFileURL)
+    #expect(
+      url.deletingLastPathComponent().standardizedFileURL
+        == folder.appendingPathComponent("blobs").standardizedFileURL)
     #expect(try Data(contentsOf: url) == image.representations[0].data)
   }
 }

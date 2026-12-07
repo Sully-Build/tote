@@ -29,7 +29,8 @@ enum ContentHash {
   /// the blob folder (a temp file from an atomic write, `.DS_Store`) is not
   /// a blob and the orphan sweep leaves it alone.
   static func isValid(_ name: String) -> Bool {
-    name.utf8.count == 64 && name.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
+    name.utf8.count == 64
+      && name.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
   }
 
   private static func lengthPrefix(_ count: Int) -> Data {

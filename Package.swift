@@ -19,7 +19,7 @@ let package = Package(
     // MIT. SQLite store with FTS5 for ToteCore (AGENTS.md allowed list).
     .package(url: "https://github.com/groue/GRDB.swift", from: "7.12.1"),
     // MIT. Snapshot tests for ToteUI (AGENTS.md allowed list). Test-only.
-    .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7")
+    .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7"),
   ],
   targets: [
     .target(

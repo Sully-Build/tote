@@ -16,7 +16,8 @@ import Testing
       return try [
         "properti", "京タワ", "AFÉ",
       ].map { term in
-        try String.fetchAll(db, sql: "SELECT body FROM t WHERE t MATCH ?", arguments: ["\"\(term)\""])
+        try String.fetchAll(
+          db, sql: "SELECT body FROM t WHERE t MATCH ?", arguments: ["\"\(term)\""])
       }
     }
     #expect(matches == [["enumerable properties"], ["東京タワーに行く"], ["café au lait"]])
@@ -39,7 +40,8 @@ import Testing
   @Test func aZeroByteDatabaseFileIsMigratedLikeANewOne() throws {
     let folder = try StoreFixtures.temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
-    FileManager.default.createFile(atPath: folder.appendingPathComponent("tote.sqlite").path, contents: Data())
+    FileManager.default.createFile(
+      atPath: folder.appendingPathComponent("tote.sqlite").path, contents: Data())
 
     let store = try ClipStore(dataDir: folder)
 
@@ -51,7 +53,8 @@ import Testing
     let folder = try StoreFixtures.temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
 
-    let firstID = try ClipStore(dataDir: folder).insert(StoreFixtures.text("kept across launches")).clip.id
+    let firstID = try ClipStore(dataDir: folder).insert(StoreFixtures.text("kept across launches"))
+      .clip.id
     let reopened = try ClipStore(dataDir: folder)
 
     #expect(try reopened.clip(id: firstID)?.text == "kept across launches")

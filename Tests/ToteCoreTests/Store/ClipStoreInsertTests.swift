@@ -21,7 +21,8 @@ import Testing
     #expect(stored.copiedAt == clock.now)
     #expect(!stored.isPinned && !stored.isFavourite)
     // From `shasum -a 256` over u64be(22) "public.utf8-plain-text" u64be(11) "hello world".
-    #expect(stored.contentHash == "fb9c9802736c65e94970515ab97d90cd84fc9fb9d6505034ed065435d100a4d2")
+    #expect(
+      stored.contentHash == "fb9c9802736c65e94970515ab97d90cd84fc9fb9d6505034ed065435d100a4d2")
   }
 
   @Test func copyingTheSameContentAgainBumpsItsTimeAndAddsNoClip() throws {
@@ -59,7 +60,10 @@ import Testing
       [("public.html", "<b>a</b>"), ("public.utf8-plain-text", "a")], true
     ),
     // One more type: a new clip.
-    ([("public.utf8-plain-text", "a")], [("public.utf8-plain-text", "a"), ("public.html", "a")], false),
+    (
+      [("public.utf8-plain-text", "a")], [("public.utf8-plain-text", "a"), ("public.html", "a")],
+      false
+    ),
     // Same bytes under another type: a new clip.
     ([("public.utf8-plain-text", "a")], [("public.html", "a")], false),
     // Bytes that move across the type/data border: a new clip.
@@ -67,7 +71,9 @@ import Testing
     // One byte different: a new clip.
     ([("public.utf8-plain-text", "abc")], [("public.utf8-plain-text", "abd")], false),
   ])
-  func dedupeCoversEveryRepresentation(first: [(String, String)], second: [(String, String)], same: Bool)
+  func dedupeCoversEveryRepresentation(
+    first: [(String, String)], second: [(String, String)], same: Bool
+  )
     throws
   {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
@@ -110,7 +116,8 @@ import Testing
     #expect(
       stored == [
         StoredRepresentation(type: "public.html", byteCount: html.count, content: .inline(html)),
-        StoredRepresentation(type: "public.utf8-plain-text", byteCount: plain.count, content: .inline(plain)),
+        StoredRepresentation(
+          type: "public.utf8-plain-text", byteCount: plain.count, content: .inline(plain)),
         StoredRepresentation(type: "public.rtf", byteCount: rtf.count, content: .inline(rtf)),
       ])
   }

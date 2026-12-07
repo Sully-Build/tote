@@ -17,7 +17,8 @@ extension ClipStore {
     let data = try JSONEncoder().encode(value)
     try database.write { db in
       try db.execute(
-        sql: "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        sql:
+          "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         arguments: [key, data])
     }
   }

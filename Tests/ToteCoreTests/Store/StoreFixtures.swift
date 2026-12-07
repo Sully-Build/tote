@@ -75,7 +75,8 @@ enum StoreFixtures {
   static func image(bytes: Int, seed: UInt8 = 7) -> NewClip {
     NewClip(
       representations: [
-        .init(type: "public.png", data: Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0) &+ seed }))
+        .init(
+          type: "public.png", data: Data((0..<bytes).map { UInt8(truncatingIfNeeded: $0) &+ seed }))
       ],
       kind: .image,
       text: nil,

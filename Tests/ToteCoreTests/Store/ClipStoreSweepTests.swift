@@ -80,8 +80,10 @@ import Testing
   @Test func aBlobStillUsedByAKeptClipIsNotRemoved() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
     let image = StoreFixtures.image(bytes: 50_000).representations[0]
-    let old = try store.insert(NewClip(representations: [image], kind: .image, text: nil, sourceApp: nil))
-      .clip.id
+    let old = try store.insert(
+      NewClip(representations: [image], kind: .image, text: nil, sourceApp: nil)
+    )
+    .clip.id
     let kept = try store.insert(
       NewClip(
         representations: [image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))],
@@ -120,6 +122,23 @@ import Testing
 
     #expect(try store.clip(id: id) == nil)
     #expect(blobs.hashes.isEmpty)
+  }
+
+  @Test func deletingAClipKeepsABlobAnotherClipStillUses() throws {
+    let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
+    let image = StoreFixtures.image(bytes: 50_000).representations[0]
+    let deleted = try store.insert(
+      NewClip(representations: [image], kind: .image, text: nil, sourceApp: nil)
+    ).clip.id
+    let kept = try store.insert(
+      NewClip(
+        representations: [image, .init(type: "public.utf8-plain-text", data: Data("name".utf8))],
+        kind: .image, text: "name", sourceApp: nil)
+    ).clip.id
+
+    try store.deleteClip(id: deleted)
+
+    #expect(try store.data(of: try store.representations(clipID: kept)[0]) == image.data)
   }
 
   @Test func changingAClipThatIsNotStoredThrows() throws {
