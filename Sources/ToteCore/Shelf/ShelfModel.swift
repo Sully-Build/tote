@@ -236,7 +236,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     if !(keepSelection && selection.map(ids.contains) == true) {
       selection = entries.first?.id
     }
-    if let previewed, !ids.contains(previewed) { self.previewed = nil }
+    // An open preview follows the selection; with no cards left, it closes.
     if previewed != nil { previewed = selection }
     if let hovered, !ids.contains(hovered) { self.hovered = nil }
   }

@@ -273,6 +273,19 @@ import Testing
     #expect(model.previewed == nil)
   }
 
+  @Test func anOpenPreviewFollowsTheBestMatchOfANewSearch() async {
+    await open()
+    _ = key(.space)
+    model.searchText = "clip 4"
+    await model.settle()
+    #expect(model.selection == 4)
+    #expect(model.previewed == 4)
+    // A search with no match closes it.
+    model.searchText = "zebra"
+    await model.settle()
+    #expect(model.previewed == nil)
+  }
+
   @Test func thePreviewButtonSelectsAndPreviewsThatCard() async {
     await open()
     model.togglePreview(of: 4)
