@@ -1,0 +1,71 @@
+import AppKit
+
+/// The real pasteboard. Only this file and `SystemFrontmostApp` touch AppKit
+/// for capture; everything they return is checked by `ClipboardWatcher`.
+@MainActor public final class SystemPasteboard: PasteboardSource {
+  private let pasteboard: NSPasteboard
+
+  /// `.general` in production. Tests pass a private named pasteboard, so
+  /// they never touch the user's clipboard.
+  public init(_ pasteboard: NSPasteboard = .general) {
+    self.pasteboard = pasteboard
+  }
+
+  public var changeCount: Int { pasteboard.changeCount }
+
+  /// The items of the last type read, kept so each data read does not ask
+  /// the pasteboard server for the item list again.
+  private var cachedItems: (changeCount: Int, items: [NSPasteboardItem])?
+
+  public func itemTypes() -> [[PasteboardType]]? {
+    // `pasteboardItems` is `nil` when the read fails; `[]` when cleared.
+    guard let items = currentItems() else { return nil }
+    return items.map { item in item.types.map { PasteboardType($0.rawValue) } }
+  }
+
+  public func data(forType type: PasteboardType, itemAt index: Int) -> Data? {
+    guard let items = currentItems(), items.indices.contains(index) else { return nil }
+    return items[index].data(forType: NSPasteboard.PasteboardType(type.rawValue))
+  }
+
+  private func currentItems() -> [NSPasteboardItem]? {
+    let count = pasteboard.changeCount
+    if let cachedItems, cachedItems.changeCount == count { return cachedItems.items }
+    guard let items = pasteboard.pasteboardItems else {
+      cachedItems = nil
+      return nil
+    }
+    cachedItems = (count, items)
+    return items
+  }
+
+  /// Puts items on the pasteboard as Tote's own write, so the watcher skips
+  /// them instead of recording a paste from history as a new copy. Every
+  /// item carries the marker, so it survives an app that keeps only one item.
+  @discardableResult public func writeOwn(_ items: [CapturedCopy.Item]) -> Bool {
+    let pasteboardItems = items.map { item in
+      let pasteboardItem = NSPasteboardItem()
+      for representation in item.representations {
+        pasteboardItem.setData(
+          representation.data, forType: NSPasteboard.PasteboardType(representation.type.rawValue))
+      }
+      pasteboardItem.setData(
+        Data(), forType: NSPasteboard.PasteboardType(PasteboardType.toteOwnWrite.rawValue))
+      return pasteboardItem
+    }
+    pasteboard.clearContents()
+    return pasteboard.writeObjects(pasteboardItems)
+  }
+}
+
+/// The real frontmost app, from `NSWorkspace`.
+@MainActor public final class SystemFrontmostApp: FrontmostAppSource {
+  public init() {}
+
+  public var frontmostApp: SourceApp? {
+    guard let app = NSWorkspace.shared.frontmostApplication,
+      let bundleID = app.bundleIdentifier
+    else { return nil }
+    return SourceApp(bundleID: bundleID, name: app.localizedName)
+  }
+}

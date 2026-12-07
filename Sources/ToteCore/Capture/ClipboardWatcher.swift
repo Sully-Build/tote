@@ -98,6 +98,9 @@ import Foundation
       }
       if !item.representations.isEmpty { items.append(item) }
     }
+    // Reading changeCount again is cheap and never asks for access. Without
+    // it, a copy made mid-read would give types of two copies in one clip.
+    if pasteboard.changeCount != count { return .skipped(.changedWhileReading) }
     // `nil` for every type is access denied or no answer, not an empty copy.
     if items.isEmpty { return .skipped(.unreadable) }
     return .captured(

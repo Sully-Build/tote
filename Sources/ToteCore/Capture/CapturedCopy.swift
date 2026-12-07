@@ -66,6 +66,10 @@ public enum CaptureSkipReason: Equatable, Sendable {
   case unreadable
   /// Reading the copy took longer than the time limit. Nothing of it is kept.
   case readTimedOut
+  /// Another copy replaced this one while it was being read. Nothing of it is
+  /// kept, so types of two copies are never mixed; the next poll reads the
+  /// new copy.
+  case changedWhileReading
 }
 
 /// What one poll found.

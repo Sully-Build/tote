@@ -305,4 +305,24 @@ private let notes = SourceApp(bundleID: "com.apple.Notes", name: "Notes")
     }
     #expect(copy.items.first?.representations.map(\.type) == [.rtf, .plainText])
   }
+
+  @Test func aCopyThatChangesWhileBeingReadIsDroppedAndTheNewOneCaptured() {
+    let watcher = makeWatcher()
+    var copiedAgain = false
+    pasteboard.onDataRead = { _ in
+      guard !copiedAgain else { return }
+      copiedAgain = true
+      pasteboard.copy([(.plainText, Data(utf8: "second"))])
+    }
+    pasteboard.copy([(.rtf, Data(utf8: "first")), (.plainText, Data(utf8: "first"))])
+
+    #expect(watcher.poll() == .skipped(.changedWhileReading))
+    guard case .captured(let copy) = watcher.poll() else {
+      Issue.record("expected the second copy to be captured")
+      return
+    }
+    #expect(copy.changeCount == 2)
+    #expect(
+      copy.items == [.init(representations: [.init(type: .plainText, data: Data(utf8: "second"))])])
+  }
 }

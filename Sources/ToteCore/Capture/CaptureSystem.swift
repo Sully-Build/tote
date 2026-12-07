@@ -86,7 +86,8 @@ public struct SystemCaptureClock: CaptureClock {
   public func every(_ interval: Duration, _ tick: @escaping @MainActor () -> Void)
     -> any CaptureCancellable
   {
-    let seconds = Double(interval.components.seconds)
+    let seconds =
+      Double(interval.components.seconds)
       + Double(interval.components.attoseconds) / 1e18
     let timer = Timer(timeInterval: seconds, repeats: true) { _ in
       // The timer is on the main run loop, so it fires on the main thread.
