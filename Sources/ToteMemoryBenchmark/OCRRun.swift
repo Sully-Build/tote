@@ -29,7 +29,7 @@ enum OCRRun {
         OCRWorker(
           store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief(),
           pacing: OCRPacing(gap: $0))
-      } ?? OCRWorker.live(store: store)
+      } ?? OCRWorker.live(store: store, hold: nil)
     let start = MemoryReading.now()
     let clock = ContinuousClock()
     let began = clock.now

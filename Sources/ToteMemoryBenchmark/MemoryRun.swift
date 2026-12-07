@@ -123,7 +123,9 @@ import ToteUI
   private func start() throws {
     let opened = try ClipStore.openRecoveringDamage(dataDir: folder.data)
     let store = opened.store
-    let ocr = TrackedOCR(worker: OCRWorker.live(store: store))
+    // As the helper: OCR waits while the notch (here: the shelf) is open.
+    let ocrHold = OCRHold()
+    let ocr = TrackedOCR(worker: OCRWorker.live(store: store, hold: ocrHold))
     self.ocr = ocr
     let pipeline = CapturePipeline(
       pasteboard: pasteboard, frontmost: BenchFrontmost(), clock: SystemCaptureClock(),
@@ -142,7 +144,8 @@ import ToteUI
         permissions: {
           ToteProtocol.Permissions(accessibility: .notGranted, screenRecording: .notGranted)
         },
-        hostName: "Benchmark", symbols: SystemSymbolCatalog(), makeTools: nil, log: { _ in }))
+        hostName: "Benchmark", symbols: SystemSymbolCatalog(), makeTools: nil, log: { _ in },
+        ocrHold: ocrHold))
     self.assembly = assembly
     shelf = assembly.shelf
     // `ShelfResources.live`, with the shared picture cache kept here so

@@ -116,7 +116,7 @@ import Testing
     store: ClipStore?, pipeline: CapturePipeline?, paste: PasteRig,
     folder: (any ExportFolder)?, registrar: FakeHotkeyRegistrar, logs: Logs, later: Later,
     toolBox: ToolBox, storeError: P.ErrorEventMessage? = nil, dataDir: URL? = nil,
-    shelfClock: FakeScheduler = FakeScheduler()
+    shelfClock: FakeScheduler = FakeScheduler(), ocrHold: OCRHold? = nil
   ) -> HelperAssembly {
     HelperAssembly(
       HelperAssembly.Parts(
@@ -132,7 +132,23 @@ import Testing
           return runner
         },
         log: { logs.lines.append($0) },
-        afterReply: { later.work.append($0) }, shelfScheduler: shelfClock))
+        afterReply: { later.work.append($0) }, shelfScheduler: shelfClock, ocrHold: ocrHold))
+  }
+
+  /// R14c rule A: the shelf the assembly makes opens and closes the hold
+  /// the OCR worker waits on.
+  @Test func theShelfHoldsOCRWhileTheNotchIsOpen() throws {
+    let hold = OCRHold()
+    let assembly = Self.assemble(
+      store: rig.store, pipeline: rig.pipeline, paste: paste, folder: folder,
+      registrar: registrar, logs: logs, later: later, toolBox: toolBox,
+      shelfClock: shelfClock, ocrHold: hold)
+    let shelf = try #require(assembly.shelf)
+
+    shelf.opened()
+    #expect(hold.isOpen)
+    shelf.closed()
+    #expect(!hold.isOpen)
   }
 
   // MARK: helpers

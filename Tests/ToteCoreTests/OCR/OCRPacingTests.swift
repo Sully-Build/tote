@@ -155,7 +155,7 @@ final class GatedRecognizer: TextRecognizer {
 
   /// The helper's worker paces its reads.
   @Test func theHelpersWorkerPacesItsReads() throws {
-    let worker = OCRWorker.live(store: try store(images: 0))
+    let worker = OCRWorker.live(store: try store(images: 0), hold: nil)
     #expect(worker.pacing == .betweenReads)
     #expect(OCRPacing.betweenReads.gap > .zero)
   }

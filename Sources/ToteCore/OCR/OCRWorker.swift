@@ -34,6 +34,9 @@ public actor OCRWorker {
   public nonisolated let pacing: OCRPacing
   /// Waits out the pause. `nil`: the real clock. Tests pass a fake.
   private let pause: (@Sendable (Duration) async throws -> Void)?
+  /// No read starts while the notch is open (R14c rule A). `nil`: never
+  /// held.
+  public nonisolated let hold: OCRHold?
   private var isDraining = false
   /// The first drain of this worker (one per helper launch) gives failed
   /// reads that may pass their one more try.
@@ -47,7 +50,7 @@ public actor OCRWorker {
   ///   soon as the actor had any static stored property (W2).
   public init(
     store: ClipStore, recognizer: any TextRecognizer, limits: Limits = Limits(),
-    relief: (any MemoryRelief)? = nil, pacing: OCRPacing = .none,
+    relief: (any MemoryRelief)? = nil, pacing: OCRPacing = .none, hold: OCRHold? = nil,
     pause: (@Sendable (Duration) async throws -> Void)? = nil,
     sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) {
@@ -56,17 +59,18 @@ public actor OCRWorker {
     self.limits = limits
     self.relief = relief
     self.pacing = pacing
+    self.hold = hold
     self.pause = pause
     self.sleep = sleep
   }
 
-  /// The helper's worker: the real Vision reader, memory given back, and
-  /// a pause between reads (R14c). `ToteHelper` and the memory benchmark
+  /// The helper's worker: the real Vision reader, memory given back, a
+  /// pause between reads, and no read while the notch is open (R14c). `ToteHelper` and the memory benchmark
   /// both use it, so the benchmark measures what the helper runs.
-  public static func live(store: ClipStore) -> OCRWorker {
+  public static func live(store: ClipStore, hold: OCRHold?) -> OCRWorker {
     OCRWorker(
       store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief(),
-      pacing: .betweenReads)
+      pacing: .betweenReads, hold: hold)
   }
 
   /// Reads waiting image clips, newest first, until none waits. Returns how
@@ -105,6 +109,14 @@ public actor OCRWorker {
       guard let id = try? store.nextClipAwaitingOCR() else { return recorded }
       let outcome: OCROutcome
       do {
+        // R14c rule A: no read starts while the notch is open. A read
+        // under way when it opened has finished and been stored.
+        if let hold, hold.isOpen {
+          try await hold.untilClosed()
+          // The wait can be long: the clip may be gone, or a newer one
+          // waits.
+          continue
+        }
         if visionRead && pacing.gap > .zero {
           try await waitBetweenReads()
           visionRead = false

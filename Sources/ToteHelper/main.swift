@@ -101,12 +101,15 @@ case .run(let dataDir, let headless):
     access: SystemScreenshotFolderProbe(),
     accessWorker: SerialQueueWorker(label: "tote.screenshot-access"),
     home: FileManager.default.homeDirectoryForCurrentUser)
+  // R14c rule A: background OCR reads only while the notch is closed; the
+  // shelf opens and closes this hold.
+  let ocrHold = OCRHold()
   let pipeline = store.map { store in
     CapturePipeline(
       pasteboard: SystemPasteboard(.general), frontmost: SystemFrontmostApp(),
       clock: SystemCaptureClock(), ticker: MainRunLoopTicker(), store: store,
       worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker(),
-      ocr: BackgroundOCR(worker: OCRWorker.live(store: store)),
+      ocr: BackgroundOCR(worker: OCRWorker.live(store: store, hold: ocrHold)),
       screenshots: screenshotSources)
   }
   let paster = Paster(
@@ -142,7 +145,7 @@ case .run(let dataDir, let headless):
           // write, so the watcher does not store it again.
           pasteboard: SystemPasteboard(.general), closeShelf: close, showShelf: show)
       },
-      log: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }))
+      log: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }, ocrHold: ocrHold))
 
   // Cards drag out of the live shelf (S13) from the same store. Files,
   // images and text dragged in go to capture (R2b); the app in front at the

@@ -85,6 +85,9 @@ extension ShelfTools: ShelfToolRunner {}
     /// a slow test on a loaded machine never sees a window end early
     /// (ENV-8).
     public var shelfScheduler: (any NotchScheduler)?
+    /// The hold the pipeline's OCR worker waits on (R14c rule A): the
+    /// shelf opens and closes it with the notch. `nil`: OCR never waits.
+    public var ocrHold: OCRHold?
 
     public init(
       store: ClipStore?, storeError: ToteProtocol.ErrorEventMessage? = nil,
@@ -99,7 +102,8 @@ extension ShelfTools: ShelfToolRunner {}
       afterReply: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
         DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
       },
-      shelfScheduler: (any NotchScheduler)? = nil
+      shelfScheduler: (any NotchScheduler)? = nil,
+      ocrHold: OCRHold? = nil
     ) {
       self.store = store
       self.storeError = storeError
@@ -115,6 +119,7 @@ extension ShelfTools: ShelfToolRunner {}
       self.log = log
       self.afterReply = afterReply
       self.shelfScheduler = shelfScheduler
+      self.ocrHold = ocrHold
     }
   }
 
@@ -168,6 +173,8 @@ extension ShelfTools: ShelfToolRunner {}
         deleter: StoreClipDeleter(store: store, exporter: exporter),
         scheduler: parts.shelfScheduler)
     }
+    // R14c rule A: background OCR waits while the notch is open.
+    shelf?.ocrHold = parts.ocrHold
     if let shelf, let store = parts.store {
       shelf.offerFirstRunNotice(ledger: StoreNoticeLedger(store: store), hostName: parts.hostName)
     }
