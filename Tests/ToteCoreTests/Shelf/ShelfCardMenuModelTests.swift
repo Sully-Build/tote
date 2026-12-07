@@ -345,17 +345,84 @@ import Testing
     #expect(model.cardMenu == nil)
   }
 
-  /// Review round 1 (must-fix): a Control-click opens the menu with its
-  /// corner at the pointer, and its own mouse-up comes after. If the
-  /// pointer slid onto the first row meanwhile, that release must not pick
-  /// (it would send the clip to the host by mistake). The next real click
-  /// does pick.
+  /// Review round 1 (must-fix), kept by item R7: a Control-click opens
+  /// the menu with its corner at the pointer, and its own mouse-up comes
+  /// after. A quick click whose pointer wobbles a few points meanwhile
+  /// must not pick (it would send the clip to the host by mistake). The
+  /// next real click does pick.
   @Test func theControlClicksOwnReleasePicksNothing() async throws {
     await open()
     model.hover(1, inside: true)
+    let corner = CGPoint(x: 100, y: 800)
     // The monitor sees the press before the panel opens the menu.
-    model.menuPointerDown(at: CGPoint(x: 100, y: 800))
-    #expect(model.rightClick(at: CGPoint(x: 100, y: 800)))
+    model.menuPointerDown(at: corner)
+    #expect(model.rightClick(at: corner))
+    let kinds = items.map(\.rowKind)
+    let height = ToteMenuMetrics.height(of: kinds)
+    let frame = CGRect(x: 100, y: 800 - height, width: 200, height: height)
+    model.setCardMenuFrames([frame])
+    let wobble = CGPoint(x: 103, y: 796)
+    model.menuPointerMoved(to: wobble)
+    model.menuPointerUp(at: wobble)
+    #expect(recorder.actions.isEmpty)
+    #expect(model.cardMenu != nil)
+    let first = ToteMenuLayout.rowFrames(kinds, in: frame)[0]
+    let onFirst = CGPoint(x: first.minX + 8, y: first.midY)
+    model.menuPointerDown(at: onFirst)
+    model.menuPointerUp(at: onFirst)
+    #expect(recorder.actions == [.host(actionID: "send-to-chat", clipID: 1)])
+  }
+
+  // MARK: hold, drag, release (item R7)
+
+  /// The menu's top level placed so its first row ("Send to chat") is
+  /// centred on `point`, as when the screen edge pushes the menu under the
+  /// pointer.
+  private func placeFirstRow(at point: CGPoint) {
+    let kinds = items.map(\.rowKind)
+    let height = ToteMenuMetrics.height(of: kinds)
+    let top = point.y + ToteMenuMetrics.rowHeight / 2 + ToteMenuMetrics.padding
+    model.setCardMenuFrames([CGRect(x: point.x - 100, y: top - height, width: 200, height: height)])
+  }
+
+  /// A right click held for the hold time: its release picks the row under
+  /// it, with no move at all. The hold timer runs on the shelf's clock.
+  @Test func aHeldRightClickPicksTheRowUnderIt() async throws {
+    await open()
+    model.hover(1, inside: true)
+    let point = CGPoint(x: 300, y: 700)
+    model.menuPointerDown(at: point)
+    #expect(model.rightClick(at: point))
+    placeFirstRow(at: point)
+    scheduler.advance(by: ToteMenuTiming.holdToPick)
+    model.menuPointerUp(at: point)
+    #expect(recorder.actions == [.host(actionID: "send-to-chat", clipID: 1)])
+    #expect(model.cardMenu == nil)
+  }
+
+  /// Released just before the hold time: a quick click, which only opens
+  /// the menu.
+  @Test func aRightClickReleasedBeforeTheHoldTimeOnlyOpens() async throws {
+    await open()
+    model.hover(1, inside: true)
+    let point = CGPoint(x: 300, y: 700)
+    model.menuPointerDown(at: point)
+    #expect(model.rightClick(at: point))
+    placeFirstRow(at: point)
+    scheduler.advance(by: ToteMenuTiming.holdToPick - .milliseconds(1))
+    model.menuPointerUp(at: point)
+    #expect(recorder.actions.isEmpty)
+    #expect(model.cardMenu != nil)
+    #expect(scheduler.pendingCount == 0)
+  }
+
+  /// Right click, drag down onto the first row, release: it picks.
+  @Test func aRightClickDraggedOntoARowPicksIt() async throws {
+    await open()
+    model.hover(1, inside: true)
+    let corner = CGPoint(x: 100, y: 800)
+    model.menuPointerDown(at: corner)
+    #expect(model.rightClick(at: corner))
     let kinds = items.map(\.rowKind)
     let height = ToteMenuMetrics.height(of: kinds)
     let frame = CGRect(x: 100, y: 800 - height, width: 200, height: height)
@@ -364,11 +431,62 @@ import Testing
     let onFirst = CGPoint(x: first.minX + 8, y: first.midY)
     model.menuPointerMoved(to: onFirst)
     model.menuPointerUp(at: onFirst)
-    #expect(recorder.actions.isEmpty)
-    #expect(model.cardMenu != nil)
-    model.menuPointerDown(at: onFirst)
-    model.menuPointerUp(at: onFirst)
     #expect(recorder.actions == [.host(actionID: "send-to-chat", clipID: 1)])
+  }
+
+  /// The three dots open the menu on the press, so it can be held and
+  /// dragged onto a row; a quick click leaves the menu open.
+  @Test func theThreeDotsOpenOnThePress() async throws {
+    await open()
+    model.hover(1, inside: true)
+    let dots = CGPoint(x: 280, y: 820)
+    #expect(model.pressMoreButton(on: 1, at: dots))
+    #expect(model.cardMenu?.anchor == .moreButton)
+    #expect(model.cardMenu?.clipID == 1)
+    let kinds = items.map(\.rowKind)
+    let height = ToteMenuMetrics.height(of: kinds)
+    let frame = CGRect(x: 270, y: 806 - height, width: 200, height: height)
+    model.setCardMenuFrames([frame])
+    // A quick click: open, nothing picked.
+    model.menuPointerUp(at: dots)
+    #expect(model.cardMenu != nil)
+    #expect(recorder.actions.isEmpty)
+    // Again, held and dragged onto Send to chat.
+    model.menuPointerDown(at: dots)
+    #expect(model.pressMoreButton(on: 1, at: dots))
+    model.setCardMenuFrames([frame])
+    let first = ToteMenuLayout.rowFrames(kinds, in: frame)[0]
+    model.menuPointerMoved(to: CGPoint(x: first.midX, y: first.midY))
+    model.menuPointerUp(at: CGPoint(x: first.midX, y: first.midY))
+    #expect(recorder.actions == [.host(actionID: "send-to-chat", clipID: 1)])
+  }
+
+  /// A press on dots that do not show (a stale view) opens nothing: the
+  /// dots show only on the hovered or selected card (R3).
+  @Test func aPressOnHiddenDotsOpensNothing() async {
+    await open()
+    #expect(model.selection == 1)
+    #expect(!model.pressMoreButton(on: 3, at: .zero))
+    #expect(model.cardMenu == nil)
+    #expect(model.pressMoreButton(on: 1, at: .zero))
+  }
+
+  /// The hold timer stops with the menu: it must not act on a menu that
+  /// is gone.
+  @Test func closingStopsTheHoldTimer() async {
+    await open()
+    model.hover(1, inside: true)
+    #expect(model.rightClick(at: .zero))
+    #expect(scheduler.pendingCount == 1)
+    model.closeCardMenu()
+    #expect(scheduler.pendingCount == 0)
+  }
+
+  /// The keyboard and VoiceOver open the menu with no press: no hold timer.
+  @Test func openingWithoutAPressStartsNoHoldTimer() async {
+    await open()
+    model.openCardMenu(for: 1, at: .moreButton, fromKeyboard: true)
+    #expect(scheduler.pendingCount == 0)
   }
 
   /// A click on a row picks it; the hover timer runs on the shelf's clock.

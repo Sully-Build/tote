@@ -136,6 +136,12 @@ public enum ToteMenuMetrics {
   public static let submenuOverlap: CGFloat = 3
   /// Between the three-dot button and the menu under it.
   public static let anchorGap: CGFloat = 4
+  /// Item R7: the press that opened the menu, moved more than this, is a
+  /// drag: its release picks the row under it. A click that wobbles less
+  /// only opens the menu. It matches `padding`: a menu opened at the
+  /// pointer has its first row 5 pt away, so a wobble up to here cannot
+  /// reach a row.
+  public static let dragToPick: CGFloat = 5
   /// A menu is a small panel: the host's card radius, but never so round
   /// that its first and last rows look cut off.
   public static let maximumCornerRadius: CGFloat = 12

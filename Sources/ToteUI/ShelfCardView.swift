@@ -324,6 +324,12 @@ private struct CardButton: View {
 /// a pick does, through the same `ShelfModel` calls as the right click.
 /// The menu does not activate Tote, so the app in front keeps focus
 /// (AGENTS rule 5).
+///
+/// A mouse press on the dots opens the menu on the button-down, before
+/// this button sees it (`NotchPanel.onMoreButtonPress`, found by the
+/// probe's place), so the button can be held and dragged onto a row (item
+/// R7). The button's own action stays for VoiceOver's press, and for a
+/// press the panel lets through.
 struct MoreButton: View {
   static var symbol: String { "ellipsis" }
   static var help: String { "More" }
