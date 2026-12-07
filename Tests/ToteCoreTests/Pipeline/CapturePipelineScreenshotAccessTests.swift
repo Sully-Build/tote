@@ -133,6 +133,20 @@ import Testing
     #expect(rig.changes > changesBefore)
   }
 
+  /// The answer comes later than the settings (the prompt was open): the
+  /// host still hears of it at once, not at the next status refresh.
+  @Test func theAnswerSendsAFreshStatus() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.shotProbe.answer(Self.desktop, .denied)
+    rig.pipeline.apply(rig.settings())
+    let changesBefore = rig.changes
+
+    accessWorker.runAll()
+
+    #expect(rig.changes == changesBefore + 1)
+  }
+
   /// No nagging: while denied, the minute's folder check never reads.
   @Test func whileDeniedTheFolderCheckDoesNotAskAgain() throws {
     let rig = try PipelineRig.inMemory(screenshots: true)
