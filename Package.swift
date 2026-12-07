@@ -15,6 +15,10 @@ let package = Package(
   products: [
     .executable(name: "ToteHelper", targets: ["ToteHelper"])
   ],
+  dependencies: [
+    // MIT. Snapshot tests for ToteUI (AGENTS.md allowed list). Test-only.
+    .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7")
+  ],
   targets: [
     .target(
       name: "ToteCore",
@@ -37,7 +41,11 @@ let package = Package(
     ),
     .testTarget(
       name: "ToteUITests",
-      dependencies: ["ToteUI"],
+      dependencies: [
+        "ToteUI",
+        .product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
+      ],
+      exclude: ["__Snapshots__"],
       swiftSettings: strictSettings
     ),
   ],
