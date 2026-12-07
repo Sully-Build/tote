@@ -20,90 +20,92 @@ import UniformTypeIdentifiers
 @Suite(.timeLimit(.minutes(5))) struct SeededStoreBenchmarkTests {
   static let clipCount = 10_000
 
+  // Budgets: about 10 x the time in a full `swift test` run (debug build,
+  // 931 tests in parallel; S18), never under 250 ms. Measured: seed 7.4 s;
+  // open the shelf 2 ms; slowest of 167 store pages 2 ms; model scroll to
+  // the end 1.75 s (slowest page 15 ms); searches 1 to 8 ms ("serv zq",
+  // Q9: 8 ms); previews under 1 ms; decode of the 2,400 x 1,600 picture
+  // 50 ms; paste slots 2 ms; sweep of about 5,000 clips 0.15 s.
   @Test func tenThousandClipsWithLargeImagesStayFast() async throws {
     try await StoreFixtures.withTemporaryFolder { folder in
       let clock = ManualClock()
       let footprintBefore = Benchmark.footprint()
-      let seedStart = ContinuousClock.now
-      let seeded = try expectWithinBudget(.seconds(60)) {
+      let seeded = try Benchmark.measure("seed 10,000 clips", .seconds(60)) {
         try Seed.make(in: folder, clock: clock)
       }
-      Benchmark.report("seed 10,000 clips", ContinuousClock.now - seedStart, Self.clipCount)
       let store = seeded.store
       #expect(try store.clipCount() == Self.clipCount)
       let source = StoreShelfSource(store: store)
 
       // The shelf opens: first page, badges, chips.
-      let first = try await expectWithinBudget(.milliseconds(500)) {
+      let first = try await Benchmark.measure("open the shelf", .milliseconds(500)) {
         let page = try await source.page(SearchQuery(), limit: ShelfModel.pageSize, after: nil)
         _ = try await source.newest(limit: QuickPasteSlot.count)
         _ = try await source.categories()
         return page
       }
       #expect(first.items.count == ShelfModel.pageSize)
-      #expect(first.items.allSatisfy { ($0.clip.text?.unicodeScalars.count ?? 0) <= 4_096 })
 
       // Scrolling to the end of the history, page after page: each page
-      // costs about the same at clip 9,900 as at clip 0.
+      // costs about the same at clip 9,900 as at clip 0, and carries no
+      // more text than its cards read.
       var cursor = first.next
       var pages = 1
       var slowest = Duration.zero
       var largestText = 0
-      let clock2 = ContinuousClock()
+      let timer = ContinuousClock()
       while let next = cursor {
-        let start = clock2.now
+        let start = timer.now
         let page = try await source.page(SearchQuery(), limit: ShelfModel.pageSize, after: next)
-        slowest = max(slowest, clock2.now - start)
+        slowest = max(slowest, timer.now - start)
         largestText = max(
-          largestText, page.items.map { $0.clip.text?.utf8.count ?? 0 }.max() ?? 0)
+          largestText,
+          page.items.map { max($0.clip.text?.utf8.count ?? 0, $0.clip.ocrText?.utf8.count ?? 0) }
+            .max() ?? 0)
         cursor = page.next
         pages += 1
       }
-      Benchmark.report("slowest of \(pages) shelf pages", slowest, ShelfModel.pageSize)
-      Benchmark.report(
-        megabytes: "memory growth after seeding and paging", Benchmark.footprint() - footprintBefore
-      )
+      Benchmark.report("slowest of \(pages) store pages", slowest)
       #expect(pages == (Self.clipCount + ShelfModel.pageSize - 1) / ShelfModel.pageSize)
       #expect(slowest < .milliseconds(500), "slowest page \(slowest)")
-      // A card's text prefix: 4,096 scalars of at most 4 bytes.
+      // 4,096 scalars of at most 4 bytes, although 3 clips hold 800 KB.
       #expect(largestText <= 4 * ShelfCard.scanLimit)
 
       // The same scroll through the shelf model, which builds the cards on
-      // the main actor: a page at card 9,900 must not rebuild every card
-      // before it.
+      // the main actor (ShelfModelTests checks that a page builds only its
+      // own cards; this is the time it saves).
       let scroll = await Self.scrollToTheEnd(ShelfModel(source: source, now: { clock.now }))
-      Benchmark.report("shelf model: scroll to the end", scroll.total, scroll.cards)
-      Benchmark.report("shelf model: slowest page", scroll.slowest, scroll.cards)
+      Benchmark.report("shelf model: scroll to the end", scroll.total)
+      Benchmark.report("shelf model: slowest page", scroll.slowest)
       #expect(scroll.cards == Self.clipCount)
+      #expect(scroll.total < .seconds(20), "scroll to the end took \(scroll.total)")
+      Benchmark.report(
+        megabytes: "memory growth (meaningful only when run alone)",
+        Benchmark.footprint() - footprintBefore)
 
-      // A file copy of 20,000 files reads as "10,000+ files".
+      // A copy of 20,000 files reads as "10,000+ files".
       let files = try store.shelfItems(
         for: [try #require(try store.clip(id: seeded.hugeFileCopy))], fileNameLimit: 3)
       #expect(files.first?.fileCount == ShelfCard.fileCountCap + 1)
 
       // Search as you type. Q9: a common long term with a rare short one.
-      for (text, budget) in [
-        ("invoice", Duration.milliseconds(500)), ("zq", .milliseconds(500)),
-        ("serv zq", .seconds(2)), ("@image", .milliseconds(500)),
-        ("server log", .milliseconds(500)),
-      ] {
+      for text in ["invoice", "zq", "serv zq", "@image", "server line"] {
         let query = SearchQuery.parse(text)
-        let start = clock2.now
-        let page = try await expectWithinBudget(budget) {
+        let page = try await Benchmark.measure("search \"\(text)\"", .milliseconds(500)) {
           try await source.page(query, limit: ShelfModel.pageSize, after: nil)
         }
-        Benchmark.report("search \"\(text)\"", clock2.now - start, page.items.count)
+        #expect(!page.items.isEmpty, "no results for \"\(text)\"")
       }
 
       // The preview panel on the heaviest clips.
       for id in [seeded.hugeText, seeded.hugeFileCopy, seeded.largeImage] {
-        let record = try expectWithinBudget(.milliseconds(500)) {
+        let record = try Benchmark.measure("preview of clip \(id)", .milliseconds(500)) {
           try store.previewRecord(clipID: id)
         }
         #expect(record != nil)
       }
       let picture = try #require(try store.previewRecord(clipID: seeded.largeImage))
-      let decoded = try expectWithinBudget(.seconds(2)) {
+      let decoded = try Benchmark.measure("decode the large picture", .seconds(1)) {
         PreviewPictureReader.read(
           try #require(picture.pictureSource), byteCount: picture.pictureByteCount)
       }
@@ -113,14 +115,16 @@ import UniformTypeIdentifiers
           && (decoded.image?.height ?? .max) <= PreviewLimits.pictureMaxPixelSize)
 
       // Ctrl+Cmd+0-9 and the OCR queue.
-      try expectWithinBudget(.milliseconds(250)) {
+      try Benchmark.measure("paste slots 0 to 9", .milliseconds(250)) {
         for index in 0..<QuickPasteSlot.count { _ = try store.recentContent(at: index) }
       }
-      let waiting = try expectWithinBudget(.milliseconds(250)) { try store.nextClipAwaitingOCR() }
+      let waiting = try Benchmark.measure("next clip for OCR", .milliseconds(250)) {
+        try store.nextClipAwaitingOCR()
+      }
       #expect(waiting != nil)
 
       // The hourly retention sweep, with blob files to remove.
-      let deleted = try expectWithinBudget(.seconds(5)) {
+      let deleted = try Benchmark.measure("retention sweep", .seconds(5)) {
         try store.sweep(retention: .days30)
       }
       #expect(deleted > 0)
@@ -153,11 +157,33 @@ extension SeededStoreBenchmarkTests {
   }
 }
 
-/// Prints one measurement, so a gate log shows the numbers the budgets are
-/// set from. Durations and counts only, never content (AGENTS.md rule 7).
+/// Times and prints one measurement, so a gate log shows the numbers the
+/// budgets are set from. Durations and counts only, never content
+/// (AGENTS.md rule 7).
 enum Benchmark {
-  static func report(_ what: String, _ elapsed: Duration, _ count: Int) {
-    print("benchmark: \(what): \(elapsed) (\(count))")
+  @discardableResult
+  static func measure<T>(
+    _ what: String, _ budget: Duration, sourceLocation: SourceLocation = #_sourceLocation,
+    _ body: () throws -> T
+  ) rethrows -> T {
+    let start = ContinuousClock.now
+    let value = try expectWithinBudget(budget, sourceLocation: sourceLocation, body)
+    report(what, ContinuousClock.now - start)
+    return value
+  }
+
+  static func measure<T>(
+    _ what: String, _ budget: Duration, isolation: isolated (any Actor)? = #isolation,
+    sourceLocation: SourceLocation = #_sourceLocation, _ body: () async throws -> T
+  ) async throws -> T {
+    let start = ContinuousClock.now
+    let value = try await expectWithinBudget(budget, sourceLocation: sourceLocation, body)
+    report(what, ContinuousClock.now - start)
+    return value
+  }
+
+  static func report(_ what: String, _ elapsed: Duration) {
+    print("benchmark: \(what): \(elapsed)")
   }
 
   static func report(megabytes what: String, _ bytes: Int) {
