@@ -57,6 +57,13 @@ import Foundation
     guard count != lastChangeCount else { return .unchanged }
     lastChangeCount = count
     let types = pasteboard.itemTypes() ?? []
+    // Decide on the type list alone, before any content is read: a skipped
+    // copy's content must never reach Tote's memory (AGENTS.md rule 6), and
+    // reading it could make the copying app render it for nothing.
+    if let reason = skipReason(forTypes: types.flatMap(\.self)) {
+      sink.didSkip(reason, changeCount: count)
+      return .skipped(reason)
+    }
     var items: [CapturedCopy.Item] = []
     for (index, itemTypes) in types.enumerated() {
       var representations: [CapturedCopy.Representation] = []
@@ -72,5 +79,13 @@ import Foundation
       items: items)
     sink.didCapture(copy)
     return .captured(copy)
+  }
+
+  private func skipReason(forTypes types: [PasteboardType]) -> CaptureSkipReason? {
+    if types.contains(.toteOwnWrite) { return .ownWrite }
+    if let type = types.first(where: configuration.skippedTypes.contains) {
+      return .skippedType(type)
+    }
+    return nil
   }
 }
