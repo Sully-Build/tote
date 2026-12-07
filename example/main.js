@@ -61,6 +61,13 @@ app.whenReady().then(() => {
 });
 
 ipcMain.handle("tote:get-settings", () => tote?.getSettings());
+// Screenshot history is off by default (DESIGN.md Q10: reading the Desktop
+// can show a macOS permission prompt), so the example needs a switch for it.
+ipcMain.handle("tote:toggle-screenshots", async () => {
+  if (tote === undefined) return undefined;
+  const settings = await tote.getSettings();
+  return tote.setSettings({ ...settings, screenshotHistory: !settings.screenshotHistory });
+});
 ipcMain.handle("tote:toggle-pause", async () => {
   if (tote === undefined) return undefined;
   const settings = await tote.getSettings();
