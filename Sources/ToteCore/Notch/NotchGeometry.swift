@@ -41,6 +41,19 @@ public enum NotchMetrics {
   public static let pillSize = CGSize(width: 160, height: 20)
   public static let pillTopInset: CGFloat = 2
   public static let openPillRadius: CGFloat = 24
+
+  /// The preview panel (S11), a separate black panel under the open shelf:
+  /// 8 pt narrower on each side, 8 pt below it, 340 pt high, so it reads
+  /// as its own panel that belongs to the shelf.
+  public static let previewInset: CGFloat = 8
+  public static let previewGap: CGFloat = 8
+  public static let previewHeight: CGFloat = 340
+  /// On a short screen the preview takes the space left down to this
+  /// margin. Below this height its picture and details no longer fit, so
+  /// there is no preview there.
+  public static let previewBottomMargin: CGFloat = 16
+  public static let previewMinimumHeight: CGFloat = 160
+  public static let previewRadius: CGFloat = 24
 }
 
 /// The outline of the shape in one phase, in screen coordinates.
@@ -75,6 +88,9 @@ public struct NotchGeometry: Equatable, Sendable {
   public let style: NotchStyle
   /// The panel's frame in screen coordinates.
   public let windowFrame: CGRect
+  /// The preview panel's window frame (and shape) in screen coordinates,
+  /// under the open shelf. `nil` on a screen too short for one.
+  public let previewFrame: CGRect?
   private let closed: NotchOutline
   private let peek: NotchOutline
   private let open: NotchOutline
@@ -106,7 +122,8 @@ public struct NotchGeometry: Equatable, Sendable {
         flare: NotchMetrics.openNotchFlare,
         topCornerRadius: 0,
         bottomCornerRadius: NotchMetrics.openNotchBottomRadius)
-      return NotchGeometry(style: .notch, top: top, closed: closed, peek: peek, open: open)
+      return NotchGeometry(
+        style: .notch, top: top, screenBottom: frame.minY, closed: closed, peek: peek, open: open)
 
     case (.notch, nil), (.pill, _):
       // Under the camera housing when there is one, so the pill is visible.
@@ -128,12 +145,15 @@ public struct NotchGeometry: Equatable, Sendable {
         flare: 0,
         topCornerRadius: NotchMetrics.openPillRadius,
         bottomCornerRadius: NotchMetrics.openPillRadius)
-      return NotchGeometry(style: .pill, top: windowTop, closed: closed, peek: peek, open: open)
+      return NotchGeometry(
+        style: .pill, top: windowTop, screenBottom: frame.minY, closed: closed, peek: peek,
+        open: open)
     }
   }
 
   private init(
-    style: NotchStyle, top: CGFloat, closed: NotchOutline, peek: NotchOutline, open: NotchOutline
+    style: NotchStyle, top: CGFloat, screenBottom: CGFloat, closed: NotchOutline,
+    peek: NotchOutline, open: NotchOutline
   ) {
     self.style = style
     let bounds = open.bounds
@@ -142,6 +162,16 @@ public struct NotchGeometry: Equatable, Sendable {
     self.closed = closed
     self.peek = peek
     self.open = open
+
+    let previewTop = open.body.minY - NotchMetrics.previewGap
+    let height = min(
+      NotchMetrics.previewHeight, previewTop - screenBottom - NotchMetrics.previewBottomMargin)
+    self.previewFrame =
+      height < NotchMetrics.previewMinimumHeight
+      ? nil
+      : CGRect(
+        x: open.body.minX + NotchMetrics.previewInset, y: previewTop - height,
+        width: open.body.width - 2 * NotchMetrics.previewInset, height: height)
   }
 
   public func outline(for phase: NotchPhase) -> NotchOutline {
