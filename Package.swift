@@ -16,12 +16,15 @@ let package = Package(
     .executable(name: "ToteHelper", targets: ["ToteHelper"])
   ],
   dependencies: [
+    // MIT. SQLite store with FTS5 for ToteCore (AGENTS.md allowed list).
+    .package(url: "https://github.com/groue/GRDB.swift", from: "7.12.1"),
     // MIT. Snapshot tests for ToteUI (AGENTS.md allowed list). Test-only.
-    .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7")
+    .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.7"),
   ],
   targets: [
     .target(
       name: "ToteCore",
+      dependencies: [.product(name: "GRDB", package: "GRDB.swift")],
       swiftSettings: strictSettings
     ),
     .target(
@@ -36,7 +39,7 @@ let package = Package(
     ),
     .testTarget(
       name: "ToteCoreTests",
-      dependencies: ["ToteCore"],
+      dependencies: ["ToteCore", .product(name: "GRDB", package: "GRDB.swift")],
       swiftSettings: strictSettings
     ),
     .testTarget(
