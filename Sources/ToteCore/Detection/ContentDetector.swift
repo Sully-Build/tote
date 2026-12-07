@@ -26,6 +26,7 @@ public enum ContentDetector {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     if isLink(trimmed) { return Detection(kind: .link, tags: [.url]) }
     if let color = parseColor(trimmed) { return Detection(kind: .color, tags: [.color], color: color) }
+    if isJSON(trimmed) { return Detection(kind: .json, tags: [.json]) }
     return Detection(kind: .text)
   }
 
@@ -54,6 +55,19 @@ public enum ContentDetector {
     let rest = lower[separator.upperBound...]
     guard let restFirst = rest.first else { return false }
     return !webSchemes.contains(String(scheme)) || restFirst != "/"
+  }
+
+  /// Copies larger than this are not parsed as JSON. Detection runs on every
+  /// capture, and a full parse of a copy of many megabytes would stall it.
+  public static let jsonByteLimit = 1 << 20
+
+  /// An object or an array that parses whole. Bare values such as `42` or
+  /// `true` are left as text: as JSON they would mislabel numbers and words.
+  static func isJSON(_ text: String) -> Bool {
+    guard let first = text.first, first == "{" || first == "[",
+      text.utf8.count <= jsonByteLimit
+    else { return false }
+    return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
   }
 
   static let fileTypes: Set<String> = ["public.file-url", "NSFilenamesPboardType"]
