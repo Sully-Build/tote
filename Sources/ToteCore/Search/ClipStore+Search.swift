@@ -54,6 +54,79 @@ extension ClipStore {
     shortTermWindow: Int, lowercaseFunction lower: String = DatabaseFunction.lowercase.name
   ) throws -> SearchPage {
     guard limit > 0 else { return SearchPage(clips: [], next: nil) }
+    var sql = Self.conditions(for: query, shortTermWindow: shortTermWindow, lower: lower)
+    if let cursor {
+      let time = cursor.copiedAt.timeIntervalSince1970
+      sql.add("(copied_at < ? OR (copied_at = ? AND id < ?))", time, time, cursor.id)
+    }
+
+    // One extra row says whether another page exists.
+    let statement = """
+      SELECT \(Self.clipColumns(textPrefix: textPrefix)) FROM clips
+      WHERE \(sql.whereClause)
+      ORDER BY copied_at DESC, id DESC LIMIT ?
+      """
+    let arguments = sql.arguments + [limit + 1]
+    var clips = try database.read { db in
+      try Row.fetchAll(db, sql: statement, arguments: StatementArguments(arguments))
+        .map(Self.clip(from:))
+    }
+    let hasMore = clips.count > limit
+    if hasMore { clips.removeLast() }
+    return SearchPage(clips: clips, next: hasMore ? clips.last.map(SearchCursor.init(after:)) : nil)
+  }
+
+  /// R14d: the ids of the clips `search` would list for `query` from just
+  /// after `cursor` down to and including the clip at `end` (to the end
+  /// when `nil`), newest first. Only the `id` column is read: the shelf
+  /// checks the cards it already holds with this instead of reading every
+  /// one of them again after each copy.
+  public func searchIDs(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+    throws -> [Clip.ID]
+  {
+    var sql = Self.conditions(
+      for: query, shortTermWindow: Self.shortTermWindow,
+      lower: DatabaseFunction.lowercase.name)
+    let time = cursor.copiedAt.timeIntervalSince1970
+    sql.add("(copied_at < ? OR (copied_at = ? AND id < ?))", time, time, cursor.id)
+    if let end {
+      let endTime = end.copiedAt.timeIntervalSince1970
+      sql.add("(copied_at > ? OR (copied_at = ? AND id >= ?))", endTime, endTime, end.id)
+    }
+    let statement = """
+      SELECT id FROM clips WHERE \(sql.whereClause) ORDER BY copied_at DESC, id DESC
+      """
+    return try database.read { db in
+      try Clip.ID.fetchAll(db, sql: statement, arguments: StatementArguments(sql.arguments))
+    }
+  }
+
+  /// R14d: these clips, with `text` and `ocrText` cut as `search` cuts
+  /// them. A clip that is gone is left out; the order is not kept. The ids
+  /// go in chunks, under SQLite's limit of bound arguments.
+  public func clips(ids: [Clip.ID], textPrefix: Int?) throws -> [Clip] {
+    try database.read { db in
+      var clips: [Clip] = []
+      for start in stride(from: 0, to: ids.count, by: Self.categoryChunk) {
+        let chunk = ids[start..<min(start + Self.categoryChunk, ids.count)]
+        let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+        clips += try Row.fetchAll(
+          db,
+          sql: """
+            SELECT \(Self.clipColumns(textPrefix: textPrefix)) FROM clips WHERE id IN (\(marks))
+            """,
+          arguments: StatementArguments(Array(chunk))
+        ).map(Self.clip(from:))
+      }
+      return clips
+    }
+  }
+
+  /// The WHERE conditions of `query`, shared by `search` and `searchIDs`
+  /// so the two can never disagree on which clips match.
+  private static func conditions(for query: SearchQuery, shortTermWindow: Int, lower: String)
+    -> SearchSQL
+  {
     var sql = SearchSQL()
 
     let longTerms = query.terms.filter { !Self.isShortTerm($0) }
@@ -123,25 +196,7 @@ extension ClipStore {
         "(is_screenshot OR (kind = ? AND source_app IN (\(Array(repeating: "?", count: apps.count).joined(separator: ", ")))))",
         [ClipKind.image.rawValue] + apps)
     }
-    if let cursor {
-      let time = cursor.copiedAt.timeIntervalSince1970
-      sql.add("(copied_at < ? OR (copied_at = ? AND id < ?))", time, time, cursor.id)
-    }
-
-    // One extra row says whether another page exists.
-    let statement = """
-      SELECT \(Self.clipColumns(textPrefix: textPrefix)) FROM clips
-      WHERE \(sql.conditions.isEmpty ? "1" : sql.conditions.joined(separator: " AND "))
-      ORDER BY copied_at DESC, id DESC LIMIT ?
-      """
-    let arguments = sql.arguments + [limit + 1]
-    var clips = try database.read { db in
-      try Row.fetchAll(db, sql: statement, arguments: StatementArguments(arguments))
-        .map(Self.clip(from:))
-    }
-    let hasMore = clips.count > limit
-    if hasMore { clips.removeLast() }
-    return SearchPage(clips: clips, next: hasMore ? clips.last.map(SearchCursor.init(after:)) : nil)
+    return sql
   }
 
   /// Under 3 unicode scalars: the trigram index cannot find it.
@@ -163,6 +218,8 @@ extension ClipStore {
 private struct SearchSQL {
   var conditions: [String] = []
   var arguments: [any DatabaseValueConvertible] = []
+
+  var whereClause: String { conditions.isEmpty ? "1" : conditions.joined(separator: " AND ") }
 
   mutating func add(_ condition: String, _ values: any DatabaseValueConvertible...) {
     conditions.append(condition)

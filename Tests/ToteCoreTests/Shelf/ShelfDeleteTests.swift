@@ -377,6 +377,13 @@ private final class ReadOnlySource: ShelfSource {
   {
     ShelfPage(items: clips.map { ShelfItem(clip: $0) }, next: nil)
   }
+  // One page holds every clip, so a refresh never checks ids (R14d).
+  func ids(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+    async throws -> [Clip.ID]
+  { [] }
+  func items(_ ids: [Clip.ID]) async throws -> [ShelfItem] {
+    clips.filter { ids.contains($0.id) }.map { ShelfItem(clip: $0) }
+  }
   func newest(limit: Int) async throws -> [Clip.ID] { clips.map(\.id) }
   func categories() async throws -> [ClipCategory] { [] }
   func setFavourite(_ favourite: Bool, clipID: Clip.ID) async throws {}

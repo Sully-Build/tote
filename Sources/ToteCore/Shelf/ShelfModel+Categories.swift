@@ -177,7 +177,10 @@ extension ShelfModel {
           self.editor?.problem = .saveFailed
         }
       }
-      self.refresh()
+      // The card the category was made from, or added to, changed.
+      let clip: Clip.ID? =
+        if case .create(let clip) = mode { clip } else { pendingClip }
+      self.refresh(changed: Set([clip].compactMap { $0 }))
     }
   }
 
@@ -252,7 +255,7 @@ extension ShelfModel {
     let member = !card.categoryIDs.contains(category)
     run { [source] in
       try? await source.setMember(member, clipID: id, categoryID: category)
-      self.refresh()
+      self.refresh(changed: [id])
     }
   }
 
@@ -261,7 +264,7 @@ extension ShelfModel {
     guard let card = entries.first(where: { $0.id == id })?.card else { return }
     run { [source] in
       try? await source.setPinned(!card.isPinned, clipID: id)
-      self.refresh()
+      self.refresh(changed: [id])
     }
   }
 }

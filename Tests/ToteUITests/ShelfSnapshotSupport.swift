@@ -156,6 +156,15 @@ final class StaticShelfSource: ShelfSource {
     return ShelfPage(items: Array(hits.prefix(limit)), next: nil)
   }
 
+  // One page, never a next one, so a refresh never checks ids (R14d).
+  func ids(_ query: SearchQuery, after cursor: SearchCursor, through end: SearchCursor?)
+    async throws -> [Clip.ID]
+  { [] }
+
+  func items(_ ids: [Clip.ID]) async throws -> [ShelfItem] {
+    items.filter { ids.contains($0.clip.id) }
+  }
+
   func newest(limit: Int) async throws -> [Clip.ID] {
     if fails { throw Failure() }
     return items.prefix(limit).map(\.clip.id)
