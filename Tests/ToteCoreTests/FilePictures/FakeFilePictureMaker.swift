@@ -36,6 +36,10 @@ final class FakeFilePictureMaker: FilePictureMaker {
   }
 
   private let state = OSAllocatedUnfairLock(initialState: State())
+  /// Counts calls parked by a hold. An `.untilCancelled` call is counted
+  /// only once its cancel handler is in place, so a cancel after this
+  /// signal reaches the fake at once, on the cancelling thread.
+  let held = CountSignal()
 
   func set(_ url: URL, _ lookup: FileLookup, picture: FilePicture? = nil) {
     state.withLock {
@@ -91,6 +95,7 @@ final class FakeFilePictureMaker: FilePictureMaker {
     case .ignoringCancel:
       await withCheckedContinuation { continuation in
         state.withLock { $0.held[UUID()] = continuation }
+        held.add()
       }
     case .untilCancelled:
       let id = UUID()
@@ -101,7 +106,7 @@ final class FakeFilePictureMaker: FilePictureMaker {
             state.held[id] = continuation
             return false
           }
-          if resumeNow { continuation.resume() }
+          if resumeNow { continuation.resume() } else { held.add() }
         }
       } onCancel: {
         let continuation = state.withLock { state in
@@ -141,24 +146,4 @@ enum FilePictureFixtures {
 
   static let report = URL(fileURLWithPath: "/Users/ana/Report.pdf")
   static let photos = URL(fileURLWithPath: "/Users/ana/Photos")
-}
-
-/// Waits for `condition` with a wall-clock hang limit: the things these
-/// tests wait on (a cancel, a held call) run on other tasks, so only a
-/// count can show they happened (AGENTS.md ENV-4). `false` past the limit.
-@MainActor func eventually(
-  within limit: Duration = .seconds(10), _ condition: () -> Bool
-) async -> Bool {
-  let clock = ContinuousClock()
-  let deadline = clock.now + limit
-  while !condition() {
-    if clock.now > deadline { return false }
-    try? await Task.sleep(for: .milliseconds(2))
-  }
-  return true
-}
-
-/// Holds an answer a background task gives.
-@MainActor final class Answer<Value> {
-  var value: Value?
 }

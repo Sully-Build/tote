@@ -20,7 +20,7 @@ import Testing
   /// A file picture source whose pictures are already made: `current`
   /// answers in the first frame, as for a card scrolled back into view.
   static func pictures() async -> FilePictures {
-    let pictures = FilePictures(maker: SnapshotFilePictures())
+    let pictures = FilePictures(maker: SnapshotFilePictures(), sleep: neverFires)
     for url in [photo, pdf, folder, gone] {
       _ = await pictures.load(url, size: .card, clipID: 1)
     }
@@ -189,7 +189,7 @@ import Testing
   }
 
   private func preview(_ test: PreviewCase) async {
-    let pictures = FilePictures(maker: SnapshotFilePictures())
+    let pictures = FilePictures(maker: SnapshotFilePictures(), sleep: neverFires)
     let outcome = await pictures.load(test.url, size: .preview, clipID: 1)
     let card = ShelfCard(
       Self.item(url: test.url, names: Array(test.names.prefix(3)), count: test.count),

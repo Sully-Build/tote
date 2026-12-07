@@ -12,18 +12,12 @@ import Testing
 
   let maker = FakeFilePictureMaker()
 
-  /// A timer that never fires: the time limit plays no part.
-  static let never: @Sendable (Duration) async throws -> Void = { _ in
-    try await Task.sleep(for: .seconds(86_400))
-  }
+  /// The time limit's timer, fired by hand (ENV-5). Left alone it never
+  /// fires, so the time limit plays no part however slow the machine is.
+  let timer = ManualTimer()
 
-  /// A timer that fires at once.
-  static let atOnce: @Sendable (Duration) async throws -> Void = { _ in }
-
-  func pictures(sleep: @escaping @Sendable (Duration) async throws -> Void = never)
-    -> FilePictures
-  {
-    FilePictures(maker: maker, sleep: sleep)
+  func pictures() -> FilePictures {
+    FilePictures(maker: maker, sleep: timer.sleep)
   }
 
   // MARK: making and caching
@@ -137,7 +131,7 @@ import Testing
     let cache = PictureCache()
     let stored = CostLog()
     cache.onStore = { cost in stored.append(cost) }
-    let pictures = FilePictures(maker: maker, cache: cache, sleep: Self.never)
+    let pictures = FilePictures(maker: maker, cache: cache, sleep: timer.sleep)
     _ = await pictures.load(F.report, size: .card, clipID: 1)
     #expect(stored.all == [big.image.bytesPerRow * big.image.height])
     #expect(stored.all.first.map { $0 > 0 } == true)
@@ -148,7 +142,7 @@ import Testing
 
   @Test func cardPicturesShareTheCardPictureBudget() {
     let cache = PictureCache()
-    let pictures = FilePictures(maker: maker, cache: cache)
+    let pictures = FilePictures(maker: maker, cache: cache, sleep: timer.sleep)
     #expect(pictures.cache === cache)
     #expect(cache.byteLimitInForce == 48 * 1_024 * 1_024)
   }
@@ -156,37 +150,37 @@ import Testing
   // MARK: time limit
 
   /// A slow file gives up at the time limit and its request is cancelled.
+  /// The test fires the timer by hand once the picture request is parked:
+  /// no real clock, so load cannot change the result (ENV-5).
   @Test func aSlowPictureTimesOutAndIsCancelled() async {
     maker.set(F.report, F.stamp(), picture: F.photo)
     maker.holdPictures(.untilCancelled)
-    let limits = LimitLog()
-    // The timer fires once the picture was asked for.
-    let pictures = FilePictures(maker: maker, timeLimit: .seconds(5)) { [maker] limit in
-      limits.append(limit)
-      while maker.pictureCalls.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
-    }
-    let answer = Answer<FilePictureOutcome?>()
-    Task { answer.value = await pictures.load(F.report, size: .card, clipID: 1) }
+    let pictures = FilePictures(maker: maker, timeLimit: .seconds(5), sleep: timer.sleep)
+    async let outcome = pictures.load(F.report, size: .card, clipID: 1)
+    await maker.held.wait(until: 1)
+    await timer.started.wait(until: 1)
+    #expect(maker.cancels == 0)
 
-    let answered = await eventually { answer.value != nil }
-    #expect(answered)
-    #expect(answer.value == .timedOut)
-    #expect(await eventually { maker.cancels == 1 })
-    #expect(limits.all == [.seconds(5)])
+    timer.fire()
+    #expect(await outcome == .timedOut)
+    // The loser was cancelled before `load` answered.
+    #expect(maker.cancels == 1)
+    #expect(timer.limits == [.seconds(5)])
     #expect(pictures.current(F.report, size: .card) == .timedOut)
-    maker.releaseAll()
   }
 
   /// A metadata read on a dead network disk ignores cancellation: the
   /// loader answers at the limit anyway and does not wait for it.
   @Test func aLookupThatNeverAnswersStillTimesOut() async {
     maker.holdLookups(.ignoringCancel)
-    let pictures = pictures(sleep: Self.atOnce)
-    let answer = Answer<FilePictureOutcome?>()
-    Task { answer.value = await pictures.load(F.report, size: .card, clipID: 1) }
+    let pictures = pictures()
+    async let outcome = pictures.load(F.report, size: .card, clipID: 1)
+    await maker.held.wait(until: 1)
+    await timer.started.wait(until: 1)
 
-    #expect(await eventually { answer.value != nil })
-    #expect(answer.value == .timedOut)
+    timer.fire()
+    #expect(await outcome == .timedOut)
+    // The read is still stuck, and the answer did not wait for it.
     #expect(maker.heldCount == 1)
     maker.releaseAll()
   }
@@ -198,27 +192,23 @@ import Testing
   // MARK: cancelling
 
   /// The card scrolled away (SwiftUI cancels its task): the Quick Look
-  /// request is cancelled too, and nothing is remembered.
+  /// request is cancelled too, and nothing is remembered. The cancel runs
+  /// through on the cancelling thread, so the count is checked at once,
+  /// with no wait (ENV-5).
   @Test func cancellingTheTaskCancelsTheRequest() async {
     maker.set(F.report, F.stamp(), picture: F.photo)
     maker.holdPictures(.untilCancelled)
     let pictures = pictures()
-    let answer = Answer<FilePictureOutcome?>()
-    let finished = Answer<Bool>()
-    let task = Task {
-      answer.value = await pictures.load(F.report, size: .card, clipID: 1)
-      finished.value = true
-    }
-    #expect(await eventually { maker.pictureCalls.count == 1 })
+    let task = Task { await pictures.load(F.report, size: .card, clipID: 1) }
+    await maker.held.wait(until: 1)
 
     task.cancel()
-    let cancelled = await eventually { maker.cancels == 1 }
-    #expect(cancelled)
-    if !cancelled { maker.releaseAll() }
-    #expect(await eventually { finished.value == true })
+    #expect(maker.cancels == 1)
+    if maker.cancels == 0 { maker.releaseAll() }
     // `load` answered `nil`: cancelled, not an outcome.
-    #expect(answer.value == .some(.none))
+    #expect(await task.value == nil)
     #expect(pictures.current(F.report, size: .card) == nil)
+    #expect(timer.started.count == 1)
   }
 
   // MARK: delete (R6)
@@ -264,16 +254,4 @@ final class CostLog: @unchecked Sendable {
   }
 
   var all: [Int] { lock.withLock { costs } }
-}
-
-/// The limits the loader asked its timer for.
-final class LimitLog: @unchecked Sendable {
-  private let lock = NSLock()
-  private var limits: [Duration] = []
-
-  func append(_ limit: Duration) {
-    lock.withLock { limits.append(limit) }
-  }
-
-  var all: [Duration] { lock.withLock { limits } }
 }

@@ -10,6 +10,8 @@ import Testing
   typealias F = FilePictureFixtures
 
   let maker = FakeFilePictureMaker()
+  /// Never fired: the 5 s limit plays no part, however slow the machine.
+  let timer = ManualTimer()
 
   static func fileCard(
     _ id: Clip.ID, url: URL?, count: Int = 1, names: [String] = ["Report.pdf"]
@@ -63,7 +65,7 @@ import Testing
 
   @Test func thePreviewShowsTheLargerPictureOfTheFirstFile() async {
     maker.set(F.report, F.stamp(), picture: F.photo)
-    let model = previewModel(FilePictures(maker: maker))
+    let model = previewModel(FilePictures(maker: maker, sleep: timer.sleep))
     model.show(Self.fileCard(1, url: F.report), categories: [])
     await model.settle()
 
@@ -80,7 +82,7 @@ import Testing
 
   @Test func aMissingFileShowsTheNamesOnly() async {
     maker.set(F.report, .missing)
-    let model = previewModel(FilePictures(maker: maker))
+    let model = previewModel(FilePictures(maker: maker, sleep: timer.sleep))
     model.show(Self.fileCard(1, url: F.report), categories: [])
     await model.settle()
     #expect(model.state?.body == .files(names: ["Report.pdf"], more: nil, picture: nil))
@@ -91,15 +93,14 @@ import Testing
   @Test func movingOnCancelsThePictureRequest() async {
     maker.set(F.report, F.stamp(), picture: F.photo)
     maker.holdPictures(.untilCancelled)
-    let model = previewModel(
-      FilePictures(maker: maker, sleep: { _ in try await Task.sleep(for: .seconds(86_400)) }))
+    let model = previewModel(FilePictures(maker: maker, sleep: timer.sleep))
     model.show(Self.fileCard(1, url: F.report), categories: [])
-    #expect(await eventually { maker.pictureCalls.count == 1 })
+    await maker.held.wait(until: 1)
 
+    // The cancel runs through on this thread: checked at once (ENV-5).
     model.show(Self.fileCard(2, url: nil), categories: [])
-    let cancelled = await eventually { maker.cancels == 1 }
-    #expect(cancelled)
-    if !cancelled { maker.releaseAll() }
+    #expect(maker.cancels == 1)
+    if maker.cancels == 0 { maker.releaseAll() }
     await model.settle()
     #expect(model.state?.id == 2)
     #expect(model.state?.body == .files(names: ["Report.pdf"], more: nil, picture: nil))
@@ -108,15 +109,13 @@ import Testing
   @Test func closingThePanelCancelsThePictureRequest() async {
     maker.set(F.report, F.stamp(), picture: F.photo)
     maker.holdPictures(.untilCancelled)
-    let model = previewModel(
-      FilePictures(maker: maker, sleep: { _ in try await Task.sleep(for: .seconds(86_400)) }))
+    let model = previewModel(FilePictures(maker: maker, sleep: timer.sleep))
     model.show(Self.fileCard(1, url: F.report), categories: [])
-    #expect(await eventually { maker.pictureCalls.count == 1 })
+    await maker.held.wait(until: 1)
 
     model.show(nil, categories: [])
-    let cancelled = await eventually { maker.cancels == 1 }
-    #expect(cancelled)
-    if !cancelled { maker.releaseAll() }
+    #expect(maker.cancels == 1)
+    if maker.cancels == 0 { maker.releaseAll() }
     await model.settle()
     #expect(model.state == nil)
   }
@@ -136,7 +135,7 @@ import Testing
     maker.set(F.report, F.stamp(), picture: F.photo)
     let other = URL(fileURLWithPath: "/Users/ana/Other.pdf")
     maker.set(other, F.stamp(), picture: F.other)
-    let pictures = FilePictures(maker: maker)
+    let pictures = FilePictures(maker: maker, sleep: timer.sleep)
     let source = FakeShelfSource(ShelfModelTests.clips(3))
     let model = ShelfModel(
       source: source, scheduler: FakeScheduler(), now: { ShelfModelTests.now },

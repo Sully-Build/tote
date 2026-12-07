@@ -79,44 +79,46 @@ import Testing
     #expect(QuickLookFilePictures.lookupWidth == 4)
   }
 
-  /// A dead network disk: every read blocks. Only `lookupWidth` reads hold
-  /// a thread, each on the lookup queue (never on the caller's thread),
-  /// and a read whose caller gave up before it started never runs.
-  /// Checked by counts (AGENTS.md ENV-4), with a wall-clock hang limit.
+  /// The live maker reads metadata on the one shared queue, capped at 4.
+  @Test func theLiveMakerUsesTheSharedQueueOfFour() {
+    defer { cleanUp() }
+    let live = QuickLookFilePictures()
+    #expect(live.lookups === QuickLookFilePictures.sharedLookups)
+    #expect(live.lookups.maxConcurrentOperationCount == 4)
+    #expect(QuickLookFilePictures.makeLookupQueue().maxConcurrentOperationCount == 4)
+  }
+
+  /// A dead network disk: every read blocks. Only 4 reads hold a thread,
+  /// each on the lookup queue (never on the caller's thread), and a read
+  /// whose caller gave up before it started never runs. Every wait is on
+  /// a count (enqueued, started, finished), never on the clock (ENV-4,
+  /// ENV-5); the hang limit is the suite's.
   @Test func readsOnADeadDiskHoldAtMostFourThreadsAndCancelledOnesNeverRun() async {
     defer { cleanUp() }
     let disk = BlockingDisk()
-    let queue = QuickLookFilePictures.makeLookupQueue()
+    let queue = CountingQueue()
     let maker = QuickLookFilePictures(stamp: disk.stamp, queue: queue)
 
     let tasks = (0..<6).map { index in
       Task { await maker.lookup(URL(fileURLWithPath: "/Volumes/Gone/\(index)")) }
     }
-    let ready = await waitFor { disk.running == 4 && queue.operationCount == 6 }
-    #expect(ready)
-    if !ready { disk.release() }
-    // Give a 5th read every chance to start; none does.
-    for _ in 0..<50 { await Task.yield() }
-    #expect(disk.running == 4)
-    #expect(disk.calls == 4)
+    await disk.started.wait(until: 4)
     #expect(disk.offQueueCalls == 0)
+    guard disk.offQueueCalls == 0 else {
+      disk.release()
+      return
+    }
+    await queue.enqueued.wait(until: 6)
+    // All 6 are queued and 4 are stuck: the other 2 wait without a thread.
+    #expect(disk.running == 4)
 
-    // The two callers still waiting give up: their reads must never run.
+    // Every caller gives up: the 2 reads not started must never run.
     for task in tasks { task.cancel() }
     for task in tasks { _ = await task.value }
     disk.release()
-    #expect(await waitFor { queue.operationCount == 0 })
+    await queue.finished.wait(until: 6)
     #expect(disk.calls == 4)
-  }
-
-  private func waitFor(_ condition: () -> Bool) async -> Bool {
-    let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(10)
-    while !condition() {
-      if clock.now > deadline { return false }
-      try? await Task.sleep(for: .milliseconds(2))
-    }
-    return true
+    #expect(disk.peak <= 4)
   }
 
   /// Pictures stay in memory (lead decision). Quick Look can save a
@@ -153,11 +155,16 @@ final class BlockingDisk: @unchecked Sendable {
   private var callCount = 0
   private var runningCount = 0
   private var offQueue = 0
+  private var peakCount = 0
   private var released = false
+  /// Counts reads that have started.
+  let started = CountSignal()
 
   var calls: Int { lock.withLock { callCount } }
   var running: Int { lock.withLock { runningCount } }
   var offQueueCalls: Int { lock.withLock { offQueue } }
+  /// The most reads that ran at once.
+  var peak: Int { lock.withLock { peakCount } }
 
   var stamp: @Sendable (String) -> FileLookup {
     { [self] _ in
@@ -165,9 +172,11 @@ final class BlockingDisk: @unchecked Sendable {
       let wait = lock.withLock { () -> Bool in
         callCount += 1
         runningCount += 1
+        peakCount = max(peakCount, runningCount)
         if !isOnQueue { offQueue += 1 }
         return !released
       }
+      started.add()
       if wait { gate.wait() }
       lock.withLock { runningCount -= 1 }
       return .missing
@@ -180,5 +189,24 @@ final class BlockingDisk: @unchecked Sendable {
       return runningCount
     }
     for _ in 0..<waiting { gate.signal() }
+  }
+}
+
+/// The lookup queue, counting what is added and what finishes (a cancelled
+/// operation finishes too, without running its block).
+final class CountingQueue: OperationQueue, @unchecked Sendable {
+  let enqueued = CountSignal()
+  let finished = CountSignal()
+
+  override init() {
+    super.init()
+    QuickLookFilePictures.configure(self)
+  }
+
+  override func addOperation(_ operation: Operation) {
+    let finished = finished
+    operation.completionBlock = { finished.add() }
+    super.addOperation(operation)
+    enqueued.add()
   }
 }

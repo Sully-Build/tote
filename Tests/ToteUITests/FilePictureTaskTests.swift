@@ -13,7 +13,7 @@ import os
   @Test func aCardThatLeavesCancelsItsPictureRequest() async throws {
     let maker = HoldingFilePictures()
     // No time limit in play: only the card leaving may cancel the request.
-    let pictures = FilePictures(maker: maker) { _ in try await Task.sleep(for: .seconds(86_400)) }
+    let pictures = FilePictures(maker: maker, sleep: neverFires)
     var resources = ShelfFixtures.resources
     resources.filePictures = pictures
     let card = ShelfCard(
@@ -29,28 +29,16 @@ import os
     window.contentView = host
     defer { window.contentView = nil }
 
-    let asked = await Self.eventually { maker.calls == 1 }
-    #expect(asked)
-    guard asked else { return }
+    // Counted waits, no clock (ENV-5): SwiftUI starts and cancels the
+    // card's task on its own schedule, however loaded the machine is.
+    await maker.parked.wait(until: 1)
+    #expect(maker.calls == 1)
 
     // The card leaves the screen.
     host.rootView = AnyView(EmptyView())
-    let cancelled = await Self.eventually { maker.cancels == 1 }
-    #expect(cancelled)
-    if !cancelled { maker.releaseAll() }
-  }
-
-  /// Waits on a count with a wall-clock hang limit (AGENTS.md ENV-4),
-  /// letting the main run loop turn so SwiftUI can lay out and start tasks.
-  static func eventually(_ condition: () -> Bool) async -> Bool {
-    let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(10)
-    while !condition() {
-      if clock.now > deadline { return false }
-      // The main run loop turns while this waits.
-      try? await Task.sleep(for: .milliseconds(5))
-    }
-    return true
+    await maker.cancelled.wait(until: 1)
+    #expect(maker.cancels == 1)
+    if maker.cancels == 0 { maker.releaseAll() }
   }
 }
 
@@ -64,6 +52,9 @@ final class HoldingFilePictures: FilePictureMaker {
   }
 
   private let state = OSAllocatedUnfairLock(initialState: State())
+  /// Requests parked with their cancel handler in place.
+  let parked = UICountSignal()
+  let cancelled = UICountSignal()
 
   var calls: Int { state.withLock { $0.calls } }
   var cancels: Int { state.withLock { $0.cancels } }
@@ -88,7 +79,7 @@ final class HoldingFilePictures: FilePictureMaker {
           state.held = continuation
           return false
         }
-        if now { continuation.resume() }
+        if now { continuation.resume() } else { parked.add() }
       }
     } onCancel: {
       state.withLock { state in
@@ -97,6 +88,7 @@ final class HoldingFilePictures: FilePictureMaker {
         defer { state.held = nil }
         return state.held
       }?.resume()
+      cancelled.add()
     }
     return nil
   }
