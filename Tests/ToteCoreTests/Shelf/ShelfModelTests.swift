@@ -415,16 +415,20 @@ import Testing
     #expect(model.cards.count == ShelfModel.pageSize + 1)
   }
 
-  /// Worst case (AGENTS.md testing rules): many pages of clips whose text is
-  /// as big as a copy can be. Building the cards reads only a prefix of
-  /// each text, so a full shelf of huge clips still loads in bounded time.
-  @Test func aShelfOfHugeClipsLoadsInBoundedTime() async {
+  /// Worst case (AGENTS.md testing rules): a full page of clips whose
+  /// text is as big as a copy can be. Building the cards reads only a
+  /// prefix of each text, so the page costs the same as a page of short
+  /// clips. Timed on the plain function, not through the model: the model
+  /// awaits the main actor, which other tests keep busy when the suite runs
+  /// in parallel.
+  @Test func aPageOfHugeClipsBuildsItsCardsInBoundedTime() {
     let huge = String(repeating: "x", count: 2_000_000)
-    source.set(
-      clips: (1...Int64(ShelfModel.pageSize)).map { Self.clip($0, huge + "\($0)") })
-    await expectWithinBudget(.milliseconds(200)) {
-      await open()
+    let items = (1...Int64(ShelfModel.pageSize)).map {
+      ShelfItem(clip: Self.clip($0, huge + "\($0)"))
     }
-    #expect(model.cards.count == ShelfModel.pageSize)
+    let entries = expectWithinBudget(.milliseconds(100)) {
+      ShelfModel.entries(for: items, slots: [:], now: Self.now, calendar: Self.calendar)
+    }
+    #expect(entries.count == ShelfModel.pageSize)
   }
 }

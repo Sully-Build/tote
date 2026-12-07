@@ -229,16 +229,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private func show(_ items: [ShelfItem], next: SearchCursor?, keepSelection: Bool) {
     self.items = items
     self.next = next
-    let now = now()
-    var entries: [ShelfEntry] = []
-    entries.reserveCapacity(items.count)
-    var day: ShelfSectionDay?
-    for item in items {
-      let itemDay = ShelfSectionDay(for: item.clip.copiedAt, now: now, calendar: calendar)
-      let card = ShelfCard(item, now: now, slot: slots[item.clip.id])
-      entries.append(ShelfEntry(card: card, sectionTitle: itemDay == day ? nil : itemDay.title))
-      day = itemDay
-    }
+    let entries = Self.entries(for: items, slots: slots, now: now(), calendar: calendar)
     self.entries = entries
 
     let ids = Set(entries.map(\.id))
@@ -248,6 +239,23 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     if let previewed, !ids.contains(previewed) { self.previewed = nil }
     if previewed != nil { previewed = selection }
     if let hovered, !ids.contains(hovered) { self.hovered = nil }
+  }
+
+  /// The cards of `items` in order, with a day header on the first card of
+  /// each day. Plain and synchronous, so its cost can be measured alone.
+  nonisolated static func entries(
+    for items: [ShelfItem], slots: [Clip.ID: QuickPasteSlot], now: Date, calendar: Calendar
+  ) -> [ShelfEntry] {
+    var entries: [ShelfEntry] = []
+    entries.reserveCapacity(items.count)
+    var day: ShelfSectionDay?
+    for item in items {
+      let itemDay = ShelfSectionDay(for: item.clip.copiedAt, now: now, calendar: calendar)
+      let card = ShelfCard(item, now: now, slot: slots[item.clip.id])
+      entries.append(ShelfEntry(card: card, sectionTitle: itemDay == day ? nil : itemDay.title))
+      day = itemDay
+    }
+    return entries
   }
 
   // MARK: - Keyboard
