@@ -4,22 +4,36 @@ import Vision
 /// OCR with Vision's `VNRecognizeTextRequest`, on device (DESIGN.md section
 /// 2). It reads an image file or image bytes only, never the screen, so it
 /// needs no permission.
+///
+/// Every read goes through a `VisionGate`, `VisionGate.shared` unless a test
+/// passes its own, so no two Vision reads in the helper run at once.
 public struct VisionTextRecognizer: TextRecognizer {
+  let gate: VisionGate
   /// Test hook: runs just before Vision starts, so a test can cancel the
   /// task while the read is under way.
   let beforePerform: (@Sendable () -> Void)?
 
-  public init() { beforePerform = nil }
+  public init(gate: VisionGate = .shared) {
+    self.gate = gate
+    beforePerform = nil
+  }
 
-  init(beforePerform: @escaping @Sendable () -> Void) { self.beforePerform = beforePerform }
+  init(gate: VisionGate, beforePerform: @escaping @Sendable () -> Void) {
+    self.gate = gate
+    self.beforePerform = beforePerform
+  }
 
   /// Runs off the caller's actor: a full-screen screenshot can take a second
   /// or more, and on the main actor that would freeze the notch.
   ///
-  /// `perform` blocks the thread it runs on until Vision is done. The OCR
-  /// worker reads one image at a time, so this holds at most one thread.
+  /// `perform` blocks the thread it runs on until Vision is done. The gate
+  /// lets one read run at a time, so this holds at most one thread.
   @concurrent
   public func recognizeText(in image: OCRImage) async throws -> String {
+    try await gate.run { try await read(image) }
+  }
+
+  private func read(_ image: OCRImage) async throws -> String {
     try Task.checkCancellation()
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
@@ -37,7 +51,22 @@ public struct VisionTextRecognizer: TextRecognizer {
     let cancel = CancelBox(request)
     try await withTaskCancellationHandler {
       beforePerform?()
-      try handler.perform([request])
+      do {
+        try handler.perform([request])
+      } catch {
+        // A cancelled read reports cancellation, whatever Vision threw while
+        // it stopped (an `e5rtError` was seen under load), so the caller
+        // never counts it as a failed read.
+        try Task.checkCancellation()
+        let error = error as NSError
+        if error.domain == VNErrorDomain && error.code == VNErrorCode.invalidImage.rawValue {
+          // Measured on macOS 26: bytes that are not an image, empty bytes
+          // and a missing file all give this code at once, before any
+          // model runs.
+          throw TextRecognitionError.unreadableImage
+        }
+        throw error
+      }
     } onCancel: {
       cancel.cancel()
     }

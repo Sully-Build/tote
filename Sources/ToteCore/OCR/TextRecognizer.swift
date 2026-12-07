@@ -13,7 +13,16 @@ public enum OCRImage: Sendable, Equatable {
 /// on Vision.
 public protocol TextRecognizer: Sendable {
   /// The text in the image, one line per text line, in reading order.
-  /// Empty when the image has no text. Throws when the image cannot be
-  /// read, and throws `CancellationError` when the task is cancelled.
+  /// Empty when the image has no text. Throws
+  /// `TextRecognitionError.unreadableImage` when the image can never be
+  /// read, `CancellationError` when the task is cancelled, and any other
+  /// error for a failure that may pass (the OCR worker tries once more).
   func recognizeText(in image: OCRImage) async throws -> String
+}
+
+/// A recognizer failure that trying again cannot fix.
+public enum TextRecognitionError: Error, Equatable, Sendable {
+  /// The bytes or file are not an image the recognizer can decode, or the
+  /// file is gone.
+  case unreadableImage
 }

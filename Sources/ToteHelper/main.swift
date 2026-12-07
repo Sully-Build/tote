@@ -73,6 +73,22 @@ case .run(let dataDir, let headless):
     FileHandle.standardError.write(Data("ToteHelper: cannot open the store in \(dataDir)\n".utf8))
   }
 
+  // MARK: W2 OCR and screenshot history (begin)
+  // Real adapters only; every decision is in ToteCore (`CapturePipeline`,
+  // `OCRWorker`, `VisionGate`). Building them reads nothing. Vision runs only
+  // when an image clip waits for OCR, one read at a time across the helper
+  // (`VisionGate.shared`). The screenshot folder (often the Desktop, which
+  // macOS guards with a prompt) is touched only after the host turns
+  // `screenshotHistory` on; it is off by default (questions.md Q10).
+  func makeOCR(_ store: ClipStore) -> BackgroundOCR {
+    BackgroundOCR(worker: OCRWorker(store: store, recognizer: VisionTextRecognizer()))
+  }
+  let screenshotSources = ScreenshotSources(
+    settings: SystemScreenshotSettings(), fileSystem: SystemScreenshotFileSystem(),
+    events: FSEventsFolderEventSource(), files: SystemScreenshotFileReader(),
+    home: FileManager.default.homeDirectoryForCurrentUser)
+  // MARK: W2 OCR and screenshot history (end)
+
   // MARK: W1 capture pipeline (begin)
   // Clipboard capture -> rules -> detection -> store, into S8's `store`
   // above (one instance). Every decision is in ToteCore's `CapturePipeline`;
@@ -83,12 +99,14 @@ case .run(let dataDir, let headless):
     CapturePipeline(
       pasteboard: SystemPasteboard(.general), frontmost: SystemFrontmostApp(),
       clock: SystemCaptureClock(), ticker: MainRunLoopTicker(), store: store,
-      worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker())
+      worker: SerialQueueWorker(), sweepTicker: MainRunLoopTicker(),
+      ocr: makeOCR(store), screenshots: screenshotSources)
   }
   // A new clip or a sweep: send the count now, not at the next 2 s tick.
   pipeline?.onChange = { StdioHost.current?.refreshStatus() }
   pipeline?.onEvent = { event in
-    // Failures only, and only the step: never content (AGENTS.md rule 7).
+    // Failures only, and only the step: never content, never a screenshot's
+    // file name (AGENTS.md rule 7).
     if case .failed(let step) = event {
       FileHandle.standardError.write(Data("ToteHelper: \(step) step failed\n".utf8))
     }

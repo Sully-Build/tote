@@ -68,7 +68,28 @@ public struct SystemScreenshotSettings: ScreenshotSettingsSource {
   public init() {}
 
   public func configuredLocation() -> String? {
-    CFPreferencesCopyAppValue("location" as CFString, "com.apple.screencapture" as CFString)
-      as? String
+    let domain = "com.apple.screencapture" as CFString
+    // Another process (the Screenshot app) writes this value. Without the
+    // sync, this process can keep answering with the value it read first,
+    // and a moved screenshot folder would never be followed (W2).
+    CFPreferencesAppSynchronize(domain)
+    return CFPreferencesCopyAppValue("location" as CFString, domain) as? String
+  }
+}
+
+/// Reads screenshot files with Foundation. The first read in the Desktop
+/// folder can show the macOS "access files in your Desktop folder" prompt;
+/// that is why screenshot history is off until the user turns it on
+/// (questions.md Q10).
+public struct SystemScreenshotFileReader: ScreenshotFileReader {
+  public init() {}
+
+  public func byteCount(of url: URL) throws -> Int {
+    let size = try FileManager.default.attributesOfItem(atPath: url.path)[.size]
+    return (size as? NSNumber)?.intValue ?? 0
+  }
+
+  public func contents(of url: URL) throws -> Data {
+    try Data(contentsOf: url)
   }
 }
