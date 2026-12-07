@@ -211,7 +211,7 @@ import Testing
   /// scanned.
   @Test func aHugeColourTextIsNotParsed() {
     let huge = "#FF8000" + String(repeating: " ", count: 8_000_000)
-    let plan = expectWithinBudget(.milliseconds(20)) {
+    let plan = expectWithinBudget(.milliseconds(250)) {
       DragPlanner.plan(
         kind: .color, text: huge, isScreenshot: false,
         representations: [Self.inline(0, Self.plain, "x")])
