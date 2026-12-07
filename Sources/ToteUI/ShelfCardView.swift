@@ -209,7 +209,7 @@ private struct CardButton: View {
 
 /// Shows through a colour with transparency, so `#FF000080` reads as
 /// half-transparent red and not as a darker red.
-private struct Checkerboard: View {
+struct Checkerboard: View {
   var body: some View {
     Canvas { context, size in
       let step: CGFloat = 8
