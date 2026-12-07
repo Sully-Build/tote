@@ -194,6 +194,23 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "defaultCategories.set": .host(
+    .defaultCategoriesSet(
+      ToteProtocol.DefaultCategoriesSetMessage(
+        id: "r12",
+        categories: [
+          ToteProtocol.DefaultCategory(id: "prompts", name: "Prompts", color: .purple),
+          ToteProtocol.DefaultCategory(id: "snippets", name: "Snippets", color: .teal),
+        ])
+    )
+  ),
+  "defaultCategories.set with no categories": .host(
+    .defaultCategoriesSet(ToteProtocol.DefaultCategoriesSetMessage(id: "r13", categories: []))
+  ),
+  "defaultCategories": .helper(
+    .defaultCategories(
+      ToteProtocol.DefaultCategoriesMessage(replyTo: "r12", added: ["snippets"]))
+  ),
   "event.action": .helper(
     .eventAction(
       ToteProtocol.ActionEventMessage(
@@ -392,5 +409,7 @@ let expectedMessages: [String: AnyMessage] = [
     #expect(ToteProtocol.PasteboardAccessMessage.messageType == "pasteboard.access")
     #expect(ToteProtocol.ActionsSetMessage.messageType == "actions.set")
     #expect(ToteProtocol.ActionsMessage.messageType == "actions")
+    #expect(ToteProtocol.DefaultCategoriesSetMessage.messageType == "defaultCategories.set")
+    #expect(ToteProtocol.DefaultCategoriesMessage.messageType == "defaultCategories")
   }
 }

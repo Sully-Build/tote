@@ -5,6 +5,24 @@
     "message": { "type": "clips.delete", "id": "r1" }
   },
   {
+    "name": "default category with an unknown colour",
+    "direction": "host",
+    "message": {
+      "type": "defaultCategories.set",
+      "id": "r1",
+      "categories": [{ "id": "prompts", "name": "Prompts", "color": "#ff0000" }]
+    }
+  },
+  {
+    "name": "default category without a colour",
+    "direction": "host",
+    "message": {
+      "type": "defaultCategories.set",
+      "id": "r1",
+      "categories": [{ "id": "prompts", "name": "Prompts" }]
+    }
+  },
+  {
     "name": "missing type",
     "direction": "helper",
     "message": { "protocolVersion": 1, "toteVersion": "0.0.0" }

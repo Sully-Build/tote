@@ -12,7 +12,8 @@
         { "$ref": "#/$defs/SettingsSetMessage" },
         { "$ref": "#/$defs/PasteboardRequestAccessMessage" },
         { "$ref": "#/$defs/ActionsSetMessage" },
-        { "$ref": "#/$defs/HistoryClearMessage" }
+        { "$ref": "#/$defs/HistoryClearMessage" },
+        { "$ref": "#/$defs/DefaultCategoriesSetMessage" }
       ]
     },
     "HelperMessage": {
@@ -25,7 +26,8 @@
         { "$ref": "#/$defs/ErrorEventMessage" },
         { "$ref": "#/$defs/PasteboardAccessMessage" },
         { "$ref": "#/$defs/ActionsMessage" },
-        { "$ref": "#/$defs/HistoryClearedMessage" }
+        { "$ref": "#/$defs/HistoryClearedMessage" },
+        { "$ref": "#/$defs/DefaultCategoriesMessage" }
       ]
     },
     "HelloMessage": {
@@ -52,6 +54,61 @@
         "status": { "$ref": "#/$defs/Status", "description": "The current status." }
       },
       "required": ["type", "status"]
+    },
+    "DefaultCategoriesSetMessage": {
+      "description": "The host's default categories (R5): categories that fit the host, offered to the user. The client sends the host's list after every start, after the actions and before the settings. The helper keeps a record of the default ids it has seen, in the history. A default it has not seen is added as a normal category after the user's own, in list order, and its id is recorded; one whose name (case does not count) a category already has is recorded and not added again. A default it has seen is never added again, even if the user renamed or deleted it, or the host changed its name or colour. A default the host no longer sends stays, with its clips. Once added, the user can rename, recolour and delete it like any category. The helper answers with a defaultCategories message whose replyTo is this id; with event.error code badMessage and that replyTo for a bad list (nothing is added or recorded); or with event.error code internal and that replyTo when no history is open or the write failed.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "defaultCategories.set", "description": "Message type." },
+        "id": {
+          "type": "string",
+          "description": "Request id chosen by the host, unique while the request is open."
+        },
+        "categories": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DefaultCategory" },
+          "description": "Every default the host has now, in the order new ones are added. Empty: none. At most 12. Ids must be unique and not empty, and names must have text and differ from each other, case aside (limits in DefaultCategory)."
+        }
+      },
+      "required": ["type", "id", "categories"]
+    },
+    "DefaultCategoriesMessage": {
+      "description": "The answer to defaultCategories.set.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "defaultCategories", "description": "Message type." },
+        "replyTo": {
+          "type": "string",
+          "description": "The id of the request this answers."
+        },
+        "added": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The ids of the defaults added as categories by this request, in list order. Empty when every default was seen before (the usual answer after the first start)."
+        }
+      },
+      "required": ["type", "replyTo", "added"]
+    },
+    "DefaultCategory": {
+      "description": "A category the host offers as a default (R5), for example Prompts for a host that works with AI chats. Clips go in only when the user puts them there.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable id chosen by the host; keep it the same in every release, or the default is added again. Not empty, at most 100 characters, unique in the list."
+        },
+        "name": {
+          "type": "string",
+          "description": "The chip's text. Runs of white space become one space and the ends are trimmed, as for a name the user types; the result must have text and at most 32 characters."
+        },
+        "color": { "$ref": "#/$defs/CategoryColor", "description": "The dot on the chip." }
+      },
+      "required": ["id", "name", "color"]
+    },
+    "CategoryColor": {
+      "description": "The colours a category can have: the same fixed set the user picks from in the category editor.",
+      "type": "string",
+      "enum": ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
     },
     "SettingsGetMessage": {
       "description": "Asks the helper for its current settings. The helper answers with a settings message whose replyTo is this id, or an event.error with that replyTo.",
