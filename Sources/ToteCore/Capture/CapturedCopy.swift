@@ -70,6 +70,10 @@ public enum CaptureSkipReason: Equatable, Sendable {
   /// kept, so types of two copies are never mixed; the next poll reads the
   /// new copy.
   case changedWhileReading
+  /// macOS would not allow a background read (pasteboard privacy), so
+  /// nothing was read, not even the type list. Counted in
+  /// `PasteboardAccessStatus.copiesNotSaved`.
+  case accessNotAllowed(PasteboardAccess)
 }
 
 /// What one poll found.

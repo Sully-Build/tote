@@ -10,6 +10,10 @@ import Foundation
   /// Goes up by one on every write. Reading it never asks for access.
   var changeCount: Int { get }
 
+  /// What macOS allows for reads of this pasteboard's content. Reading it
+  /// never asks for access. Before macOS 15.4 it is always `.alwaysAllow`.
+  var accessBehavior: PasteboardAccessBehavior { get }
+
   /// The types of each item on the pasteboard, in item order, without
   /// reading any content. `nil` means the read was denied or not answered;
   /// it never means "empty" (an empty pasteboard is `[]`).

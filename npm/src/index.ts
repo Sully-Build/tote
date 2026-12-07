@@ -12,6 +12,7 @@ export { ToteError } from "./client.ts";
 export type {
   ActionEvent,
   HostAction,
+  PasteboardAccessAnswer,
   StartToteOptions,
   Tote,
   ToteErrorCode,
@@ -27,6 +28,9 @@ export type {
   ClipKind,
   ErrorCode,
   NotchMode,
+  PasteboardAccess,
+  PasteboardAccessState,
+  PasteboardRequestResult,
   PermissionState,
   Permissions,
   Retention,

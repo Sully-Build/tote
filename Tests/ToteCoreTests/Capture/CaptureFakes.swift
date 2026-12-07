@@ -14,6 +14,10 @@ import Foundation
 
   /// When true, `itemTypes()` returns `nil` (denied or not answered).
   var denyTypes = false
+  /// What macOS reports for pasteboard privacy. `.alwaysAllow` is what every
+  /// macOS through 27.2 reports (RESEARCH.md section 6).
+  var behavior: PasteboardAccessBehavior = .alwaysAllow
+  private(set) var accessBehaviorReads = 0
   /// Called before the type list returns, for example to move a fake clock.
   var onTypesRead: (@MainActor () -> Void)?
   /// Called before each data read returns, for example to move a fake clock.
@@ -29,6 +33,11 @@ import Foundation
   }
 
   func copy(_ item: Item) { copy([item]) }
+
+  var accessBehavior: PasteboardAccessBehavior {
+    accessBehaviorReads += 1
+    return behavior
+  }
 
   func itemTypes() -> [[PasteboardType]]? {
     typeReads += 1
