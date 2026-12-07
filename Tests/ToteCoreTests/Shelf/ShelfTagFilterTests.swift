@@ -46,6 +46,19 @@ import Testing
     #expect(model.previewed == nil)
   }
 
+  /// Decision 4 (review round 1, finding 1): a click moves no focus. From
+  /// the cards, Enter and the arrows go on working on the filtered cards;
+  /// from the search field, typing goes on there.
+  @Test(arguments: [ShelfFocus.cards, .search])
+  func aLabelClickLeavesFocusWhereItWas(_ focus: ShelfFocus) async {
+    await open()
+    model.focus = focus
+    model.filterByTag(.error)
+    await model.settle()
+    #expect(model.searchText == "@error")
+    #expect(model.focus == focus)
+  }
+
   @Test func aLabelClickKeepsTheSearchInProgressAndTheChip() async {
     await open()
     model.tap(.favourites)

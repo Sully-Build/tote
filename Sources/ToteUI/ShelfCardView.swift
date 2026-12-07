@@ -27,6 +27,9 @@ struct ShelfCardView: View {
   var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
   /// A click on a tag label (item R13, `ShelfModel.filterByTag`).
   var onTag: (AutoTag) -> Void = { _ in }
+  /// The tag label the pointer starts on. Only the snapshot tests set it:
+  /// they cannot move a pointer, and the hover look must be on record.
+  var hoveredLabel: AutoTag? = nil
 
   /// The card colour behind text, code, links and symbols.
   static let surface = Color(white: 0.12)
@@ -365,7 +368,10 @@ struct ShelfCardView: View {
   }
 
   private func tagLabel(_ label: ShelfTagLabel) -> some View {
-    TagLabelButton(label: label, onFullBleed: isFullBleed, theme: theme) { onTag(label.tag) }
+    TagLabelButton(
+      label: label, onFullBleed: isFullBleed, theme: theme,
+      startsHovered: hoveredLabel == label.tag
+    ) { onTag(label.tag) }
   }
 
   // MARK: hover buttons
@@ -474,34 +480,82 @@ private struct RowBacking: ViewModifier {
   }
 }
 
+/// How a tag label looks at rest and under the pointer (UI review round 1:
+/// a resting capsule read as a passive badge, like `^⌘N`, so nobody found
+/// the filter). Hover brightens the words and the fill; a press dims the
+/// whole label, as macOS buttons do.
+struct TagLabelLook: Equatable {
+  let textOpacity: Double
+  let fillOpacity: Double
+  /// On a picture or a colour the fill is black, so the label stays
+  /// readable on a pale photo; elsewhere it is white on the dark card.
+  let fillIsBlack: Bool
+
+  static let pressedOpacity = 0.7
+
+  init(hovered: Bool, onFullBleed: Bool) {
+    fillIsBlack = onFullBleed
+    if onFullBleed {
+      textOpacity = hovered ? 1.0 : 0.8
+      fillOpacity = hovered ? 0.55 : 0.35
+    } else {
+      textOpacity = hovered ? 0.9 : 0.6
+      fillOpacity = hovered ? 0.18 : 0.09
+    }
+  }
+}
+
 /// One tag label (item R13): small grey words in a faint capsule, quieter
-/// than the age so the card's content stays first. A plain button, so its
-/// click is its own and never reaches the card's click (paste or copy).
+/// than the age so the card's content stays first. A button of its own, so
+/// its click never reaches the card's click (paste or copy).
 private struct TagLabelButton: View {
   let label: ShelfTagLabel
   let onFullBleed: Bool
   let theme: ShelfTheme
   let action: () -> Void
+  @State private var isHovered: Bool
+
+  init(
+    label: ShelfTagLabel, onFullBleed: Bool, theme: ShelfTheme, startsHovered: Bool = false,
+    action: @escaping () -> Void
+  ) {
+    self.label = label
+    self.onFullBleed = onFullBleed
+    self.theme = theme
+    self.action = action
+    _isHovered = State(initialValue: startsHovered)
+  }
 
   var body: some View {
+    let look = TagLabelLook(hovered: isHovered, onFullBleed: onFullBleed)
     Button(action: action) {
       Text(label.text)
         // 9.5 pt: "error" and "stack trace" both fit next to "59 min ago"
         // and the badge on a 240 pt shelf card; at 10 pt the second went.
         .font(theme.font(size: 9.5, weight: .medium))
-        .foregroundStyle(.white.opacity(onFullBleed ? 0.8 : 0.6))
+        .foregroundStyle(.white.opacity(look.textOpacity))
         .lineLimit(1)
         .fixedSize()
         .padding(.horizontal, 4)
         .frame(height: 15)
         .background(
-          onFullBleed ? Color.black.opacity(0.35) : Color.white.opacity(0.09), in: Capsule()
+          (look.fillIsBlack ? Color.black : Color.white).opacity(look.fillOpacity),
+          in: Capsule()
         )
         .contentShape(Capsule())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(PressDims())
+    .onHover { isHovered = $0 }
     .help("Show only clips tagged \u{201C}\(label.text)\u{201D}")
     .accessibilityLabel("Filter by \(label.text)")
+  }
+}
+
+/// The plain look, dimmed while the mouse button is down: `.plain` shows
+/// almost no press on macOS.
+private struct PressDims: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.opacity(configuration.isPressed ? TagLabelLook.pressedOpacity : 1)
   }
 }
 

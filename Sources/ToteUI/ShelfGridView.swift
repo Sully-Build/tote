@@ -118,6 +118,9 @@ struct ShelfCardCell: View {
   let model: ShelfModel
   let card: ShelfCard
   let resources: ShelfResources
+  /// The tag label the pointer starts on; snapshot tests only
+  /// (`ShelfCardView.hoveredLabel`).
+  var hoveredLabel: AutoTag? = nil
 
   /// The card with each button sent to its model intent. Its own property
   /// so a test can press each button and check the intent it reaches (R1
@@ -132,7 +135,8 @@ struct ShelfCardCell: View {
       onPreview: { model.togglePreview(of: card.id) },
       onFavourite: { model.toggleFavourite(card.id) },
       onHostButton: { model.pressCardButton($0, on: card.id) },
-      onTag: { model.filterByTag($0) }
+      onTag: { model.filterByTag($0) },
+      hoveredLabel: hoveredLabel
     )
   }
 

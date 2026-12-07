@@ -63,14 +63,18 @@ import Testing
   }
 
   private func assertCard(
-    _ id: Clip.ID, in model: ShelfModel, cardSize: CGSize? = nil, named name: String
+    _ id: Clip.ID, in model: ShelfModel, cardSize: CGSize? = nil,
+    hoveredLabel: AutoTag? = nil, named name: String
   ) throws {
     var resources = ShelfFixtures.resources
     if let cardSize { resources.theme.cardSize = cardSize }
     let card = try #require(model.entries.first { $0.id == id }?.card)
     let size = CGSize(
       width: resources.theme.cardSize.width + 16, height: resources.theme.cardSize.height + 16)
-    let view = ShelfCardCell(model: model, card: card, resources: resources)
+    var cell = ShelfCardCell(model: model, card: card, resources: resources)
+    cell.hoveredLabel = hoveredLabel
+    let view =
+      cell
       .padding(8)
       .background(Color.black)
     assertSnapshot(
@@ -115,6 +119,15 @@ import Testing
     try assertCard(2, in: model, named: "text-two-labels-hover")
   }
 
+  /// UI review round 1: the pointer on the "error" label (the card is
+  /// hovered too): brighter words and fill, so the label reads as
+  /// something to click. "stack trace" keeps its resting look.
+  @Test func aHoveredLabel() async throws {
+    let model = await loaded([HostButtonSnapshotTests.chat, HostButtonSnapshotTests.quickNote])
+    model.hover(2, inside: true)
+    try assertCard(2, in: model, hoveredLabel: .error, named: "text-label-hover")
+  }
+
   /// The narrowest expanded-view card (200 pt): the labels take what the
   /// footer has left. Here the second label goes; the age and badge stay.
   @Test func twoLabelsOnTheNarrowestExpandedCard() async throws {
@@ -136,5 +149,20 @@ import Testing
   @Test func theWidestFooterOnAShelfCard() async throws {
     let model = await loaded()
     try assertCard(3, in: model, named: "text-crowded")
+  }
+
+  /// The hover look per background (UI review round 1): resting text 60 %
+  /// and fill 9 %; hovered 90 % and 18 %. On a picture or colour: text
+  /// 80 % on a 35 % black fill; hovered 100 % on 55 %.
+  @Test(arguments: [
+    (false, false, 0.6, 0.09), (true, false, 0.9, 0.18),
+    (false, true, 0.8, 0.35), (true, true, 1.0, 0.55),
+  ])
+  func theLabelLook(hovered: Bool, fullBleed: Bool, text: Double, fill: Double) {
+    let look = TagLabelLook(hovered: hovered, onFullBleed: fullBleed)
+    #expect(look.textOpacity == text)
+    #expect(look.fillOpacity == fill)
+    #expect(look.fillIsBlack == fullBleed)
+    #expect(TagLabelLook.pressedOpacity == 0.7)
   }
 }
