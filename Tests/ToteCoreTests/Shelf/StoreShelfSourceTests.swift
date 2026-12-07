@@ -230,4 +230,78 @@ import Testing
     #expect(page.items.count == ShelfModel.pageSize)
     #expect(page.items.allSatisfy { $0.fileNames.count == 3 && $0.fileCount == fileCount })
   }
+
+  // MARK: read size (S18)
+
+  /// The card reads `ShelfCard.scanLimit` scalars of a clip's text. The
+  /// page carries only that much, so a page of huge clips never holds
+  /// their whole text in memory, and nothing downstream can read more
+  /// (ENV-3 open point 1: a size check, not a time budget).
+  @Test func aPageCarriesOnlyThePrefixOfTextThatTheCardReads() async throws {
+    // Two- and four-byte scalars, so a cut by bytes or UTF-16 units shows.
+    let huge = String(repeating: "é😀b", count: 700_000)
+    try add(StoreFixtures.text(huge))
+    let image = try add(StoreFixtures.image(bytes: 100))
+    try store.setOCRText(huge, clipID: image)
+
+    let items = try await source.page(SearchQuery(), limit: 2, after: nil).items
+
+    let prefix = String(String.UnicodeScalarView(huge.unicodeScalars.prefix(ShelfCard.scanLimit)))
+    #expect(items.map(\.clip.kind) == [.image, .text])
+    #expect(items[1].clip.text == prefix)
+    #expect(items[0].clip.ocrText == prefix)
+    // The prefix is all the card needs: the same card as from the full text.
+    var fullClip = items[1].clip
+    fullClip.text = huge
+    let full = ShelfItem(clip: fullClip)
+    #expect(
+      ShelfCard(items[1], now: clock.now, slot: nil) == ShelfCard(full, now: clock.now, slot: nil))
+  }
+
+  @Test func aPageOfShortTextsIsUncut() async throws {
+    try add(StoreFixtures.text("short"))
+    let item = try #require(try await source.page(SearchQuery(), limit: 1, after: nil).items.first)
+    #expect(item.clip.text == "short")
+  }
+
+  /// S10 review finding 2: a copy of 100,000 files has 100,000 rows. The
+  /// card counts to one past the cap ("10,000+ files"), not every row.
+  @Test func aFileCopyOverTheCapCountsToOnePastTheCap() throws {
+    let clip = try #require(
+      try store.clip(id: add(Self.fileClip((0..<9).map { "f\($0).txt" }))))
+
+    let capped = try store.shelfItems(for: [clip], fileNameLimit: 3, fileCountCap: 5)
+    let uncapped = try store.shelfItems(for: [clip], fileNameLimit: 3, fileCountCap: 9)
+
+    #expect(capped.first?.fileCount == 6)
+    #expect(uncapped.first?.fileCount == 9)
+    #expect(ShelfCard.fileCountCap == PreviewLimits.fileCountCap)
+  }
+
+  /// The names and the count of a file card cost the same for a copy of
+  /// 200 files as for 400 when the cap is 50: neither read walks every row.
+  /// Counted in SQLite steps, so machine load cannot hide a full walk
+  /// (ENV-3 open point 1, R4).
+  @Test func aFileCardsReadDoesNotGrowWithTheNumberOfFiles() throws {
+    let cap = 50
+    let small = try #require(
+      try store.clip(id: add(Self.fileClip((0..<(4 * cap)).map { "s\($0).txt" }))))
+    let big = try #require(
+      try store.clip(id: add(Self.fileClip((0..<(8 * cap)).map { "b\($0).txt" }))))
+    let meter = StoreWorkMeter(store)
+
+    let smallRead = try meter.work {
+      try store.shelfItems(for: [small], fileNameLimit: 3, fileCountCap: cap)
+    }
+    let bigRead = try meter.work {
+      try store.shelfItems(for: [big], fileNameLimit: 3, fileCountCap: cap)
+    }
+
+    #expect(smallRead.value.first?.fileNames.count == 3)
+    #expect(bigRead.value.first?.fileCount == cap + 1)
+    #expect(smallRead.steps > 0)
+    #expect(
+      bigRead.steps <= smallRead.steps + smallRead.steps / 4,
+      "\(bigRead.steps) steps for 400 files, \(smallRead.steps) for 200")
+  }
 }

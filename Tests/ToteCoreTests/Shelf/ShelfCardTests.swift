@@ -104,8 +104,15 @@ import Testing
     #expect(one.caption == nil)
     #expect(three.caption == "3 files")
     let many = Self.card(
-      ShelfItem(clip: Self.clip(.file, text: nil), fileNames: ["a.png"], fileCount: 12_345))
-    #expect(many.caption == "12,345 files")
+      ShelfItem(
+        clip: Self.clip(.file, text: nil), fileNames: ["a.png"], fileCount: ShelfCard.fileCountCap))
+    #expect(many.caption == "10,000 files")
+    // The store counts to one past the cap (S10 review finding 2).
+    let overCap = Self.card(
+      ShelfItem(
+        clip: Self.clip(.file, text: nil), fileNames: ["a.png"],
+        fileCount: ShelfCard.fileCountCap + 1))
+    #expect(overCap.caption == "10,000+ files")
 
     let unknown = Self.card(ShelfItem(clip: Self.clip(.file, text: nil)))
     #expect(unknown.title == "File")

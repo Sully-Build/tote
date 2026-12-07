@@ -15,8 +15,12 @@ extension ClipStore {
   ///
   /// Reads only what the cards draw, in one read. A copy of thousands of
   /// files has thousands of rows in `clip_types`; reading them all for
-  /// every card on the page would make the shelf slow to open.
-  public func shelfItems(for clips: [Clip], fileNameLimit: Int) throws -> [ShelfItem] {
+  /// every card on the page would make the shelf slow to open. So the
+  /// count stops at `fileCountCap + 1` rows: a copy of 100,000 files reads
+  /// as "10,000+ files" (S10 review, finding 2).
+  public func shelfItems(
+    for clips: [Clip], fileNameLimit: Int, fileCountCap: Int = ShelfCard.fileCountCap
+  ) throws -> [ShelfItem] {
     let imageTypes = Self.cardImageTypes.map(\.rawValue)
     let marks = Array(repeating: "?", count: imageTypes.count).joined(separator: ", ")
     return try database.read { db in
@@ -53,8 +57,11 @@ extension ClipStore {
           item.fileCount =
             try Int.fetchOne(
               db,
-              sql: "SELECT COUNT(DISTINCT item) FROM clip_types WHERE clip_id = ? AND type = ?",
-              arguments: [clip.id, Self.fileURLType.rawValue]) ?? 0
+              sql: """
+                SELECT COUNT(*) FROM (
+                  SELECT DISTINCT item FROM clip_types WHERE clip_id = ? AND type = ? LIMIT ?)
+                """,
+              arguments: [clip.id, Self.fileURLType.rawValue, fileCountCap + 1]) ?? 0
         default:
           break
         }

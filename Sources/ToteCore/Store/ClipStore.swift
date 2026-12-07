@@ -167,6 +167,19 @@ public final class ClipStore: Sendable {
     is_pinned, is_favourite, is_screenshot
     """
 
+  /// `clipColumns`, with `text` and `ocr_text` cut to `textPrefix`
+  /// unicode scalars when it is set. SQLite's `substr` counts characters
+  /// of UTF-8 text as code points, which are unicode scalars.
+  static func clipColumns(textPrefix: Int?) -> String {
+    guard let textPrefix else { return clipColumns }
+    let limit = max(0, textPrefix)
+    return """
+      id, content_hash, kind, substr(text, 1, \(limit)) AS text,
+      substr(ocr_text, 1, \(limit)) AS ocr_text, ocr_state, source_app, source_app_name,
+      copied_at, is_pinned, is_favourite, is_screenshot
+      """
+  }
+
   static func fetchClip(_ db: Database, id: Clip.ID) throws -> Clip? {
     try Row.fetchOne(db, sql: "SELECT \(clipColumns) FROM clips WHERE id = ?", arguments: [id])
       .map(clip(from:))
