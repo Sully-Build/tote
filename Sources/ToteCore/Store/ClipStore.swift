@@ -48,15 +48,14 @@ public final class ClipStore: Sendable {
   /// moves to now and nothing else changes (pins, favourites, categories and
   /// OCR text stay).
   ///
-  /// A copy with a type in `ClipboardWatcher.neverStoredTypes` (AGENTS.md
-  /// rule 6) is refused before anything is written. Capture skips these
-  /// first; this second check means a caller that skips the filter still
-  /// stores nothing. It uses capture's list, not a copy, so the two can
-  /// never disagree.
+  /// A copy with a type in `PasteboardType.neverStored` (AGENTS.md rule 6)
+  /// is refused before anything is written. Capture skips these first; this
+  /// second check means a caller that skips the filter still stores
+  /// nothing. It uses the same list as capture, so the two never disagree.
   @discardableResult
   public func insert(_ newClip: NewClip) throws -> InsertResult {
     for item in newClip.items {
-      if let marker = item.first(where: { ClipboardWatcher.neverStoredTypes.contains($0.type) }) {
+      if let marker = item.first(where: { PasteboardType.neverStored.contains($0.type) }) {
         throw ClipStoreError.neverStoredType(marker.type)
       }
     }

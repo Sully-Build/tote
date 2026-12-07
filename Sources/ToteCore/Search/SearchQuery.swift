@@ -85,7 +85,9 @@ public struct SearchQuery: Sendable, Equatable {
       } else if character.isWhitespace && !inQuotes {
         if let word = current { words.append(word) }
         current = nil
-      } else if current == nil && character == "@" && !inQuotes {
+      } else if current == nil && character == "@" {
+        // `current == nil` already means "not inside quotes": an opening
+        // quote always starts a word, so a quoted `@` never gets here.
         current = Word(isFilter: true)
       } else {
         current = current ?? Word()

@@ -1,5 +1,7 @@
 import Foundation
+import GRDB
 import Testing
+import os
 
 @testable import ToteCore
 
@@ -125,6 +127,41 @@ import Testing
     // A long term searches the whole history through the index.
     let long = try store.search(SearchQuery(terms: ["ab too"]), limit: 100, shortTermWindow: 3)
     #expect(long.clips.map(\.id) == [tooOld])
+  }
+
+  /// The window must bound the work, not only the result: the costly
+  /// lower-case match may run only on clips inside the window (or pinned or
+  /// favourite), never on the whole history (S6 review round 1, finding 1).
+  /// A counting lower-case function shows how many rows were matched.
+  @Test func theShortTermMatchRunsOnlyInsideTheWindow() throws {
+    let calls = OSAllocatedUnfairLock(initialState: 0)
+    let counting = DatabaseFunction("countingLowercase", argumentCount: 1, pure: true) { values in
+      calls.withLock { $0 += 1 }
+      return String.fromDatabaseValue(values[0])?.lowercased()
+    }
+    try store.database.write { db in db.add(function: counting) }
+    let pinned = try add("zz pinned")
+    let favourite = try add("zz favourite")
+    try store.setPinned(true, clipID: pinned)
+    try store.setFavourite(true, clipID: favourite)
+    for index in 0..<40 { try add("no match \(index)", ocr: "nothing \(index)") }
+    let window = 3
+    // Each clip checked costs at most 2 calls (text and OCR text).
+    let bound = 2 * (window + 2)
+
+    let short = try store.search(
+      SearchQuery(terms: ["zz"]), limit: 100, shortTermWindow: window,
+      lowercaseFunction: "countingLowercase")
+    #expect(short.clips.map(\.id) == [favourite, pinned])
+    #expect(calls.withLock { $0 } <= bound)
+
+    // With a long term, the index picks the rows; only those are matched.
+    calls.withLock { $0 = 0 }
+    let mixed = try store.search(
+      SearchQuery(terms: ["zz", "pinned"]), limit: 100, shortTermWindow: window,
+      lowercaseFunction: "countingLowercase")
+    #expect(mixed.clips.map(\.id) == [pinned])
+    #expect(calls.withLock { $0 } <= 2)
   }
 
   @Test func searchCharactersAreTakenLiterally() throws {

@@ -229,11 +229,11 @@ import Testing
     #expect(blobs.hashes.isEmpty)
   }
 
-  /// The store has no list of its own: it refuses exactly what capture
-  /// skips, so a marker added to capture's list is refused here too.
+  /// The store has no list of its own: it refuses exactly the shared list
+  /// capture skips, so a marker added there is refused here too.
   @Test func theStoreRefusesEveryTypeCaptureNeverStores() throws {
     let store = try StoreFixtures.inMemoryStore(clock: clock, blobs: blobs)
-    for marker in ClipboardWatcher.neverStoredTypes {
+    for marker in PasteboardType.neverStored {
       let copy = NewClip(
         items: [[.init(type: marker, data: Data())]], kind: .text, text: nil, sourceApp: nil)
       #expect(throws: ClipStoreError.neverStoredType(marker)) { try store.insert(copy) }

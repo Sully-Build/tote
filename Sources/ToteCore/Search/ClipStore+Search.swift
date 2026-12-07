@@ -26,8 +26,9 @@ public struct SearchPage: Sendable, Equatable {
 extension ClipStore {
   /// Trigram full-text search needs at least 3 characters (unicode scalars)
   /// per term. A shorter term ("東京", "go") is matched with a plain scan
-  /// instead, which reads every row, so it only looks at this many newest
-  /// clips, plus pinned and favourite clips. Search runs as the user types;
+  /// instead, which lower-cases the text of every row it checks, so it only
+  /// checks this many newest clips, plus pinned and favourite clips (or only
+  /// the full-text hits, when the query also has a longer term). Search runs as the user types;
   /// without a bound a 1-character term would scan the whole history on
   /// every key.
   public static let shortTermWindow = 2_000
@@ -43,30 +44,46 @@ extension ClipStore {
   }
 
   func search(
-    _ query: SearchQuery, limit: Int, after cursor: SearchCursor? = nil, shortTermWindow: Int
+    _ query: SearchQuery, limit: Int, after cursor: SearchCursor? = nil, shortTermWindow: Int,
+    lowercaseFunction lower: String = DatabaseFunction.lowercase.name
   ) throws -> SearchPage {
     guard limit > 0 else { return SearchPage(clips: [], next: nil) }
     var sql = SearchSQL()
-    let lower = DatabaseFunction.lowercase.name
 
     let longTerms = query.terms.filter { !Self.isShortTerm($0) }
     let shortTerms = query.terms.filter(Self.isShortTerm)
+    let ftsCondition = "id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)"
+    let phrases = Self.ftsPhrases(longTerms)
     if !longTerms.isEmpty {
-      sql.add(
-        "id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)",
-        Self.ftsPhrases(longTerms))
+      sql.add(ftsCondition, phrases)
     }
-    for term in shortTerms {
-      let needle = term.lowercased()
+    if !shortTerms.isEmpty {
+      // The short-term match lower-cases every row it sees, so it must only
+      // see a bounded set of rows: the full-text hits when a long term is
+      // there, else the newest clips plus pinned and favourite ones.
+      // SQLite may evaluate AND terms in any order, but CASE is documented
+      // to short-circuit, so the guard always runs first.
+      let guardSQL: String
+      var arguments: [any DatabaseValueConvertible]
+      if longTerms.isEmpty {
+        guardSQL = """
+          id IN (SELECT id FROM clips ORDER BY copied_at DESC, id DESC LIMIT ?)
+            OR is_pinned OR is_favourite
+          """
+        arguments = [shortTermWindow]
+      } else {
+        guardSQL = ftsCondition
+        arguments = [phrases]
+      }
+      var matches: [String] = []
+      for term in shortTerms {
+        let needle = term.lowercased()
+        matches.append("(instr(\(lower)(text), ?) > 0 OR instr(\(lower)(ocr_text), ?) > 0)")
+        arguments += [needle, needle]
+      }
       sql.add(
-        "(instr(\(lower)(text), ?) > 0 OR instr(\(lower)(ocr_text), ?) > 0)", needle, needle)
-    }
-    if !shortTerms.isEmpty && longTerms.isEmpty {
-      sql.add(
-        """
-        (id IN (SELECT id FROM clips ORDER BY copied_at DESC, id DESC LIMIT ?)
-          OR is_pinned OR is_favourite)
-        """, shortTermWindow)
+        "(CASE WHEN \(guardSQL) THEN \(matches.joined(separator: " AND ")) ELSE 0 END)",
+        arguments: arguments)
     }
     if !query.kinds.isEmpty {
       let kinds = query.kinds.map(\.rawValue).sorted()
@@ -128,6 +145,11 @@ private struct SearchSQL {
   var arguments: [any DatabaseValueConvertible] = []
 
   mutating func add(_ condition: String, _ values: any DatabaseValueConvertible...) {
+    conditions.append(condition)
+    arguments += values
+  }
+
+  mutating func add(_ condition: String, arguments values: [any DatabaseValueConvertible]) {
     conditions.append(condition)
     arguments += values
   }
