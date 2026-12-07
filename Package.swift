@@ -32,6 +32,8 @@ let package = Package(
     .executableTarget(
       name: "ToteHelper",
       dependencies: ["ToteCore", "ToteUI"],
+      // Copied into ToteHelper.app by scripts/build-helper-app.sh.
+      exclude: ["Info.plist"],
       swiftSettings: strictSettings
     ),
     .testTarget(
