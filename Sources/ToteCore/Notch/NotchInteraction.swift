@@ -8,7 +8,8 @@ public enum NotchEvent: Equatable, Sendable {
   case pointerDown(CGPoint)
   case hoverDelayElapsed
   case leaveDelayElapsed
-  /// The open shortcut (Ctrl+Cmd+V; S8 registers it).
+  /// The open shortcut (Cmd+Shift+V by default; S8 registers it). Opens
+  /// only: on an open shelf it does nothing (decisions.md Q3).
   case openRequested
   case escape
   /// Tote pasted a clip into the app in front (S8).

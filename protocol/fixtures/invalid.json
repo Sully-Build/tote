@@ -113,6 +113,23 @@
     }
   },
   {
+    "name": "string for skipSecrets",
+    "direction": "host",
+    "message": {
+      "type": "settings.set",
+      "id": "r1",
+      "settings": {
+        "paused": false,
+        "retention": "days30",
+        "ignoredApps": [],
+        "skippedTypes": [],
+        "skipSecrets": "false",
+        "clickAction": "paste",
+        "screens": []
+      }
+    }
+  },
+  {
     "name": "string for an array",
     "direction": "host",
     "message": {

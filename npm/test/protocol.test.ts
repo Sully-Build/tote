@@ -159,6 +159,19 @@ const hostExpected: Record<string, HostMessage> = {
       theme: {},
     },
   },
+  "settings.set with the secret checks off": {
+    type: "settings.set",
+    id: "r30",
+    settings: {
+      paused: false,
+      retention: "days30",
+      ignoredApps: [],
+      skippedTypes: [],
+      skipSecrets: false,
+      clickAction: "paste",
+      screens: [],
+    },
+  },
   "defaultCategories.set": {
     type: "defaultCategories.set",
     id: "r12",

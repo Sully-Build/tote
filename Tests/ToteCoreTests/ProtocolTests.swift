@@ -350,6 +350,16 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "settings.set with the secret checks off": .host(
+    .settingsSet(
+      ToteProtocol.SettingsSetMessage(
+        id: "r30",
+        settings: ToteProtocol.Settings(
+          paused: false, retention: .days30, ignoredApps: [], skippedTypes: [], skipSecrets: false,
+          clickAction: .paste, screens: [])
+      )
+    )
+  ),
   "event.action with files": .helper(
     .eventAction(
       ToteProtocol.ActionEventMessage(
