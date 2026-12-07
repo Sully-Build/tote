@@ -165,7 +165,7 @@ import Testing
   /// nothing tells the helper, so it looks again every minute.
   @Test func aNewScreenshotFolderIsWatchedWithinAMinute() throws {
     let rig = try PipelineRig.inMemory(screenshots: true)
-    rig.shotFolders.folders.insert("/Users/test/Shots")
+    rig.addShotFolder("/Users/test/Shots")
     rig.pipeline.apply(on(rig))
     #expect(rig.sweepTicker.activeIntervals.contains(.seconds(60)))
 

@@ -39,6 +39,12 @@ public enum FolderReadResult: Equatable, Sendable {
 /// still be stored meanwhile.
 public protocol ScreenshotFolderProbe: Sendable {
   func read(_ folder: URL) -> FolderReadResult
+  /// Whether the path is an existing folder (links followed), to find the
+  /// screenshot folder (`ScreenshotLocation.resolve`). On the same queue as
+  /// `read`, never the main actor: a `stat` on a hung network volume can
+  /// wait a long time, and the shelf and the protocol must not (review
+  /// round 1).
+  func isDirectory(_ url: URL) -> Bool
 }
 
 /// Lists the first entry of the folder with `opendir`/`readdir`: this is the
@@ -53,6 +59,12 @@ public struct SystemScreenshotFolderProbe: ScreenshotFolderProbe {
     errno = 0
     if readdir(dir) == nil, errno != 0 { return Self.result(errno: errno) }
     return .readable
+  }
+
+  public func isDirectory(_ url: URL) -> Bool {
+    var status = stat()
+    guard stat(url.path, &status) == 0 else { return false }
+    return status.st_mode & S_IFMT == S_IFDIR
   }
 
   static func result(errno code: Int32) -> FolderReadResult {
@@ -71,12 +83,17 @@ public struct SystemScreenshotFolderProbe: ScreenshotFolderProbe {
 /// - One read at a time: while one waits (the prompt is open), nothing else
 ///   asks.
 /// - Readable: the watcher runs. Denied: the watcher stops and Tote waits.
-///   It reads again only when something changes: the host sends settings
-///   again, history is turned off and on, the screenshot folder moves, or
-///   the helper starts again. Never on a timer while denied, so a denial
-///   can never turn into a prompt every minute. After a denial macOS keeps
-///   the answer and a read is silent, so these reads show no prompt; they
-///   only notice a later grant, which clears the denied state.
+///   It reads again only when something changes: history is turned off and
+///   on, the screenshot folder moves, or the helper starts again (each at
+///   once), or the host sends settings again (at most once every
+///   `deniedRetryInterval` after the last denial). Never on a timer while
+///   denied, so a denial can never turn into a prompt every minute. After a
+///   denial macOS keeps the answer and a read is silent, so these reads
+///   show no prompt; they only notice a later grant, which clears the
+///   denied state. The 10-minute limit is the guard for when macOS does not
+///   keep it (a dev build whose signature changes, an attribution case):
+///   then a host that sends settings often would show the prompt again and
+///   again.
 /// - A read that failed for another reason is tried at the next folder
 ///   check (no prompt is involved).
 /// - A screenshot file that cannot be read while access is granted: read
@@ -108,22 +125,31 @@ struct ScreenshotAccessGate: Equatable {
     case stopWatch
   }
 
+  /// While denied, "settings again" reads at most this often (review round
+  /// 1, lead).
+  static let deniedRetryInterval: Duration = .seconds(600)
+
   private(set) var access: ScreenshotFolderAccess = .notNeeded
   /// The folder the access is about. `nil` while off.
   private(set) var folder: URL?
   /// The token of the probe in flight.
   private(set) var pendingToken: Int?
   private var nextToken = 0
+  /// When the last read came back denied (monotonic clock).
+  private var deniedAt: Duration?
 
   var isOn: Bool { folder != nil }
 
-  mutating func handle(_ event: Event) -> [Action] {
+  /// `now`: a monotonic clock (`CaptureClock.uptime()`), so a change of the
+  /// system clock cannot open or close the 10-minute window.
+  mutating func handle(_ event: Event, now: Duration) -> [Action] {
     switch event {
     case .turnedOff:
       guard isOn else { return [] }
       access = .notNeeded
       folder = nil
       pendingToken = nil
+      deniedAt = nil
       return [.stopWatch]
     case .turnedOn(let target):
       guard isOn else {
@@ -131,10 +157,13 @@ struct ScreenshotAccessGate: Equatable {
         access = .notAsked
         return [probe(target)]
       }
-      return handle(.settingsAgain(target))
+      return handle(.settingsAgain(target), now: now)
     case .settingsAgain(let target):
       if target != folder { return moved(to: target) }
       guard pendingToken == nil, access != .granted, let folder else { return [] }
+      if access == .denied, let deniedAt, now - deniedAt < Self.deniedRetryInterval {
+        return []
+      }
       return [probe(folder)]
     case .folderCheck(let target):
       if target != folder { return moved(to: target) }
@@ -153,9 +182,11 @@ struct ScreenshotAccessGate: Equatable {
       switch result {
       case .readable:
         access = .granted
+        deniedAt = nil
         return [.watch(folder)]
       case .denied:
         access = .denied
+        deniedAt = now
         return [.stopWatch]
       case .failed:
         if access != .granted { access = .notAsked }
@@ -170,6 +201,7 @@ struct ScreenshotAccessGate: Equatable {
     guard isOn else { return [] }
     folder = target
     access = .notAsked
+    deniedAt = nil
     return [.stopWatch, probe(target)]
   }
 

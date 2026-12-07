@@ -76,6 +76,8 @@ public enum PipelineFailure: Equatable, Sendable {
   var screenshotSession: ScreenshotSession?
   /// When the folder is read for access and when the watcher runs (R11).
   var screenshotGate = ScreenshotAccessGate()
+  /// Screenshot folder lookups running on the access worker.
+  var screenshotLookups = 0
   /// `nil` until the host's first settings.
   private(set) var rules: CaptureRules?
   private var retention: Retention?
@@ -143,8 +145,7 @@ public enum PipelineFailure: Equatable, Sendable {
     ToteProtocol.Status(
       clipCount: clipCount, permissions: permissions,
       pasteboardAccess: ToteProtocol.PasteboardAccess(watcher.accessStatus()),
-      screenshotAccess: screenshotSources == nil
-        ? nil : ToteProtocol.ScreenshotAccess(screenshotGate))
+      screenshotAccess: screenshotAccessStatus)
   }
 
   /// Answers the host's `pasteboard.requestAccess` (S17). See

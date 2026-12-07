@@ -29,6 +29,8 @@ import Testing
     case answer(FolderReadResult)
     /// An answer to a probe that is no longer the one in flight.
     case staleAnswer(FolderReadResult)
+    /// Time passes (the monotonic clock the gate is given).
+    case wait(Duration)
   }
 
   /// An action without its token.
@@ -39,6 +41,9 @@ import Testing
   }
 
   static let d = desktop
+  /// The guard against a prompt loop: while denied, "settings again" reads
+  /// at most this often (lead, review round 1).
+  static let retry = ScreenshotAccessGate.deniedRetryInterval
   static let rows: [Row] = [
     // Off.
     Row(
@@ -72,9 +77,34 @@ import Testing
     // Denied: the host sending settings again asks again (silent after a
     // denial: macOS keeps the answer).
     Row(
-      name: "denied: settings again asks again",
+      name: "denied: settings again after 10 minutes asks again",
+      before: [.event(.turnedOn(d)), .answer(.denied), .wait(retry)],
+      last: .event(.settingsAgain(d)), actions: [.probe(d)], access: .denied, folder: d),
+    // Prompt-loop guard: if macOS did not keep the "Don't Allow", each
+    // settings.set from the host would show the prompt again.
+    Row(
+      name: "denied: settings again at once: nothing",
       before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.settingsAgain(d)),
-      actions: [.probe(d)], access: .denied, folder: d),
+      actions: [], access: .denied, folder: d),
+    Row(
+      name: "denied: settings again 1 s later: nothing",
+      before: [.event(.turnedOn(d)), .answer(.denied), .wait(.seconds(1))],
+      last: .event(.settingsAgain(d)), actions: [], access: .denied, folder: d),
+    Row(
+      name: "denied: settings again just under 10 minutes: nothing",
+      before: [.event(.turnedOn(d)), .answer(.denied), .wait(retry - .seconds(1))],
+      last: .event(.settingsAgain(d)), actions: [], access: .denied, folder: d),
+    Row(
+      name: "denied again: the 10 minutes start again",
+      before: [
+        .event(.turnedOn(d)), .answer(.denied), .wait(retry), .event(.settingsAgain(d)),
+        .answer(.denied), .wait(.seconds(1)),
+      ],
+      last: .event(.settingsAgain(d)), actions: [], access: .denied, folder: d),
+    Row(
+      name: "denied: the minute check after 10 minutes still waits",
+      before: [.event(.turnedOn(d)), .answer(.denied), .wait(retry)],
+      last: .event(.folderCheck(d)), actions: [], access: .denied, folder: d),
     Row(
       name: "denied: off and on asks again",
       before: [.event(.turnedOn(d)), .answer(.denied), .event(.turnedOff)],
@@ -82,7 +112,15 @@ import Testing
     // A later grant clears the denied state.
     Row(
       name: "denied then readable: granted",
-      before: [.event(.turnedOn(d)), .answer(.denied), .event(.settingsAgain(d))],
+      before: [
+        .event(.turnedOn(d)), .answer(.denied), .wait(retry), .event(.settingsAgain(d)),
+      ],
+      last: .answer(.readable), actions: [.watch(d)], access: .granted, folder: d),
+    Row(
+      name: "denied then granted after off and on at once",
+      before: [
+        .event(.turnedOn(d)), .answer(.denied), .event(.turnedOff), .event(.turnedOn(d)),
+      ],
       last: .answer(.readable), actions: [.watch(d)], access: .granted, folder: d),
     // Granted: nothing more to ask.
     Row(
@@ -146,27 +184,41 @@ import Testing
       actions: [], access: .notAsked, folder: shots),
     Row(
       name: "on again while on: same as settings again",
+      before: [.event(.turnedOn(d)), .answer(.denied), .wait(retry)],
+      last: .event(.turnedOn(d)), actions: [.probe(d)], access: .denied, folder: d),
+    Row(
+      name: "on again while on and just denied: nothing",
       before: [.event(.turnedOn(d)), .answer(.denied)], last: .event(.turnedOn(d)),
-      actions: [.probe(d)], access: .denied, folder: d),
+      actions: [], access: .denied, folder: d),
+    // A moved folder needs its own answer, at once, also just after a denial.
+    Row(
+      name: "denied: moved at once asks for the new folder",
+      before: [.event(.turnedOn(d)), .answer(.denied), .wait(.seconds(1))],
+      last: .event(.settingsAgain(shots)), actions: [.stopWatch, .probe(shots)],
+      access: .notAsked, folder: shots),
   ]
 
   @Test(arguments: rows)
   func decides(_ row: Row) {
     var gate = Gate()
     var staleToken = -1
+    var now: Duration = .seconds(1000)
     func run(_ step: Step) -> [Gate.Action] {
       switch step {
       case .event(let event):
         if let token = gate.pendingToken { staleToken = token }
-        return gate.handle(event)
+        return gate.handle(event, now: now)
       case .answer(let result):
         guard let token = gate.pendingToken else {
           Issue.record("no probe in flight")
           return []
         }
-        return gate.handle(.probed(token: token, result))
+        return gate.handle(.probed(token: token, result), now: now)
       case .staleAnswer(let result):
-        return gate.handle(.probed(token: staleToken, result))
+        return gate.handle(.probed(token: staleToken, result), now: now)
+      case .wait(let time):
+        now += time
+        return []
       }
     }
     for step in row.before { _ = run(step) }
@@ -186,9 +238,9 @@ import Testing
   /// Each probe has its own token, so an answer is matched to its question.
   @Test func eachProbeHasANewToken() {
     var gate = Gate()
-    let first = gate.handle(.turnedOn(Self.desktop))
-    _ = gate.handle(.turnedOff)
-    let second = gate.handle(.turnedOn(Self.desktop))
+    let first = gate.handle(.turnedOn(Self.desktop), now: .zero)
+    _ = gate.handle(.turnedOff, now: .zero)
+    let second = gate.handle(.turnedOn(Self.desktop), now: .zero)
     #expect(first != second)
   }
 }

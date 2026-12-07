@@ -148,14 +148,24 @@ final class FakeScreenshotFiles: ScreenshotFileReader {
   var paths: [String] { found.map(\.url.path) }
 }
 
-/// The folder access read (R11). Answers `readable` unless a test sets
-/// another answer for a folder, and records each folder read, so a test can
-/// count the reads that could show a macOS prompt. Never touches a real
+/// The folder access read and the folder lookup (R11). Answers `readable`
+/// unless a test sets another answer for a folder, and records each folder
+/// read, so a test can count the reads that could show a macOS prompt.
+/// `isDirectory` answers from `folders`, records whether it ran on the main
+/// thread, and can be held (a hung network volume). Never touches a real
 /// folder.
 final class FakeFolderProbe: ScreenshotFolderProbe {
-  private let state = OSAllocatedUnfairLock<
-    (answers: [String: FolderReadResult], reads: [String])
-  >(initialState: ([:], []))
+  private struct State {
+    var answers: [String: FolderReadResult] = [:]
+    var reads: [String] = []
+    var folders: Set<String> = []
+    var lookups = 0
+    var lookupsOnMain = 0
+  }
+
+  private let state = OSAllocatedUnfairLock(initialState: State())
+  private let gate = DispatchSemaphore(value: 0)
+  private let holding = OSAllocatedUnfairLock(initialState: false)
 
   func answer(_ path: String, _ result: FolderReadResult) {
     state.withLock { $0.answers[path] = result }
@@ -163,10 +173,38 @@ final class FakeFolderProbe: ScreenshotFolderProbe {
 
   var reads: [String] { state.withLock { $0.reads } }
 
+  var folders: Set<String> {
+    get { state.withLock { $0.folders } }
+    set { state.withLock { $0.folders = newValue } }
+  }
+
+  /// `isDirectory` calls, and how many of them ran on the main thread.
+  var lookups: Int { state.withLock { $0.lookups } }
+  var lookupsOnMain: Int { state.withLock { $0.lookupsOnMain } }
+
+  /// From now on `isDirectory` waits until `release()` (at most 10 s, so a
+  /// wrong thread fails the test instead of hanging the run).
+  func hold() { holding.withLock { $0 = true } }
+
+  func release() {
+    holding.withLock { $0 = false }
+    gate.signal()
+  }
+
   func read(_ folder: URL) -> FolderReadResult {
     state.withLock {
       $0.reads.append(folder.path)
       return $0.answers[folder.path] ?? .readable
     }
+  }
+
+  func isDirectory(_ url: URL) -> Bool {
+    let onMain = Thread.isMainThread
+    state.withLock {
+      $0.lookups += 1
+      if onMain { $0.lookupsOnMain += 1 }
+    }
+    if holding.withLock({ $0 }) { _ = gate.wait(timeout: .now() + 10) }
+    return state.withLock { $0.folders.contains(url.path) }
   }
 }

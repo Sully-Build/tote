@@ -1121,15 +1121,18 @@ export function decodeStatus(value: unknown, path = "$"): Status {
  * show for example "Screenshot history needs access to Desktop" and send
  * the user to System Settings > Privacy & Security > Files and Folders. A
  * later grant clears the denied state the next time the helper reads the
- * folder: when the host sends settings again, when screenshot history is
- * turned off and on, or when the helper starts again.
+ * folder: when screenshot history is turned off and on, when the helper
+ * starts again, or when the host sends settings again (while denied, at
+ * most once every 10 minutes).
  */
 export interface ScreenshotAccess {
   /** The access state now. */
   state: ScreenshotAccessState;
   /**
    * The screenshot folder, as an absolute path (for example
-   * /Users/me/Desktop). Absent when the state is notNeeded.
+   * /Users/me/Desktop). It holds the user's account name: show it, but
+   * never send it in telemetry or crash reports. Absent when the state is
+   * notNeeded, or while the helper is still finding the folder.
    */
   folder?: string;
 }

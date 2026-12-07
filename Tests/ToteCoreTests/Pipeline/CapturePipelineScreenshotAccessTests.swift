@@ -75,6 +75,10 @@ import Testing
     let accessWorker = HeldWorker()
     let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
     rig.pipeline.apply(rig.settings())
+    // Finding the folder is the first job on the access worker; the read
+    // (the prompt) is the next.
+    #expect(access(rig) == P.ScreenshotAccess(state: .notAsked))
+    accessWorker.runAll()
 
     #expect(access(rig) == P.ScreenshotAccess(state: .notAsked, folder: Self.desktop))
     #expect(rig.shotEvents.activeFolders.isEmpty)
@@ -93,10 +97,17 @@ import Testing
     let accessWorker = HeldWorker()
     let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
     rig.pipeline.apply(rig.settings())
+    accessWorker.runAll()  // the folder is found; the read now waits
+    #expect(accessWorker.count == 1)
+
     rig.pipeline.apply(rig.settings())
+    accessWorker.runLast()  // the folder is found again: no second read
     rig.sweepTicker.fire()
+    accessWorker.runLast()  // the minute check: no second read
 
     #expect(accessWorker.count == 1)
+    accessWorker.runAll()
+    #expect(rig.shotProbe.reads == [Self.desktop])
   }
 
   @Test func offReadsNothingAndReportsNotNeeded() throws {
@@ -140,6 +151,7 @@ import Testing
     let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
     rig.shotProbe.answer(Self.desktop, .denied)
     rig.pipeline.apply(rig.settings())
+    accessWorker.runAll()  // the folder is found; the read waits
     let changesBefore = rig.changes
 
     accessWorker.runAll()
@@ -167,12 +179,92 @@ import Testing
     rig.pipeline.apply(rig.settings())
 
     rig.shotProbe.answer(Self.desktop, .readable)
+    rig.captureClock.elapsed += ScreenshotAccessGate.deniedRetryInterval
     rig.pipeline.apply(rig.settings())
     rig.takeScreenshot("Screenshot 1.png")
 
     #expect(rig.shotProbe.reads == [Self.desktop, Self.desktop])
     #expect(access(rig) == P.ScreenshotAccess(state: .granted, folder: Self.desktop))
     #expect(try storedScreenshots(rig).count == 1)
+  }
+
+  /// Prompt-loop guard (review round 1): if macOS did not keep the user's
+  /// "Don't Allow", each settings.set would show the prompt again. While
+  /// denied, settings sent again read at most once every 10 minutes.
+  @Test func settingsSentAgainSoonAfterADenialDoNotReadAgain() throws {
+    let rig = try PipelineRig.inMemory(screenshots: true)
+    rig.shotProbe.answer(Self.desktop, .denied)
+    rig.pipeline.apply(rig.settings())
+
+    for _ in 0..<5 {
+      rig.captureClock.elapsed += .seconds(60)
+      rig.pipeline.apply(rig.settings())
+    }
+    #expect(rig.shotProbe.reads == [Self.desktop])
+
+    rig.captureClock.elapsed += .seconds(300)
+    rig.pipeline.apply(rig.settings())
+    #expect(rig.shotProbe.reads == [Self.desktop, Self.desktop])
+  }
+
+  // MARK: finding the folder off the main thread (review round 1)
+
+  /// The location setting and the folder `stat` are read on the access
+  /// worker, never on the main actor: a hung network volume must not
+  /// freeze the shelf or the protocol.
+  @Test func theFolderIsFoundOnTheAccessWorker() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.addShotFolder("/Volumes/Share/Shots")
+    rig.shotSettings.location = "/Volumes/Share/Shots"
+
+    rig.pipeline.apply(rig.settings())
+    rig.sweepTicker.fire()
+    #expect(rig.shotSettings.reads == 0)
+    #expect(rig.shotProbe.lookups == 0)
+    #expect(rig.shotFolders.calls == 0)
+
+    accessWorker.runAll()
+    accessWorker.runAll()
+    #expect(rig.shotSettings.reads == 1)
+    #expect(rig.shotProbe.lookups == 1)
+    #expect(rig.shotEvents.activeFolders == ["/Volumes/Share/Shots"])
+  }
+
+  /// A minute check while the folder is still being found (a hung volume)
+  /// adds no second lookup: jobs do not pile up behind the hung one.
+  @Test func aHungLookupIsNotQueuedAgainEveryMinute() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.pipeline.apply(rig.settings())
+
+    for _ in 0..<5 { rig.sweepTicker.fire() }
+
+    #expect(accessWorker.count == 1)
+  }
+
+  /// With the real queue and a lookup that hangs: the main actor stays free
+  /// (settings answered, copies stored), and the watch starts once the
+  /// volume answers. Count checks, not times (ENV-4); the 10 s hold limit
+  /// only stops a hang.
+  @Test func aHungVolumeDoesNotBlockTheMainThread() async throws {
+    let rig = try PipelineRig.inMemory(
+      screenshots: true, accessWorker: SerialQueueWorker(label: "tote.test.screenshot-access"))
+    rig.addShotFolder("/Volumes/Hung/Shots")
+    rig.shotSettings.location = "/Volumes/Hung/Shots"
+    rig.shotProbe.hold()
+
+    rig.pipeline.apply(rig.settings())
+    rig.copyText("still works")
+    rig.poll()
+    #expect(try rig.storedTexts() == ["still works"])
+    #expect(await eventually { rig.shotProbe.lookups == 1 })
+    #expect(rig.shotEvents.activeFolders.isEmpty)
+
+    rig.shotProbe.release()
+    #expect(await eventually { rig.shotEvents.activeFolders == ["/Volumes/Hung/Shots"] })
+    #expect(rig.shotProbe.lookupsOnMain == 0)
+    #expect(rig.shotProbe.reads == ["/Volumes/Hung/Shots"])
   }
 
   @Test func offAndOnAgainAsksAgain() throws {
@@ -208,7 +300,7 @@ import Testing
   /// A new folder needs its own answer.
   @Test func aMovedFolderIsAskedForAgain() throws {
     let rig = try PipelineRig.inMemory(screenshots: true)
-    rig.shotFolders.folders.insert("/Users/test/Documents/Shots")
+    rig.addShotFolder("/Users/test/Documents/Shots")
     rig.pipeline.apply(rig.settings())
 
     rig.shotProbe.answer("/Users/test/Documents/Shots", .denied)

@@ -22,21 +22,20 @@ extension CapturePipeline {
   /// How often the screenshot folder setting is read again while history is
   /// on. The user can change it in the Screenshot app at any time and
   /// nothing tells the helper. Reading it costs one preference read and one
-  /// `stat`. It never reads the folder again while access is denied.
+  /// `stat`, on the access worker. It never reads the folder again while
+  /// access is denied.
   public static let screenshotCheckInterval: Duration = .seconds(60)
 
   func setScreenshotHistory(on: Bool) {
-    guard let sources = screenshotSources else { return }
+    guard screenshotSources != nil else { return }
     if on {
-      let folder = screenshotFolder(sources)
       if screenshotCheck == nil {
         screenshotSession = ScreenshotSession()
         screenshotCheck = sweepTicker.every(Self.screenshotCheckInterval) { [weak self] in
-          guard let self, let sources = self.screenshotSources else { return }
-          self.screenshotAccess(.folderCheck(self.screenshotFolder(sources)))
+          self?.findScreenshotFolder(for: .folderCheck)
         }
       }
-      screenshotAccess(.turnedOn(folder))
+      findScreenshotFolder(for: .settings)
     } else {
       screenshotCheck?.cancel()
       screenshotCheck = nil
@@ -49,17 +48,59 @@ extension CapturePipeline {
     }
   }
 
-  private func screenshotFolder(_ sources: ScreenshotSources) -> URL {
-    ScreenshotLocation.resolve(
-      setting: sources.settings.configuredLocation(), home: sources.home,
-      isDirectory: { [fileSystem = sources.fileSystem] in fileSystem.isDirectory($0) })
+  /// Why the folder is being found: the host's settings (turned on, or sent
+  /// again) or the minute check.
+  enum ScreenshotFolderLookup: Sendable {
+    case settings
+    case folderCheck
+  }
+
+  /// Finds the screenshot folder on the access worker (the location
+  /// preference and a `stat`, which can hang on a network volume; review
+  /// round 1), then feeds the gate on the main actor. An answer that comes
+  /// after history was turned off (or off and on) is dropped. A minute
+  /// check is skipped while a lookup still runs, so jobs do not pile up
+  /// behind a hung volume.
+  private func findScreenshotFolder(for reason: ScreenshotFolderLookup) {
+    guard let sources = screenshotSources, let session = screenshotSession else { return }
+    if reason == .folderCheck, screenshotLookups > 0 { return }
+    screenshotLookups += 1
+    let settings = sources.settings
+    let probe = sources.access
+    let home = sources.home
+    sources.accessWorker.run(
+      {
+        ScreenshotLocation.resolve(
+          setting: settings.configuredLocation(), home: home,
+          isDirectory: { probe.isDirectory($0) })
+      },
+      then: { [weak self] folder in
+        guard let self else { return }
+        self.screenshotLookups -= 1
+        guard session === self.screenshotSession else { return }
+        switch reason {
+        case .settings: self.screenshotAccess(.turnedOn(folder))
+        case .folderCheck: self.screenshotAccess(.folderCheck(folder))
+        }
+      })
+  }
+
+  /// Status `screenshotAccess`. `nil` when this helper has no screenshot
+  /// history. While history is on but the folder is still being found (the
+  /// first lookup), `notAsked` with no folder.
+  var screenshotAccessStatus: ToteProtocol.ScreenshotAccess? {
+    guard screenshotSources != nil else { return nil }
+    if screenshotSession != nil, !screenshotGate.isOn {
+      return ToteProtocol.ScreenshotAccess(state: .notAsked)
+    }
+    return ToteProtocol.ScreenshotAccess(screenshotGate)
   }
 
   /// Feeds the gate and does what it decides. Sends a fresh status when the
   /// access state or folder changed, so the host hears of a denial now.
   func screenshotAccess(_ event: ScreenshotAccessGate.Event) {
     let before = (screenshotGate.access, screenshotGate.folder)
-    let actions = screenshotGate.handle(event)
+    let actions = screenshotGate.handle(event, now: captureClock.uptime())
     if before != (screenshotGate.access, screenshotGate.folder) { onChange?() }
     for action in actions { perform(action) }
   }
