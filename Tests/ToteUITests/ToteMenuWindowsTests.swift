@@ -159,7 +159,7 @@ import Testing
     let windows = windows()
     let anchor = CGRect(x: 600, y: 800, width: 0, height: 0)
     func present() {
-      NotchWindowController.presentCardMenu(of: shelf, notch: notch, in: windows) { _, _ in anchor }
+      NotchWindowController.presentMenu(of: shelf, notch: notch, in: windows) { _, _ in anchor }
     }
 
     notch.openForDrag(on: laptop.id)

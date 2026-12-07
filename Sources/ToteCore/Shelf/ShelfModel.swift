@@ -140,6 +140,16 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The card menu, while it is open (item R4a, Tote's own menu). It
   /// takes the keyboard (`handleBeforeText`).
   public internal(set) var cardMenu: CardMenu?
+  /// A chip's or the preview's menu, while it is open (item R4b). Never
+  /// open together with `cardMenu`: opening one closes the other.
+  public internal(set) var controlMenu: ControlMenu?
+  /// The chip under the pointer, so a right click finds its category chip
+  /// (as `hovered` for cards).
+  public internal(set) var hoveredChip: ShelfChip?
+  /// The button whose menu the current press closed (R4b review 1): the
+  /// same press on that button then opens nothing, so a second press
+  /// closes a pull-down menu. Cleared by the next press.
+  @ObservationIgnored var menuClosedByPress: MenuButton?
   /// The clock of the menu's hover and hold delays. Tests set a manual one.
   @ObservationIgnored public var menuScheduler: any NotchScheduler = TaskNotchScheduler()
   @ObservationIgnored var menuTimer: (any NotchCancellable)?
@@ -224,6 +234,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
     closeCardMenu()
+    closeControlMenu()
+    hoveredChip = nil
     pendingReveal = nil
     noticeHiddenThisOpen = false
     focus = .cards
@@ -248,6 +260,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keeps that page true to the store while closed.
   public func closed() {
     closeCardMenu()
+    closeControlMenu()
     // A delete is final once the notch closes (R6): the bar is gone, so
     // nothing could undo it.
     finishUndo()
@@ -324,11 +337,11 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
         if case .category(let id) = self.filter, !categoryList.contains(where: { $0.id == id }) {
           // The category was deleted under the shelf.
           self.filter = .all
-          self.chips = ShelfChip.row(categories: categoryList)
+          self.setChips(ShelfChip.row(categories: categoryList))
           self.reload(keepSelection: keepSelection)
           return
         }
-        self.chips = ShelfChip.row(categories: categoryList)
+        self.setChips(ShelfChip.row(categories: categoryList))
         self.categories = categoryList.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
         self.slots = QuickPasteSlot.slots(newestFirst: newestIDs)
         self.failed = false
@@ -420,6 +433,15 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     followEntries(keepSelection: true)
   }
 
+  /// The chips changed. A chip that is gone can no longer be under the
+  /// pointer: its view may go without an exit, and a stale hover would let
+  /// a right click off every card (in the search field) open that
+  /// category's menu (R4b review 1, finding 2).
+  private func setChips(_ chips: [ShelfChip]) {
+    self.chips = chips
+    if let hoveredChip, !chips.contains(hoveredChip) { self.hoveredChip = nil }
+  }
+
   /// Selection, preview and hover after the cards changed.
   private func followEntries(keepSelection: Bool) {
     sectionStarts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
@@ -443,6 +465,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   private func syncPreview() {
     let card = previewed.flatMap { id in entries.first { $0.id == id }?.card }
     preview.show(card, categories: categories)
+    closeStaleControlMenu()
   }
 
   /// The cards of `items` in order, with a day header on the first card of
@@ -574,7 +597,13 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// card under the pointer and also on the selected card: else a user who
   /// only uses the keyboard never sees that a card has a menu, and the
   /// right click is the only way to put a clip in a category.
-  public func showsMoreButton(on id: Clip.ID) -> Bool { hovered == id || selection == id }
+  ///
+  /// They also stay while their own menu is open (R4b review 1), so the
+  /// button that opened it stays lit when the pointer left the card for
+  /// the menu.
+  public func showsMoreButton(on id: Clip.ID) -> Bool {
+    hovered == id || selection == id || openMenuButton == .moreButton(id)
+  }
 
   public func click(_ id: Clip.ID) {
     select(id)

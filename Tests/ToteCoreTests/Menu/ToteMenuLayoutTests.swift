@@ -56,6 +56,48 @@ import Testing
     #expect(frame == row.expected)
   }
 
+  struct AlignRow: Sendable, CustomTestStringConvertible {
+    let name: String
+    let anchor: CGRect
+    let expected: CGRect
+    var testDescription: String { name }
+  }
+
+  /// R4b UI review 1: a button at the right end of a panel (the preview's
+  /// "…") opens its menu with right edges lined up, so the menu stays over
+  /// the panel. Near the left edge it lines up left edges instead.
+  static let trailingRows: [AlignRow] = [
+    AlignRow(
+      name: "trailing: right edges lined up under the button",
+      anchor: CGRect(x: 1000, y: 760, width: 28, height: 28),
+      expected: CGRect(x: 1028 - 200, y: 760 - gap - 300, width: 200, height: 300)),
+    AlignRow(
+      name: "trailing near the left edge: left edges lined up",
+      anchor: CGRect(x: 40, y: 760, width: 28, height: 28),
+      expected: CGRect(x: 40, y: 760 - gap - 300, width: 200, height: 300)),
+    AlignRow(
+      name: "trailing near the bottom: above it",
+      anchor: CGRect(x: 1000, y: 100, width: 28, height: 28),
+      expected: CGRect(x: 1028 - 200, y: 128 + gap, width: 200, height: 300)),
+  ]
+
+  @Test(arguments: trailingRows)
+  func aTrailingTopLevel(row: AlignRow) {
+    let frame = ToteMenuLayout.rootFrame(
+      size: Self.size, anchor: row.anchor, screen: Self.screen, alignment: .trailing)
+    #expect(frame == row.expected)
+    let levels = [ToteMenuLevel(rows: [])]
+    #expect(
+      ToteMenuLayout.frames(
+        of: levels, widths: [200], anchor: row.anchor, screen: Self.screen,
+        alignment: .trailing
+      ).first?.maxX
+        == ToteMenuLayout.rootFrame(
+          size: CGSize(width: 200, height: ToteMenuMetrics.height(of: [])), anchor: row.anchor,
+          screen: Self.screen, alignment: .trailing
+        ).maxX)
+  }
+
   /// Taller than the room above and below the point: kept on the screen.
   @Test func aMenuTallerThanTheRoomStaysOnTheScreen() {
     let frame = ToteMenuLayout.rootFrame(
