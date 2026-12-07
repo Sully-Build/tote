@@ -71,6 +71,9 @@ import Testing
     Row(
       name: "Dragged onto a separator picks nothing", drags: [on(3)], release: on(3), end: [nil]),
     Row(
+      name: "A row lit by the drag, then a release on the padding, picks nothing",
+      drags: [on(4)], release: shifted(corner, 50, -2), end: [4]),
+    Row(
       name: "Dragged onto a submenu row opens it at once", drags: [on(8)], release: on(8),
       end: [8, nil]),
     Row(
