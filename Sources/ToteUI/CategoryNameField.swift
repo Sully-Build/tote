@@ -78,7 +78,8 @@ struct CategoryNameField: NSViewRepresentable {
 }
 
 /// Takes the keyboard once, when the editor first puts it in a window, as
-/// the editor did with `@FocusState` on appear.
+/// the editor did with `@FocusState` on appear, with the whole name
+/// selected so typing replaces it.
 private final class FocusOnOpenField: NSTextField {
   private var focused = false
 
@@ -86,6 +87,15 @@ private final class FocusOnOpenField: NSTextField {
     super.viewDidMoveToWindow()
     guard !focused, let window else { return }
     focused = true
-    window.makeFirstResponder(self)
+    if window.makeFirstResponder(self) { currentEditor()?.selectAll(nil) }
+  }
+
+  /// The box is dark in light mode too, where the system caret is dark.
+  /// The field editor is the window's, shared with the search box, which
+  /// sits on the same dark panel.
+  override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { (currentEditor() as? NSTextView)?.insertionPointColor = .white }
+    return became
   }
 }

@@ -103,4 +103,37 @@ import Testing
     #expect(rig.model.editor?.isConfirmingDelete == true)
     #expect(rig.field?.isEnabled == false)
   }
+
+  /// The panel is black in light mode too, where the default caret colour
+  /// is dark (UI review round 1).
+  @Test func theCaretIsWhite() async {
+    let (rig, _) = await rig { $0.newCategory() }
+    defer { rig.panel.contentView = nil }
+    #expect(editor(of: rig)?.insertionPointColor == .white)
+  }
+
+  /// Editing a category starts with its whole name selected, so typing
+  /// replaces it (UI review round 1).
+  @Test func editingStartsWithTheWholeNameSelected() async {
+    let (rig, _) = await rig { $0.editCategory(1) }
+    defer { rig.panel.contentView = nil }
+    #expect(editor(of: rig)?.string == "Brand")
+    #expect(editor(of: rig)?.selectedRange() == NSRange(location: 0, length: 5))
+  }
+
+  /// A name the model sets while an input method is still composing must
+  /// not replace the composed text (review round 1, finding 1).
+  @Test func theModelDoesNotOverwriteTextBeingComposed() async {
+    let (rig, _) = await rig { $0.newCategory() }
+    defer { rig.panel.contentView = nil }
+    let editor = editor(of: rig)
+    editor?.setMarkedText(
+      "か", selectedRange: NSRange(location: 1, length: 0),
+      replacementRange: NSRange(location: 0, length: 0))
+    #expect(editor?.hasMarkedText() == true)
+    rig.model.setEditorName("x")
+    rig.host.layoutSubtreeIfNeeded()
+    #expect(editor?.hasMarkedText() == true)
+    #expect(editor?.string == "か")
+  }
 }
