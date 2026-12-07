@@ -109,6 +109,36 @@ import Testing
     #expect(try store.clip(id: id)?.isFavourite == false)
   }
 
+  // MARK: R13: tags for the card labels
+
+  @Test func eachItemCarriesItsStoredTags() async throws {
+    var trace = StoreFixtures.text("TypeError: x\n    at f (a.js:1:2)")
+    trace.tags = [.error, .stackTrace]
+    let traced = try add(trace)
+    let plain = try add(StoreFixtures.text("plain words"))
+
+    let items = try await source.page(SearchQuery(), limit: 9, after: nil).items
+    let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.clip.id, $0) })
+    #expect(byID[traced]?.tags == [.error, .stackTrace])
+    #expect(byID[plain]?.tags == [])
+  }
+
+  /// Tags are read in chunks, like categories: a page bigger than SQLite's
+  /// argument limit still loads, and each clip keeps only its own tags.
+  @Test func tagsOfManyClipsLoadInChunks() throws {
+    var ids: [Clip.ID] = []
+    for index in 0..<(ClipStore.categoryChunk + 3) {
+      var clip = StoreFixtures.text("line \(index)")
+      clip.tags = index.isMultiple(of: 2) ? [.terminalOutput] : []
+      ids.append(try add(clip))
+    }
+    let clips = try ids.map { try #require(try store.clip(id: $0)) }
+    let items = try store.shelfItems(for: clips, fileNameLimit: 1)
+    for (index, item) in items.enumerated() {
+      #expect(item.tags == (index.isMultiple(of: 2) ? [.terminalOutput] : []))
+    }
+  }
+
   // MARK: S12: categories, pins
 
   @Test func eachItemKnowsTheCategoriesItIsIn() async throws {

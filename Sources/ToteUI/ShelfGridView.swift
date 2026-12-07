@@ -118,6 +118,9 @@ struct ShelfCardCell: View {
   let model: ShelfModel
   let card: ShelfCard
   let resources: ShelfResources
+  /// The tag label the pointer starts on; snapshot tests only
+  /// (`ShelfCardView.hoveredLabel`).
+  var hoveredLabel: AutoTag? = nil
 
   /// The card with each button sent to its model intent. Its own property
   /// so a test can press each button and check the intent it reaches (R1
@@ -131,7 +134,9 @@ struct ShelfCardCell: View {
       moreMenu: cardMenu,
       onPreview: { model.togglePreview(of: card.id) },
       onFavourite: { model.toggleFavourite(card.id) },
-      onHostButton: { model.pressCardButton($0, on: card.id) }
+      onHostButton: { model.pressCardButton($0, on: card.id) },
+      onTag: { model.filterByTag($0) },
+      hoveredLabel: hoveredLabel
     )
   }
 
@@ -153,5 +158,12 @@ struct ShelfCardCell: View {
       // action (VO-Shift-M); Tote's menu keeps it, with the first row lit so
       // VoiceOver has a row to start on.
       .accessibilityAction(.showMenu) { cardMenu.open(fromKeyboard: true) }
+      // The card's parts are combined into one element, so the tag labels
+      // (item R13) are offered as named actions on it.
+      .accessibilityActions {
+        ForEach(card.tagLabels) { label in
+          Button("Filter by \(label.text)") { model.filterByTag(label.tag) }
+        }
+      }
   }
 }
