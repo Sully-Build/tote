@@ -40,6 +40,8 @@ final class FakeFilePictureMaker: FilePictureMaker {
   /// only once its cancel handler is in place, so a cancel after this
   /// signal reaches the fake at once, on the cancelling thread.
   let held = CountSignal()
+  /// Counts cancels that reached a parked call.
+  let cancelled = CountSignal()
 
   func set(_ url: URL, _ lookup: FileLookup, picture: FilePicture? = nil) {
     state.withLock {
@@ -115,6 +117,7 @@ final class FakeFilePictureMaker: FilePictureMaker {
           return state.held.removeValue(forKey: id)
         }
         continuation?.resume()
+        cancelled.add()
       }
     }
   }

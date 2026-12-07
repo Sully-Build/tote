@@ -205,10 +205,13 @@ import Testing
     task.cancel()
     // Most often the cancel has reached the fake by now, on this thread.
     // If the race was cancelled before it put its cancel handler in place
-    // (a paused thread), the fake is cancelled before `load` answers: wait
-    // for that answer, never for the clock (ENV-5 review 1).
-    if maker.cancels == 0 { _ = await task.value }
+    // (a paused thread), the fake is cancelled a little later, when the
+    // handler goes in: wait for that count, never for the clock (ENV-5
+    // review 1). The wait ends at the suite's hang limit if no cancel
+    // comes, and the fake is then let go so the test can finish.
+    if maker.cancels == 0 { await maker.cancelled.wait(until: 1) }
     #expect(maker.cancels == 1)
+    if maker.cancels == 0 { maker.releaseAll() }
     // `load` answered `nil`: cancelled, not an outcome.
     #expect(await task.value == nil)
     #expect(pictures.current(F.report, size: .card) == nil)
