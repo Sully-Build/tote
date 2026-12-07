@@ -379,6 +379,13 @@ extension FakeShelfSource: ClipDeleteSource {
       guard let (clip, categories) = state.trash.removeValue(forKey: deleted.id) else {
         throw ClipStoreError.clipNotFound(deleted.id)
       }
+      // As the store: the same content copied again in the window gets
+      // back the pin and the star, under its own (new) id.
+      if let again = state.clips.firstIndex(where: { $0.contentHash == clip.contentHash }) {
+        state.clips[again].isPinned = state.clips[again].isPinned || clip.isPinned
+        state.clips[again].isFavourite = state.clips[again].isFavourite || clip.isFavourite
+        return state.clips[again].id
+      }
       state.clips.append(clip)
       for category in categories { state.members[category, default: []].insert(clip.id) }
       return clip.id

@@ -322,6 +322,47 @@ import Testing
     #expect(source.itemsRead - read == Self.page + 1)
   }
 
+  /// R14d review 1, finding 1: the card leaves at once but the store's
+  /// delete runs later. A copy's refresh in between still finds the clip
+  /// in the store's ids; the card must not come back.
+  @Test func aCardWhoseDeleteIsStillRunningDoesNotComeBackOnACopy() async {
+    await open(Self.clips(300), loaded: 240)
+    source.holdDeletes()
+    model.delete(200)
+    await source.waitForHeldDeletes(1)
+    source.changeClips { $0.append(Self.clip(301, age: 0)) }
+    model.refresh()
+    await untilObserved { model.cards.first?.id == 301 }
+    #expect(source.clip(200) != nil, "the store has not deleted it yet")
+    #expect(card(200) == nil)
+    #expect(model.cards.count == 240)
+    source.releaseDeletes()
+    await model.settle()
+    #expect(card(200) == nil)
+  }
+
+  /// R6: Undo after the same content was copied again in the window puts
+  /// the star back on the new copy (another id, at the top), and the old
+  /// card stays away.
+  @Test func undoOntoTheSameContentCopiedAgainMarksTheNewCopy() async {
+    await open(Self.clips(300) { $0 == 200 }, loaded: 240)
+    model.delete(200)
+    await model.settle()
+    var again = Self.clip(301, age: 0)
+    again.contentHash = "h200"
+    source.changeClips { $0.append(again) }
+    model.refresh()
+    await model.settle()
+    #expect(card(301)?.isFavourite == false)
+
+    model.undoDelete()
+    await model.settle()
+    #expect(card(301)?.isFavourite == true)
+    #expect(card(200) == nil)
+    #expect(model.selection == 301)
+    #expect(model.cards.first?.id == 301)
+  }
+
   /// A deleted category leaves the cards far down without a read.
   @Test func aDeletedCategoryLeavesTheCardsFarDown() async {
     source.set(categories: [ClipCategory(id: 1, name: "Work", position: 0, color: nil)])
