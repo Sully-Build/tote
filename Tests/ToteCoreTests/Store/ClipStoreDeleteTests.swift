@@ -353,6 +353,91 @@ import Testing
     }
   }
 
+  /// The helper exits right after a delete's commit, before its
+  /// `optimize` (review round 2, finding 1; `StdioHost` exits without
+  /// waiting for the worker). The marker committed with the delete makes
+  /// the after-hello job of the next launch optimize the index. Adapted
+  /// from the reviewer's kill-window probe: it commits through the store's
+  /// own commit step (`commitDelete`), which writes the marker, and stops
+  /// there, as an exit at that moment would.
+  @Test(arguments: [
+    (ClipStore.IndexCleanup.secureDelete, true), (.secureDelete, false), (.optimize, true),
+    (.optimize, false),
+  ])
+  func aDeleteCutOffBeforeItsOptimizeIsCleanedAtTheNextLaunch(
+    cleanup: ClipStore.IndexCleanup, bulk: Bool
+  ) throws {
+    try StoreFixtures.withTemporaryFolder { folder in
+      do {
+        let store = try Self.store(in: folder, cleanup: cleanup)
+        store.wipeFreedPagesIfNeeded()
+        let keep = try store.insert(StoreFixtures.text("a clip that stays")).clip.id
+        try store.setPinned(true, clipID: keep)
+        try store.insert(StoreFixtures.text(Self.secret))
+        // What Clear history (bulk) or a single delete commits, and no more.
+        let needsOptimize = try store.database.writeWithoutTransaction { db in
+          try store.commitDelete(db, bulk: bulk) { db in
+            try db.execute(sql: "DELETE FROM clips WHERE is_pinned = 0 AND is_favourite = 0")
+            return ((), [])
+          }.needsOptimize
+        }
+        // A single delete in secure-delete mode needs no optimize at all.
+        #expect(needsOptimize == (bulk || cleanup == .optimize))
+        store.truncateLog()
+        #expect(
+          try store.setting(Bool.self, forKey: ClipStore.indexNeedsOptimizeKey)
+            == (needsOptimize ? true : nil))
+      }
+      // The next launch: open, then the after-hello job.
+      let store = try Self.store(in: folder, cleanup: cleanup)
+      store.wipeFreedPagesIfNeeded()
+
+      #expect(try Self.leftovers(in: folder) == [])
+      #expect(try store.setting(Bool.self, forKey: ClipStore.indexNeedsOptimizeKey) == nil)
+    }
+  }
+
+  /// A delete that runs to the end leaves no marker behind.
+  @Test(arguments: [ClipStore.IndexCleanup.secureDelete, .optimize])
+  func aFinishedDeleteLeavesNoMarker(cleanup: ClipStore.IndexCleanup) throws {
+    try StoreFixtures.withTemporaryFolder { folder in
+      let store = try Self.store(in: folder, cleanup: cleanup)
+      try store.insert(StoreFixtures.text(Self.secret))
+      try store.clearHistory()
+      #expect(try store.setting(Bool.self, forKey: ClipStore.indexNeedsOptimizeKey) == nil)
+      #expect(try Self.leftovers(in: folder) == [])
+    }
+  }
+
+  /// A sweep or Clear history pauses FTS5 secure-delete for its rows; it
+  /// must be on again after, or every later single delete keeps its text
+  /// in the index (review round 2, finding 2).
+  @Test(arguments: [Removal.clearHistory, .sweep])
+  func aSingleDeleteAfterABulkDeleteLeavesNoText(bulk: Removal) throws {
+    try StoreFixtures.withTemporaryFolder { folder in
+      let clock = ManualClock()
+      let store = try Self.store(in: folder, cleanup: .secureDelete, now: { clock.now })
+      let old = try store.insert(StoreFixtures.text("an old clip")).clip.id
+      clock.advance(days: 40)
+      let secret = try store.insert(StoreFixtures.text(Self.secret)).clip.id
+      try store.setPinned(true, clipID: secret)
+      if bulk == .clearHistory {
+        #expect(try store.clearHistory() == 1)
+      } else {
+        #expect(try store.sweep(retention: .days30) == 1)
+      }
+      #expect(try store.clip(id: old) == nil)
+      let option = try store.database.read { db in
+        try Int.fetchOne(db, sql: "SELECT v FROM clips_fts_config WHERE k = 'secure-delete'")
+      }
+      #expect(option == 1)
+
+      try store.purge(try store.deleteForUndo(id: secret))
+
+      #expect(try Self.leftovers(in: folder) == [])
+    }
+  }
+
   /// A history written before this version, with secure_delete off, still
   /// holds deleted text in its free pages and in old index segments. The
   /// wipe clears both, once.

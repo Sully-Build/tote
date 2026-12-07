@@ -73,8 +73,9 @@ extension ClipStore {
   /// sweep; that is never worse than a missing file. A blob a pending
   /// delete holds for Undo (R6) stays until that delete's `purge`.
   ///
-  /// Then the full-text index is cleaned (`IndexCleanup.optimize` only) and
-  /// the WAL is emptied (`truncateLog`), so the deleted rows, which
+  /// The full-text index is cleaned right after the commit (when it needs
+  /// an `optimize`, see `commitDelete`), and at the end the WAL is emptied
+  /// (`truncateLog`), so the deleted rows, which
   /// `secure_delete` overwrote in the database, are not kept in older page
   /// images there either.
   ///
@@ -87,29 +88,74 @@ extension ClipStore {
     bulk: Bool = false, _ change: (Database) throws -> (T, Set<String>)
   ) throws -> T {
     try database.writeWithoutTransaction { db in
-      var result: (T, Set<String>)?
-      var changed = false
-      let pause = bulk && indexCleanup == .secureDelete
-      try db.inTransaction {
-        if pause { try Self.setIndexSecureDelete(false, db) }
-        let before = db.totalChangesCount
-        result = try change(db)
-        changed = db.totalChangesCount != before
-        if pause { try Self.setIndexSecureDelete(true, db) }
-        return .commit
-      }
-      let (value, unused) = result!
-      for hash in unused.subtracting(heldHashes()) { try? blobs.remove(hash: hash) }
-      // Without secure-delete, the index keeps the deleted text until a
-      // merge (review round 1, finding 1). Only after a change that
-      // deleted something: an hourly sweep that deletes nothing must not
-      // rewrite the whole index.
-      if changed, indexCleanup == .optimize || pause {
-        try? Self.optimizeIndex(db)
-      }
+      let committed = try commitDelete(db, bulk: bulk, change)
+      // Before the blob files: removing many images can take seconds, and
+      // the helper may exit in that time (review round 2, finding 1).
+      if committed.needsOptimize { Self.optimizeIndexAndClearMarker(db) }
+      for hash in committed.unused.subtracting(heldHashes()) { try? blobs.remove(hash: hash) }
       _ = try? db.checkpoint(.truncate)
-      return value
+      return committed.value
     }
+  }
+
+  /// The commit step of `deleteThenRemoveBlobs`: runs `change` in one
+  /// transaction. When the index will need an `optimize` (a bulk delete,
+  /// or any delete without FTS5 secure-delete) that changed rows, the
+  /// transaction also writes `indexNeedsOptimizeKey`. So if the helper
+  /// exits before the `optimize` (`StdioHost` exits without waiting for
+  /// the worker), the marker is in the file, and the after-hello job of
+  /// the next launch optimizes (`optimizeIndexIfPending`). The marker
+  /// goes only with a successful `optimize`.
+  func commitDelete<T>(
+    _ db: Database, bulk: Bool, _ change: (Database) throws -> (T, Set<String>)
+  ) throws -> (value: T, unused: Set<String>, needsOptimize: Bool) {
+    var result: (T, Set<String>)?
+    var needsOptimize = false
+    let pause = bulk && indexCleanup == .secureDelete
+    try db.inTransaction {
+      if pause { try Self.setIndexSecureDelete(false, db) }
+      let before = db.totalChangesCount
+      result = try change(db)
+      // Only after a change that deleted something: an hourly sweep that
+      // deletes nothing must not rewrite the whole index.
+      needsOptimize = db.totalChangesCount != before && (pause || indexCleanup == .optimize)
+      if pause { try Self.setIndexSecureDelete(true, db) }
+      if needsOptimize {
+        try db.execute(
+          sql: """
+            INSERT INTO settings (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+          arguments: [Self.indexNeedsOptimizeKey, try JSONEncoder().encode(true)])
+      }
+      return .commit
+    }
+    let (value, unused) = result!
+    return (value, unused, needsOptimize)
+  }
+
+  /// Set in the same transaction as a delete whose index entries only an
+  /// `optimize` removes; cleared in the same transaction as that
+  /// `optimize`.
+  static let indexNeedsOptimizeKey = "store.indexNeedsOptimize"
+
+  /// `optimize`, and the marker goes with it, in one transaction. A
+  /// failure keeps the marker for the next launch.
+  static func optimizeIndexAndClearMarker(_ db: Database) {
+    try? db.inTransaction {
+      try optimizeIndex(db)
+      try db.execute(sql: "DELETE FROM settings WHERE key = ?", arguments: [indexNeedsOptimizeKey])
+      return .commit
+    }
+  }
+
+  /// A delete's `optimize` that did not run (the helper exited first):
+  /// runs it now. The after-hello worker job calls it at every launch;
+  /// with no marker it only reads one row.
+  func optimizeIndexIfPending() {
+    guard (try? setting(Bool.self, forKey: Self.indexNeedsOptimizeKey)) == true else { return }
+    database.writeWithoutTransaction { db in Self.optimizeIndexAndClearMarker(db) }
+    truncateLog()
   }
 
   /// Every blob hash a pending delete holds.

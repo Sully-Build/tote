@@ -138,6 +138,9 @@ public final class ClipStore: Sendable {
   /// file without the free pages. Once: the flag is set after it worked (a
   /// new history pays only for an empty file).
   ///
+  /// It first runs a delete's `optimize` that a helper exit cut off
+  /// (`optimizeIndexIfPending`), at every launch.
+  ///
   /// Not in `init`: the helper runs it after `hello`, on the pipeline
   /// worker (`CapturePipeline.wipeFreedPages()`), because the host stops a
   /// helper that sends no hello within 10 s, and a VACUUM of a large file
@@ -156,6 +159,9 @@ public final class ClipStore: Sendable {
   /// `vacuum` is the VACUUM step, so a test can make it fail.
   @discardableResult
   func wipeFreedPagesIfNeeded(vacuum: (any DatabaseWriter) throws -> Void) -> Bool {
+    // First a delete's `optimize` the last run did not finish (review
+    // round 2): every launch, also when the wipe itself is long done.
+    optimizeIndexIfPending()
     guard (try? setting(Bool.self, forKey: Self.freedPagesWipedKey)) != true else { return false }
     defer { truncateLog() }
     do {
