@@ -28,6 +28,7 @@ import ToteCore
     // A write to a pipe whose reader is gone must not kill the process with
     // SIGPIPE before it can exit cleanly; `send` sees the error instead.
     signal(SIGPIPE, SIG_IGN)
+    stopOnTerminationSignals()
     send(session.start())
     let thread = Thread { Self.readStdin() }
     thread.name = "tote.stdin"
@@ -75,6 +76,30 @@ import ToteCore
       if atEnd { return }
     }
   }
+
+  /// SIGTERM (the client's fallback in `stop()` when the helper did not exit
+  /// after its stdin closed) and SIGINT (Ctrl+C in a terminal) take the same
+  /// clean exit as a closed stdin. Without this the default action kills
+  /// the process at once and `onExit` never runs, so a `screencapture`
+  /// crosshair started by text capture would stay on screen with no owner
+  /// (S15). The handlers run on the main queue, never in signal context.
+  private func stopOnTerminationSignals() {
+    for number in [SIGTERM, SIGINT] {
+      signal(number, SIG_IGN)
+      let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+      source.setEventHandler { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self else { exit(0) }
+          self.exitHelper()
+        }
+      }
+      source.resume()
+      signalSources.append(source)
+    }
+  }
+
+  /// Kept for the life of the process; a released source stops.
+  private var signalSources: [any DispatchSourceSignal] = []
 
   private func exitHelper() -> Never {
     onExit?()
