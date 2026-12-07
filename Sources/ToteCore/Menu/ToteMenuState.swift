@@ -43,10 +43,18 @@ public enum ToteMenuTimer: Sendable, Equatable {
 public struct ToteMenuStep<Action: Sendable & Equatable>: Sendable, Equatable {
   public var outcome: ToteMenuOutcome<Action> = .none
   public var timer: ToteMenuTimer?
+  /// The hold timer of the press that opened the menu (item R7). Its own
+  /// timer, so the hover timer (which restarts on every row) never resets
+  /// it. When it runs out, call `openingPressHeld()`.
+  public var pressTimer: ToteMenuTimer?
 
-  public init(outcome: ToteMenuOutcome<Action> = .none, timer: ToteMenuTimer? = nil) {
+  public init(
+    outcome: ToteMenuOutcome<Action> = .none, timer: ToteMenuTimer? = nil,
+    pressTimer: ToteMenuTimer? = nil
+  ) {
     self.outcome = outcome
     self.timer = timer
+    self.pressTimer = pressTimer
   }
 }
 
@@ -58,6 +66,11 @@ public enum ToteMenuTiming {
   /// How long a pointer moving toward the open submenu may cross other
   /// rows before the row under it lights and the submenu closes.
   public static let diagonalGrace: Duration = .milliseconds(300)
+  /// Item R7: the press that opened the menu, held this long, is a hold:
+  /// its release picks the row under it. Shorter is a quick click, which
+  /// only opens the menu. About the time a deliberate hold takes; a click
+  /// is usually well under it.
+  public static let holdToPick: Duration = .milliseconds(300)
 }
 
 /// The open menu: which row is lit in each open level, and how keys and the
@@ -84,6 +97,9 @@ public enum ToteMenuTiming {
 ///   corners is "on the way to the submenu": the submenu stays open, and
 ///   the row under the pointer lights only if the pointer is still on it
 ///   after `diagonalGrace`. Any other move lights the row under it at once.
+/// - Hold, drag, release (R7): the press that opened the menu may stay
+///   down and drag onto a row; its release picks that row. See
+///   `beginOpeningPress(at:)` and `pointerUp(at:)`.
 public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
   public let menu: ToteMenu<Action>
   public private(set) var highlights: [Int?]
@@ -95,6 +111,22 @@ public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
   /// A button went down in the menu since it opened: the next release
   /// ends that press. See `pointerUp(at:)`.
   private var pressedInMenu = false
+  /// The press that opened the menu, while its button is still down (R7).
+  private var openingPress: OpeningPress?
+
+  private struct OpeningPress: Sendable, Equatable {
+    let origin: CGPoint
+    /// The button stayed down for `holdToPick`.
+    var held = false
+    /// The pointer went more than `dragToPick` from `origin`.
+    var moved = false
+
+    mutating func track(_ point: CGPoint) {
+      if hypot(point.x - origin.x, point.y - origin.y) > ToteMenuMetrics.dragToPick {
+        moved = true
+      }
+    }
+  }
 
   /// A menu opened from the keyboard lights its first row; one opened with
   /// the pointer lights nothing, as on macOS.
@@ -163,6 +195,7 @@ public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
   // MARK: - Pointer
 
   public mutating func pointerMoved(to point: CGPoint) -> ToteMenuStep<Action> {
+    openingPress?.track(point)
     let previous = lastPointer
     lastPointer = point
     guard let (level, row) = hit(point) else { return ToteMenuStep() }
@@ -185,11 +218,30 @@ public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
     return hover(level: level, row: row, opening: true)
   }
 
+  /// The menu opened on a press that is still down (item R7): a right
+  /// click, a Control-click or the three dots. Its release may pick (see
+  /// `pointerUp(at:)`). Starts the hold timer.
+  public mutating func beginOpeningPress(at point: CGPoint) -> ToteMenuStep<Action> {
+    openingPress = OpeningPress(origin: point)
+    return ToteMenuStep(pressTimer: .start(ToteMenuTiming.holdToPick))
+  }
+
+  /// The hold timer ran out with the opening press still down.
+  public mutating func openingPressHeld() -> ToteMenuStep<Action> {
+    openingPress?.held = true
+    return ToteMenuStep()
+  }
+
   /// A button went down. Outside every open level it closes the menu (and
-  /// the click goes on to whatever is under it).
+  /// the click goes on to whatever is under it). It also ends an opening
+  /// press whose release was lost: this is a new click.
   public mutating func pointerDown(at point: CGPoint) -> ToteMenuStep<Action> {
+    let pressTimer: ToteMenuTimer? = openingPress == nil ? nil : .cancel
+    openingPress = nil
     pressedInMenu = hit(point) != nil
-    return pressedInMenu ? ToteMenuStep() : ToteMenuStep(outcome: .close, timer: cancelHover())
+    return pressedInMenu
+      ? ToteMenuStep(pressTimer: pressTimer)
+      : ToteMenuStep(outcome: .close, timer: cancelHover(), pressTimer: pressTimer)
   }
 
   /// A click ends on a row: picks an item, opens a submenu at once.
@@ -202,7 +254,30 @@ public struct ToteMenuState<Action: Sendable & Equatable>: Sendable, Equatable {
   /// mistake. That release, or any release with no press in the menu, does
   /// nothing. A press on one row and a release on another still picks that
   /// row, as in a macOS menu.
+  ///
+  /// Item R7 (user decision, FINAL) adds hold, drag, release: the release
+  /// of the opening press picks the row under it, but only when that press
+  /// was held `holdToPick` or moved more than `dragToPick`. A quick click,
+  /// or one that wobbles a few points onto the first row, only opens the
+  /// menu, so the slip above still never sends a host action. A release
+  /// that is not over a row that can be picked never picks; one off the
+  /// menu after a drag closes it (the user dragged away), as a macOS
+  /// context menu does. A hold with no drag leaves the menu open.
   public mutating func pointerUp(at point: CGPoint) -> ToteMenuStep<Action> {
+    if var press = openingPress {
+      openingPress = nil
+      press.track(point)
+      guard press.held || press.moved else { return ToteMenuStep(pressTimer: .cancel) }
+      guard let (level, row) = hit(point) else {
+        return press.moved
+          ? ToteMenuStep(outcome: .close, timer: cancelHover(), pressTimer: .cancel)
+          : ToteMenuStep(pressTimer: .cancel)
+      }
+      guard let row else { return ToteMenuStep(pressTimer: .cancel) }
+      var step = activate(level: level, row: row)
+      step.pressTimer = .cancel
+      return step
+    }
     guard pressedInMenu else { return ToteMenuStep() }
     pressedInMenu = false
     guard let (level, row) = hit(point), let row else { return ToteMenuStep() }
