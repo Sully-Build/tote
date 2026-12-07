@@ -1,0 +1,571 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { ToteError, startToteWith, type Timing } from "../src/client.ts";
+import type { Tote, ToteEvents, ToteStatus } from "../src/index.ts";
+import type { Settings } from "../src/protocol.generated.ts";
+import type { FakeLogEntry, FakeScenario } from "./fake-helper/fake-helper.ts";
+
+// The client against the fake helper (BUILD_PLAN.md S7): a real child
+// process speaking the real protocol, with no clipboard, screen or
+// permission behind it. Timings are shortened so the suite stays fast.
+
+const fakeHelper = fileURLToPath(
+  new URL("./fake-helper/fake-helper.ts", import.meta.url),
+);
+const root = mkdtempSync(path.join(tmpdir(), "tote-client-test-"));
+
+const fast: Timing = {
+  backoffMs: [50, 150, 400],
+  stableMs: 600,
+  helloTimeoutMs: 2000,
+  requestTimeoutMs: 2000,
+  stopGraceMs: 400,
+};
+
+const custom: Settings = {
+  paused: true,
+  retention: "days7",
+  maxItemSizeMB: 20,
+  ignoredApps: ["com.example.vault"],
+  skippedTypes: [],
+  clickAction: "copy",
+  screens: [{ screenId: "UUID-1", mode: "pill" }],
+};
+
+let dirCount = 0;
+function dataDirWith(scenario: FakeScenario = {}): string {
+  const dir = path.join(root, `run-${++dirCount}`);
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, "fake-helper.json"), JSON.stringify(scenario));
+  return dir;
+}
+
+function readLog(dataDir: string): FakeLogEntry[] {
+  try {
+    return readFileSync(path.join(dataDir, "fake-helper.log"), "utf8")
+      .trim()
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line) as FakeLogEntry);
+  } catch {
+    return [];
+  }
+}
+
+const started: Tote[] = [];
+after(async () => {
+  // Stop every helper before removing the folders they write to.
+  await Promise.all(started.map((tote) => tote.stop()));
+  rmSync(root, { recursive: true, force: true });
+});
+
+function start(
+  dataDir: string,
+  extra: {
+    settings?: Settings;
+    helperPath?: string;
+    timing?: Partial<Timing>;
+  } = {},
+): Tote {
+  const tote = startToteWith(
+    {
+      helperPath: extra.helperPath ?? fakeHelper,
+      dataDir,
+      ...(extra.settings ? { settings: extra.settings } : {}),
+    },
+    { ...fast, ...extra.timing },
+  );
+  started.push(tote);
+  return tote;
+}
+
+/** Resolves with the first event that matches, or fails after `ms`. */
+function next<E extends keyof ToteEvents>(
+  tote: Tote,
+  event: E,
+  match: (value: ToteEvents[E]) => boolean = () => true,
+  ms = 5000,
+): Promise<ToteEvents[E]> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      off();
+      reject(new Error(`no matching ${event} event within ${ms} ms`));
+    }, ms);
+    const off = tote.on(event, (value) => {
+      if (!match(value)) return;
+      clearTimeout(timer);
+      off();
+      resolve(value);
+    });
+  });
+}
+
+const running = (tote: Tote): Promise<ToteStatus> =>
+  tote.status().state === "running"
+    ? Promise.resolve(tote.status())
+    : next(tote, "status", (status) => status.state === "running");
+
+async function until(check: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("condition not met in time");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("starts the helper with --data-dir and reports its status", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir);
+  assert.deepEqual(tote.status(), { state: "starting", helper: null });
+  const status = await next(tote, "status", (value) => value.helper !== null);
+  assert.deepEqual(status, {
+    state: "running",
+    helper: {
+      clipCount: 0,
+      permissions: {
+        accessibility: "notGranted",
+        screenRecording: "notGranted",
+      },
+    },
+  });
+  assert.deepEqual(readLog(dataDir)[0]?.args, ["--data-dir", dataDir]);
+});
+
+test("sends the start settings after hello, and getSettings reads them back", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { settings: custom });
+  assert.deepEqual(await tote.getSettings(), custom);
+  const received = readLog(dataDir).filter(
+    (entry) => entry.event === "received",
+  );
+  assert.deepEqual(
+    received.map((entry) => entry.type),
+    ["settings.set", "settings.get"],
+  );
+});
+
+test("setSettings answers with the settings in force", async () => {
+  const tote = start(dataDirWith());
+  assert.deepEqual(await tote.setSettings(custom), custom);
+  assert.deepEqual(await tote.getSettings(), custom);
+});
+
+test("setSettings refuses settings that do not match the schema, without sending them", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir);
+  await running(tote);
+  const bad = { ...custom, retention: "SECRET-CLIP" } as unknown as Settings;
+  await assert.rejects(tote.setSettings(bad), (error: unknown) => {
+    assert.ok(error instanceof ToteError);
+    assert.equal(error.code, "badSettings");
+    assert.equal(error.message.includes("SECRET"), false);
+    return true;
+  });
+  assert.equal(
+    readLog(dataDir).some((entry) => entry.type === "settings.set"),
+    false,
+  );
+});
+
+test("a settings.set the helper refuses rejects with its code", async () => {
+  const tote = start(dataDirWith({ refuseSettings: true }));
+  await assert.rejects(tote.setSettings(custom), {
+    name: "ToteError",
+    code: "badSettings",
+    message: "fake: refused",
+  });
+});
+
+test("relays action events as { id, clip } until the listener is removed", async () => {
+  const clip = { id: "c1", kind: "text", text: "hi", paths: [] };
+  const line = JSON.stringify({
+    type: "event.action",
+    actionId: "send-to-chat",
+    clip,
+  });
+  const tote = start(dataDirWith({ afterHello: [line], afterSet: [line] }));
+  const seen: ToteEvents["action"][] = [];
+  const off = tote.on("action", (event) => seen.push(event));
+  await until(() => seen.length === 1);
+  assert.deepEqual(seen, [{ id: "send-to-chat", clip }]);
+  off();
+  await tote.setSettings(custom); // the fake sends the action again
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(seen.length, 1);
+});
+
+test("relays helper status changes", async () => {
+  const later = JSON.stringify({
+    type: "status",
+    status: {
+      clipCount: 7,
+      permissions: { accessibility: "granted", screenRecording: "notGranted" },
+    },
+  });
+  const tote = start(dataDirWith({ afterHello: [later] }));
+  const status = await next(
+    tote,
+    "status",
+    (value) => value.helper?.clipCount === 7,
+  );
+  assert.equal(status.state, "running");
+  assert.equal(tote.status().helper?.permissions.accessibility, "granted");
+});
+
+test("relays helper errors that answer no request", async () => {
+  const line = JSON.stringify({
+    type: "event.error",
+    code: "internal",
+    message: "store failed",
+  });
+  const tote = start(dataDirWith({ afterHello: [line] }));
+  assert.deepEqual(await next(tote, "error"), {
+    code: "internal",
+    message: "store failed",
+  });
+});
+
+test("a helper line that is not a protocol message is an error that never echoes the line", async () => {
+  const tote = start(
+    dataDirWith({
+      afterHello: [
+        "SECRET-CLIP not json",
+        JSON.stringify({
+          type: "status",
+          status: { clipCount: "SECRET-CLIP" },
+        }),
+      ],
+    }),
+  );
+  const errors: ToteEvents["error"][] = [];
+  tote.on("error", (error) => errors.push(error));
+  await until(() => errors.length === 2);
+  assert.deepEqual(
+    errors.map((error) => error.code),
+    ["badHelperOutput", "badHelperOutput"],
+  );
+  for (const error of errors)
+    assert.equal(error.message.includes("SECRET"), false, error.message);
+  assert.match(errors[1]!.message, /\$\.status\.clipCount/);
+  assert.equal(tote.status().state, "running");
+});
+
+test("restarts a helper that exits, and sends the settings again", async () => {
+  const dataDir = dataDirWith({ crashRuns: 1 });
+  const tote = start(dataDir, { settings: custom });
+  const exited = next(tote, "error", (error) => error.code === "helperExited");
+  const restarting = next(
+    tote,
+    "status",
+    (status) => status.state === "restarting",
+  );
+  await exited;
+  await restarting;
+  await until(
+    () =>
+      readLog(dataDir).filter((entry) => entry.event === "start").length === 2,
+  );
+  await running(tote);
+  assert.deepEqual(await tote.getSettings(), custom);
+  const secondRun = readLog(dataDir).filter(
+    (entry) => entry.run === 2 && entry.event === "received",
+  );
+  assert.equal(secondRun[0]?.type, "settings.set");
+});
+
+/** Kills the helper's first run and waits until run 2 is up. */
+async function restartFirstRun(tote: Tote, dataDir: string): Promise<void> {
+  process.kill(readLog(dataDir)[0]?.pid ?? 0, "SIGKILL");
+  await until(
+    () =>
+      readLog(dataDir).filter((entry) => entry.event === "start").length === 2,
+  );
+  // Run 1 has exited by now, so "running" can only mean run 2.
+  await running(tote);
+}
+
+function firstReceivedInRun2(dataDir: string): FakeLogEntry | undefined {
+  return readLog(dataDir).find(
+    (entry) => entry.run === 2 && entry.event === "received",
+  );
+}
+
+// A host that paused capture must stay paused when the helper restarts: the
+// settings sent after a restart are the latest from setSettings, not the
+// ones startTote got.
+const changed: Settings = { ...custom, paused: false, retention: "days90" };
+
+test("settings changed with setSettings are the ones sent after a restart", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { settings: custom });
+  await running(tote);
+  assert.deepEqual(await tote.setSettings(changed), changed);
+  await restartFirstRun(tote, dataDir);
+  // The fake answers in order, so once get is answered the set before it
+  // is in the log.
+  assert.deepEqual(await tote.getSettings(), changed);
+  const first = firstReceivedInRun2(dataDir);
+  assert.equal(first?.type, "settings.set");
+  assert.deepEqual(first?.settings, changed);
+});
+
+test("a host that started with no settings gets its setSettings back after a restart", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir);
+  await running(tote);
+  assert.deepEqual(await tote.setSettings(changed), changed);
+  await restartFirstRun(tote, dataDir);
+  // The fake answers in order, so once get is answered the set before it
+  // is in the log.
+  assert.deepEqual(await tote.getSettings(), changed);
+  const first = firstReceivedInRun2(dataDir);
+  assert.equal(first?.type, "settings.set");
+  assert.deepEqual(first?.settings, changed);
+});
+
+test("waits longer before each restart while the helper keeps failing", async () => {
+  const dataDir = dataDirWith({ crashRuns: 3 });
+  const tote = start(dataDir, { timing: { backoffMs: [100, 300, 600] } });
+  await until(
+    () =>
+      readLog(dataDir).filter((entry) => entry.event === "start").length === 4,
+    8000,
+  );
+  await running(tote);
+  const starts = readLog(dataDir)
+    .filter((entry) => entry.event === "start")
+    .map((entry) => entry.at ?? 0);
+  const gaps = starts.slice(1).map((at, index) => at - starts[index]!);
+  assert.ok(gaps[0]! >= 100, `first gap ${gaps[0]}`);
+  assert.ok(gaps[1]! >= 300, `second gap ${gaps[1]}`);
+  assert.ok(gaps[2]! >= 600, `third gap ${gaps[2]}`);
+});
+
+test("a helper that ran long enough is restarted with the first delay again", async () => {
+  // Crashes on its first request: each run lives until a request arrives.
+  const dataDir = dataDirWith({ exitOnRequest: true });
+  const tote = start(dataDir, {
+    timing: { backoffMs: [50, 2000], stableMs: 300 },
+  });
+  await running(tote);
+  await new Promise((resolve) => setTimeout(resolve, 400)); // longer than stableMs
+  await assert.rejects(tote.getSettings(), { code: "helperExited" });
+  await running(tote); // second run, after the first delay (50 ms)
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const beforeThird = Date.now();
+  await assert.rejects(tote.getSettings(), { code: "helperExited" });
+  await running(tote);
+  assert.ok(Date.now() - beforeThird < 1500, "back-off was not reset");
+});
+
+test("a request made while the helper restarts is sent once it is back", async () => {
+  const dataDir = dataDirWith({ crashRuns: 1 });
+  const tote = start(dataDir, { timing: { backoffMs: [300] } });
+  await next(tote, "status", (status) => status.state === "restarting");
+  assert.deepEqual(await tote.getSettings(), {
+    paused: false,
+    retention: "days30",
+    ignoredApps: [],
+    skippedTypes: [],
+    clickAction: "paste",
+    screens: [],
+  });
+});
+
+test("a helper with another protocol version is stopped and not restarted", async () => {
+  const dataDir = dataDirWith({ protocolVersion: 99 });
+  const tote = start(dataDir);
+  const error = await next(tote, "error");
+  assert.equal(error.code, "protocolMismatch");
+  assert.match(error.message, /99/);
+  await until(() => tote.status().state === "stopped");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(
+    readLog(dataDir).filter((entry) => entry.event === "start").length,
+    1,
+  );
+  await assert.rejects(tote.getSettings(), { code: "stopped" });
+});
+
+test("a helper that never says hello is killed and restarted", async () => {
+  const dataDir = dataDirWith({ silent: true });
+  const tote = start(dataDir, { timing: { helloTimeoutMs: 300 } });
+  const error = await next(
+    tote,
+    "error",
+    (value) => value.code === "helperTimedOut",
+  );
+  assert.match(error.message, /hello/);
+  await until(
+    () =>
+      readLog(dataDir).filter((entry) => entry.event === "start").length >= 2,
+  );
+  const firstPid = readLog(dataDir)[0]?.pid ?? 0;
+  await until(() => !isAlive(firstPid));
+});
+
+test("a helper that closed its stdin does not crash the host on write", async () => {
+  // Without an "error" listener on the child's stdin, EPIPE here would be
+  // an uncaught exception in the host process (and fail this test run).
+  const tote = start(dataDirWith({ closeStdin: true }), {
+    timing: { requestTimeoutMs: 300 },
+  });
+  await running(tote);
+  await assert.rejects(tote.getSettings(), { code: "timedOut" });
+  await assert.rejects(tote.getSettings(), { code: "timedOut" });
+});
+
+test("a request the helper never answers times out", async () => {
+  const tote = start(dataDirWith({ ignoreRequests: true }), {
+    timing: { requestTimeoutMs: 200 },
+  });
+  await running(tote);
+  await assert.rejects(tote.getSettings(), { code: "timedOut" });
+});
+
+test("stop closes stdin, the helper exits, and nothing restarts it", async () => {
+  const dataDir = dataDirWith();
+  const tote = start(dataDir);
+  await running(tote);
+  const pid = readLog(dataDir)[0]?.pid ?? 0;
+  const first = tote.stop();
+  assert.equal(tote.stop(), first, "stop is idempotent");
+  await first;
+  assert.deepEqual(tote.status(), { state: "stopped", helper: null });
+  assert.equal(isAlive(pid), false);
+  assert.ok(readLog(dataDir).some((entry) => entry.event === "stdin-closed"));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(
+    readLog(dataDir).filter((entry) => entry.event === "start").length,
+    1,
+  );
+  await assert.rejects(tote.setSettings(custom), { code: "stopped" });
+});
+
+test("stop rejects requests still waiting for an answer", async () => {
+  const tote = start(dataDirWith({ ignoreRequests: true }));
+  await running(tote);
+  const rejected = assert.rejects(tote.getSettings(), { code: "stopped" });
+  await tote.stop();
+  await rejected;
+});
+
+test("stop sends SIGTERM to a helper that ignores stdin closing", async () => {
+  const dataDir = dataDirWith({ ignoreStdinClose: true });
+  const tote = start(dataDir);
+  await running(tote);
+  await tote.stop();
+  assert.ok(readLog(dataDir).some((entry) => entry.event === "sigterm"));
+  assert.equal(isAlive(readLog(dataDir)[0]?.pid ?? 0), false);
+});
+
+test("stop kills a helper that ignores SIGTERM too", async () => {
+  const dataDir = dataDirWith({ ignoreStdinClose: true, ignoreSigterm: true });
+  const tote = start(dataDir);
+  await running(tote);
+  await tote.stop();
+  assert.equal(isAlive(readLog(dataDir)[0]?.pid ?? 0), false);
+});
+
+test("stop during the back-off wait cancels the restart", async () => {
+  const dataDir = dataDirWith({ crashRuns: 1 });
+  const tote = start(dataDir, { timing: { backoffMs: [300] } });
+  await next(tote, "status", (status) => status.state === "restarting");
+  await tote.stop();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(
+    readLog(dataDir).filter((entry) => entry.event === "start").length,
+    1,
+  );
+});
+
+test("a path to ToteHelper.app runs Contents/MacOS/ToteHelper", async () => {
+  const app = path.join(root, "Bundle", "ToteHelper.app");
+  mkdirSync(path.join(app, "Contents", "MacOS"), { recursive: true });
+  symlinkSync(fakeHelper, path.join(app, "Contents", "MacOS", "ToteHelper"));
+  const dataDir = dataDirWith();
+  const tote = start(dataDir, { helperPath: app });
+  await running(tote);
+  assert.equal(readLog(dataDir).length > 0, true);
+});
+
+test("a helper that cannot start is reported and retried, and stop still works", async () => {
+  const tote = start(dataDirWith(), {
+    helperPath: path.join(root, "missing", "ToteHelper"),
+  });
+  const restarting = next(
+    tote,
+    "status",
+    (status) => status.state === "restarting",
+  );
+  const error = await next(tote, "error");
+  assert.equal(error.code, "helperFailedToStart");
+  assert.match(error.message, /ENOENT/);
+  await restarting;
+  await tote.stop();
+  assert.equal(tote.status().state, "stopped");
+});
+
+test("startTote refuses a relative dataDir or helperPath", () => {
+  assert.throws(
+    () => startToteWith({ helperPath: fakeHelper, dataDir: "tote" }, fast),
+    {
+      name: "ToteError",
+      code: "badOptions",
+    },
+  );
+  assert.throws(
+    () => startToteWith({ helperPath: "ToteHelper.app", dataDir: root }, fast),
+    {
+      name: "ToteError",
+      code: "badOptions",
+    },
+  );
+});
+
+test("startTote refuses start settings that do not match the schema", () => {
+  const bad = { ...custom, clickAction: "explode" } as unknown as Settings;
+  assert.throws(
+    () =>
+      startToteWith(
+        { helperPath: fakeHelper, dataDir: root, settings: bad },
+        fast,
+      ),
+    {
+      name: "ToteError",
+      code: "badSettings",
+      message: "$.clickAction: expected one of paste, copy, found a string",
+    },
+  );
+});
+
+test("a refused start settings.set is reported as an error event", async () => {
+  const tote = start(dataDirWith({ refuseSettings: true }), {
+    settings: custom,
+  });
+  assert.deepEqual(await next(tote, "error"), {
+    code: "badSettings",
+    message: "fake: refused",
+  });
+});

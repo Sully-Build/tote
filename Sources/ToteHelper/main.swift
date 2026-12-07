@@ -1,19 +1,70 @@
-// The helper executable. S7 turns it into an accessory app (no Dock icon)
-// that speaks the stdio protocol and wires ToteCore together. Until then it
-// exits at once, so nothing that starts it by mistake hangs.
+// The helper executable. The host starts it as a child process
+// (`ToteHelper.app/Contents/MacOS/ToteHelper --data-dir <path>`) and talks to
+// it over stdio (protocol/tote.schema.json). It is an accessory app: no Dock
+// icon, never takes focus from the app in front (AGENTS.md rule 5).
 import AppKit
 import ToteCore
 import ToteUI
 
-// `--notch-demo` shows the notch on every screen with no clips, so a person
-// can run the S9 manual checklist on real hardware:
-//   swift run ToteHelper --notch-demo
-// It never activates the app and never takes focus until the shelf opens.
-// Quit with Ctrl+C in the terminal. The host never passes this flag.
-if CommandLine.arguments.contains("--notch-demo") {
+let launch: HelperLaunch
+do {
+  launch = try HelperLaunch.parse(Array(CommandLine.arguments.dropFirst()))
+} catch {
+  FileHandle.standardError.write(Data("ToteHelper: \(error)\n".utf8))
+  exit(64)  // EX_USAGE
+}
+
+switch launch {
+case .notchDemo:
+  // `--notch-demo` shows the notch on every screen with no clips, so a person
+  // can run the S9 manual checklist on real hardware:
+  //   swift run ToteHelper --notch-demo
+  // It never activates the app and never takes focus until the shelf opens.
+  // Quit with Ctrl+C in the terminal. The host never passes this flag.
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   let controller = NotchWindowController()
   controller.start()
+  app.run()
+
+case .run(let dataDir, let headless):
+  do {
+    try FileManager.default.createDirectory(
+      atPath: dataDir, withIntermediateDirectories: true)
+  } catch {
+    // Log the path only; it is the host's choice, not clipboard content.
+    FileHandle.standardError.write(Data("ToteHelper: cannot create data dir \(dataDir)\n".utf8))
+    exit(73)  // EX_CANTCREAT
+  }
+
+  if headless {
+    // No AppKit, no pasteboard, no permission reads: only the protocol.
+    let session = HelperSession(status: { HelperStatus.headless })
+    let host = StdioHost(session: session)
+    StdioHost.current = host
+    host.start()
+    dispatchMain()
+  }
+
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  let session = HelperSession(status: HelperStatus.live)
+  let notch = NotchWindowController(
+    settings: NotchScreenSettings(screens: session.settings.screens))
+  session.onSettingsChange = { settings in
+    notch.update(settings: NotchScreenSettings(screens: settings.screens))
+    // S3/S4 connect capture and rules here (paused, ignoredApps,
+    // skippedTypes, maxItemSizeMB); S2 connects retention.
+  }
+  let host = StdioHost(session: session)
+  StdioHost.current = host
+  host.start()
+  notch.start()
+  // Permissions change outside the helper (the user grants one in System
+  // Settings) and nothing tells us, so the status is read again every 2 s and
+  // sent only when it changed.
+  Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+    MainActor.assumeIsolated { host.refreshStatus() }
+  }
   app.run()
 }

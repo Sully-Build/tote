@@ -1,14 +1,65 @@
-// Dev and test app that embeds Tote. Never published. S7 starts the helper
-// through @sully-build/tote here and shows its status and events.
-import { app, BrowserWindow } from 'electron';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Dev and test app that embeds Tote. Never published. It starts the helper
+// through @sully-build/tote, the way a host does (DESIGN.md section 5), and
+// shows its status and events in a plain window.
+//
+//   npm --prefix example install
+//   npm --prefix example start
+//
+// `prestart` builds the npm package (npm/dist) and ToteHelper.app (build/).
+// Set TOTE_HELPER_PATH to use another helper build.
+import { app, BrowserWindow, ipcMain } from "electron";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { startTote } from "@sully-build/tote";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const helperPath =
+  process.env.TOTE_HELPER_PATH ?? path.resolve(here, "..", "build", "ToteHelper.app");
+
+/** @type {import("@sully-build/tote").Tote | undefined} */
+let tote;
+/** @type {BrowserWindow | undefined} */
+let window;
+
+function show(kind, value) {
+  window?.webContents.send("tote", { kind, value, at: new Date().toISOString() });
+}
 
 app.whenReady().then(() => {
-  const window = new BrowserWindow({ width: 640, height: 420, title: 'Tote example' });
-  window.loadFile(path.join(here, 'index.html'));
+  window = new BrowserWindow({
+    width: 720,
+    height: 520,
+    title: "Tote example",
+    webPreferences: { preload: path.join(here, "preload.cjs") },
+  });
+  window.loadFile(path.join(here, "index.html"));
+
+  tote = startTote({
+    helperPath,
+    dataDir: path.join(app.getPath("userData"), "tote"),
+    actions: [{ id: "log", label: "Log in example", types: ["any"] }],
+  });
+  tote.on("status", (status) => show("status", status));
+  tote.on("error", (error) => show("error", error));
+  // Shows the clip's id and kind only: clip text stays out of logs (AGENTS.md rule 7).
+  tote.on("action", ({ id, clip }) => show("action", { id, clipId: clip.id, kind: clip.kind }));
+  window.webContents.on("did-finish-load", () => show("status", tote?.status()));
 });
 
-app.on('window-all-closed', () => app.quit());
+ipcMain.handle("tote:get-settings", () => tote?.getSettings());
+ipcMain.handle("tote:toggle-pause", async () => {
+  if (tote === undefined) return undefined;
+  const settings = await tote.getSettings();
+  return tote.setSettings({ ...settings, paused: !settings.paused });
+});
+
+let quitting = false;
+app.on("before-quit", (event) => {
+  if (quitting || tote === undefined) return;
+  // Let the helper exit before the app does.
+  event.preventDefault();
+  quitting = true;
+  tote.stop().finally(() => app.quit());
+});
+
+app.on("window-all-closed", () => app.quit());

@@ -91,6 +91,13 @@ example/               dev/test Electron app. Never published.
   selected, empty, loading, no-notch pill, expanded view, preview panel.
   Record new snapshots on purpose and say so in the PR. A snapshot that
   changes by accident is a failure, not something to re-record.
+- Any `ToteCore` code that scans clip content or the store gets a
+  worst-case test: the largest input the code allows, plus adversarial
+  shapes (one long line, no separators, a full store). Wrap it in
+  `expectWithinBudget` (`Tests/ToteCoreTests/Support/TimeBudget.swift`) with
+  a budget a debug build on CI passes with a wide margin. A regex over clip
+  text must run in linear time, or only on input with a small fixed size
+  limit.
 - npm client tests run against the fake helper, never the real one.
 - Things a test cannot check (real paste into another app, hotkeys, notch
   position on real hardware, drag-out) get a short manual checklist in the PR.
