@@ -14,6 +14,9 @@ import ToteCore
   /// The shelf shown inside the open notch. `nil` shows an empty notch
   /// (the S9 demo). One shelf serves every screen: only one is open.
   public let shelf: ShelfModel?
+  /// Drags into the notch (R2b). `nil` without a drop taker (no store, or
+  /// the demo): a drag then never opens the notch.
+  public let drops: NotchDrops?
   private let resources: ShelfResources?
   public private(set) var settings: NotchScreenSettings
   private var panels: [ScreenID: NotchPanel] = [:]
@@ -35,12 +38,22 @@ import ToteCore
     model: NotchModel = NotchModel(scheduler: TaskNotchScheduler()),
     settings: NotchScreenSettings = NotchScreenSettings(),
     shelf: ShelfModel? = nil,
-    resources: ShelfResources? = nil
+    resources: ShelfResources? = nil,
+    dropTaker: (any DropTaker)? = nil,
+    frontmost: (any FrontmostAppSource)? = nil
   ) {
     self.model = model
     self.settings = settings
     self.shelf = shelf
     self.resources = shelf == nil ? nil : (resources ?? .live())
+    // Only the change count and the type list of the drag pasteboard are
+    // read before a drop; its data only on the drop.
+    self.drops = dropTaker.map {
+      NotchDrops(
+        notch: model, taker: $0, shelf: shelf, frontmost: frontmost,
+        dragPasteboard: SystemPasteboard(NSPasteboard(name: .drag)),
+        scheduler: TaskNotchScheduler())
+    }
   }
 
   /// Shows the notch on every screen and starts listening. Does not
@@ -130,10 +143,16 @@ import ToteCore
       let panel = NotchPanel(frame: placement.geometry.windowFrame)
       let host = NSHostingView(
         rootView: NotchHostView(
-          model: model, screen: placement.screen.id, shelf: shelf, resources: resources))
+          model: model, screen: placement.screen.id, shelf: shelf, resources: resources,
+          drops: drops))
       // The window frame comes from the geometry; the view must not resize it.
       host.sizingOptions = []
-      panel.contentView = host
+      if let drops {
+        host.frame = CGRect(origin: .zero, size: placement.geometry.windowFrame.size)
+        panel.contentView = NotchDropView(screen: placement.screen.id, drops: drops, content: host)
+      } else {
+        panel.contentView = host
+      }
       panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
       panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
       panel.orderFrontRegardless()
@@ -178,25 +197,28 @@ import ToteCore
   private func installMonitors() {
     let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
     let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    // The end of a drag (R2b).
+    let ups: NSEvent.EventTypeMask = [.leftMouseUp]
     // Global monitors see events sent to other apps (the pointer over the
-    // menu bar or another app); local ones see events sent to our panels.
-    // Mouse monitors need no permission; key monitors would.
+    // menu bar or another app, and another app's drag); local ones see
+    // events sent to our panels. Mouse monitors need no permission; key
+    // monitors would.
     if let monitor = NSEvent.addGlobalMonitorForEvents(
-      matching: moves.union(downs),
+      matching: moves.union(downs).union(ups),
       handler: { [weak self] event in
-        let isDown = Self.buttonDowns.contains(event.type)
+        let type = event.type
         let location = NSEvent.mouseLocation
-        MainActor.assumeIsolated { self?.pointer(at: location, down: isDown) }
+        MainActor.assumeIsolated { self?.pointer(type, at: location, inTote: false) }
       })
     {
       monitors.append(monitor)
     }
     if let monitor = NSEvent.addLocalMonitorForEvents(
-      matching: moves.union(downs),
+      matching: moves.union(downs).union(ups),
       handler: { [weak self] event in
-        let isDown = Self.buttonDowns.contains(event.type)
+        let type = event.type
         let location = NSEvent.mouseLocation
-        MainActor.assumeIsolated { self?.pointer(at: location, down: isDown) }
+        MainActor.assumeIsolated { self?.pointer(type, at: location, inTote: true) }
         return event
       })
     {
@@ -204,10 +226,23 @@ import ToteCore
     }
   }
 
-  private func pointer(at location: CGPoint, down: Bool) {
-    if down {
+  /// `inTote`: the event went to one of Tote's windows (a local monitor).
+  /// A drag that starts there is a shelf card dragged out (S13).
+  private func pointer(_ type: NSEvent.EventType, at location: CGPoint, inTote: Bool) {
+    switch type {
+    case _ where Self.buttonDowns.contains(type):
+      if type == .leftMouseDown { drops?.mouseDown(inTote: inTote) }
       model.pointerDown(at: location)
-    } else {
+    case .leftMouseUp:
+      drops?.mouseUp()
+    case .leftMouseDragged:
+      model.pointerMoved(to: location)
+      drops?.mouseDragged(to: location)
+    case .mouseMoved:
+      // No button is down, so no drag is either (a missed mouse-up).
+      drops?.mouseUp()
+      model.pointerMoved(to: location)
+    default:
       model.pointerMoved(to: location)
     }
   }
@@ -243,7 +278,6 @@ import ToteCore
     }
     for (screen, panel) in panels {
       panel.ignoresMouseEvents = !model.acceptsMouse(on: screen)
-      let open = model.phase(on: screen) == .open
       let preview = previewPanels[screen]
       // The preview shows under the open shelf (not the expanded view)
       // when it has a card to show.
@@ -259,10 +293,12 @@ import ToteCore
       Self.applyKeyAbility(of: model, on: screen, to: panel, preview: preview)
       // A click in the preview made it key (its menu and text selection
       // need that); the shelf panel does not take key back from it.
-      if open, !panel.isKeyWindow, preview?.isKeyWindow != true {
+      // A shelf a drag opened is open but may not take key (R2b).
+      let mayTakeKey = model.allowsKey(on: screen)
+      if mayTakeKey, !panel.isKeyWindow, preview?.isKeyWindow != true {
         panel.makeKey()
       }
-      for window in [panel, preview].compactMap({ $0 }) where !open && window.isKeyWindow {
+      for window in [panel, preview].compactMap({ $0 }) where !mayTakeKey && window.isKeyWindow {
         // There is no public "resign key". Ordering out and back hands key
         // focus back to the active app's window without activating Tote.
         window.orderOut(nil)
@@ -282,6 +318,7 @@ struct NotchHostView: View {
   let screen: ScreenID
   let shelf: ShelfModel?
   let resources: ShelfResources?
+  let drops: NotchDrops?
 
   var body: some View {
     if let placement = model.placements.first(where: { $0.screen.id == screen }) {
@@ -289,12 +326,10 @@ struct NotchHostView: View {
       NotchView(
         geometry: geometry, phase: model.phase(on: screen), size: model.size(on: screen)
       ) {
-        if let shelf, let resources {
-          ShelfView(
-            model: shelf,
-            cameraWidth: geometry.style == .notch ? geometry.outline(for: .closed).body.width : 0,
-            resources: resources)
-        }
+        NotchContentView(
+          shelf: shelf, resources: resources,
+          cameraWidth: geometry.style == .notch ? geometry.outline(for: .closed).body.width : 0,
+          look: drops?.look(on: screen))
       }
       // The window holds the expanded size; a smaller canvas would be
       // centred in it. The notch hangs from the top.

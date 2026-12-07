@@ -7,8 +7,8 @@ import Testing
 @testable import ToteUI
 
 /// What S16 adds to the shelf (BUILD_PLAN S16): the same shelf in two host
-/// themes, the one-time notice, the host actions menu on a hovered card,
-/// and a host with no quick note action. References live in
+/// themes, the one-time notice, a hovered card whose menu holds the host
+/// actions, and a host with no quick note action. References live in
 /// `__Snapshots__/HostLookSnapshotTests/`. Record on purpose only.
 ///
 /// The fonts are ones every macOS since 10.x ships (Georgia, Avenir Next),
@@ -162,7 +162,9 @@ import Testing
 
   // MARK: host actions
 
-  @Test func aHoveredCardShowsTheActionsMenu() async {
+  /// The actions are in the card menu that the three dots open (R3; the
+  /// S16 send button is gone).
+  @Test func aHoveredCardShowsTheThreeDotsForTheActionsMenu() async {
     let model = await loaded(actions: [Self.sendToChat, Self.quickNote])
     model.hover(2, inside: true)
     assertShelf(model, named: "actions-hover")
@@ -198,16 +200,18 @@ import Testing
     let resources = ShelfFixtures.resources
     let size = CGSize(
       width: resources.theme.cardSize.width + 16, height: resources.theme.cardSize.height + 16)
-    let cases: [(String, ShelfItem, [ShelfHostAction])] = [
-      ("card-text-actions", ShelfFixtures.items[1], [Self.sendToChat, Self.quickNote]),
-      ("card-image-actions", ShelfFixtures.items[3], [Self.quickNote]),
-      ("card-link-no-actions", ShelfFixtures.items[2], []),
+    // Since R3 a card's host actions are in its menu only (no send button),
+    // so a card draws the same with and without them: eye and star here.
+    // The three dots that open that menu are in `MoreButtonSnapshotTests`.
+    let cases: [(String, ShelfItem)] = [
+      ("card-text-actions", ShelfFixtures.items[1]),
+      ("card-image-actions", ShelfFixtures.items[3]),
+      ("card-link-no-actions", ShelfFixtures.items[2]),
     ]
-    for (name, item, actions) in cases {
+    for (name, item) in cases {
       let card = ShelfCard(item, now: ShelfFixtures.now, slot: QuickPasteSlot(digit: 2))
       let view = ShelfCardView(
-        card: card, isSelected: false, showsButtons: true, resources: resources,
-        actions: actions
+        card: card, isSelected: false, showsButtons: true, resources: resources
       )
       .padding(8)
       .background(Color.black)

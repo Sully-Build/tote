@@ -183,6 +183,28 @@
     }
   },
   {
+    "name": "defaultCategories.set",
+    "direction": "host",
+    "message": {
+      "type": "defaultCategories.set",
+      "id": "r12",
+      "categories": [
+        { "id": "prompts", "name": "Prompts", "color": "purple" },
+        { "id": "snippets", "name": "Snippets", "color": "teal" }
+      ]
+    }
+  },
+  {
+    "name": "defaultCategories.set with no categories",
+    "direction": "host",
+    "message": { "type": "defaultCategories.set", "id": "r13", "categories": [] }
+  },
+  {
+    "name": "defaultCategories",
+    "direction": "helper",
+    "message": { "type": "defaultCategories", "replyTo": "r12", "added": ["snippets"] }
+  },
+  {
     "name": "event.action",
     "direction": "helper",
     "message": {
@@ -278,6 +300,42 @@
     "name": "actions.set with no actions",
     "direction": "host",
     "message": { "type": "actions.set", "id": "r9", "actions": [] }
+  },
+  {
+    "name": "actions.set with card buttons",
+    "direction": "host",
+    "message": {
+      "type": "actions.set",
+      "id": "r12",
+      "actions": [
+        {
+          "id": "send-to-chat",
+          "label": "Send to chat",
+          "types": ["any"],
+          "symbol": "bubble.left",
+          "cardButton": true
+        },
+        { "id": "attach", "label": "Attach", "types": ["image"], "symbol": "paperclip", "cardButton": false },
+        { "id": "quick-note", "label": "Quick note", "types": ["text"], "cardButton": true }
+      ]
+    }
+  },
+  {
+    "name": "actions with a card button",
+    "direction": "helper",
+    "message": {
+      "type": "actions",
+      "replyTo": "r12",
+      "actions": [
+        {
+          "id": "send-to-chat",
+          "label": "Send to chat",
+          "types": ["any"],
+          "symbol": "bubble.left",
+          "cardButton": true
+        }
+      ]
+    }
   },
   {
     "name": "actions",

@@ -4,6 +4,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
+import {
+  DefaultCategoriesError,
+  checkDefaultCategories,
+} from "./default-categories.ts";
 import { LineReader, type LineItem } from "./lines.ts";
 import {
   PROTOCOL_VERSION,
@@ -12,6 +16,7 @@ import {
   decodeHostAction,
   decodeSettings,
   type Clip,
+  type DefaultCategory,
   type ErrorCode,
   type HelperMessage,
   type HostAction,
@@ -44,11 +49,37 @@ export interface StartToteOptions {
    * "quick-note" also runs from the notch's quick note button; without one,
    * that button is hidden. Sent after every start, before the settings.
    * The helper refuses a list with an empty or repeated id, an id over 100
-   * characters, a blank label, a label over 40 characters or more than 12
-   * actions; that is reported through `on("error")` with code "badMessage",
-   * and the notch keeps the actions it had (none after a start).
+   * characters, a blank label, a label over 40 characters, a symbol over 100
+   * characters or more than 12 actions; that is reported through
+   * `on("error")` with code "badMessage", and the notch keeps the actions it
+   * had (none after a start).
+   *
+   * `cardButton: true` with an SF Symbol name in `symbol` also shows the
+   * action as a button on each card it applies to, while the card is
+   * hovered. A card shows at most 2: the first marked actions for its kind
+   * whose symbol the Mac has. A click sends the same "action" event as the
+   * menu, and the notch closes. Every action stays in the card's menu.
    */
   actions?: readonly HostAction[];
+  /**
+   * Categories that fit the host, for example
+   * `{ id: "prompts", name: "Prompts", color: "purple" }`. Sent after every
+   * start, after the actions and before the settings. Tote adds a default
+   * the first time it sees its id, after the user's own categories, and
+   * records the id in its history; from then on it is the user's: a
+   * rename, recolour or delete is never undone, and a later change to the
+   * default's name or colour here changes nothing. A default whose name a
+   * category already has (case aside) is recorded and not added twice. A
+   * default left out of a later list stays, with its clips. Keep each id
+   * the same in every release, or the default is added again.
+   *
+   * `startTote` throws a `ToteError` with code "badOptions" for more than
+   * 12 defaults, an empty or repeated id, an id over 100 characters, a
+   * name with no text, a name over 32 characters (runs of white space
+   * count as one space, blank ends not at all), two names that differ only
+   * in case, or a colour that is not one of `CategoryColor`.
+   */
+  defaultCategories?: readonly DefaultCategory[];
 }
 
 /**
@@ -225,6 +256,7 @@ const maxLineBytes = 1 << 20;
 interface AnswerValues {
   settings: Settings;
   actions: HostAction[];
+  defaultCategories: string[];
   "pasteboard.access": PasteboardAccessAnswer;
   "history.cleared": number;
 }
@@ -272,7 +304,24 @@ export function startToteWith(options: StartToteOptions, timing: Timing): Tote {
     options.actions === undefined
       ? undefined
       : checkedActions(options.actions);
-  return new ToteClient(options, settings, actions, timing);
+  const defaultCategories =
+    options.defaultCategories === undefined
+      ? undefined
+      : checkedDefaultCategories(options.defaultCategories);
+  return new ToteClient(options, settings, actions, defaultCategories, timing);
+}
+
+/** The host's default categories, checked at start (`checkDefaultCategories`). */
+function checkedDefaultCategories(
+  categories: readonly DefaultCategory[],
+): DefaultCategory[] {
+  try {
+    return checkDefaultCategories(categories);
+  } catch (error) {
+    if (error instanceof DefaultCategoriesError)
+      throw new ToteError("badOptions", error.message);
+    throw error;
+  }
 }
 
 /** Checks the host actions against the schema at start, so a JS caller gets the path of a bad field at once. */
@@ -313,6 +362,7 @@ class ToteClient implements Tote {
   readonly #timing: Timing;
   #settings: Settings | undefined;
   readonly #actions: HostAction[] | undefined;
+  readonly #defaultCategories: DefaultCategory[] | undefined;
   #state: ToteState = "starting";
   #helper: Status | null = null;
   #run: Run | undefined;
@@ -333,12 +383,14 @@ class ToteClient implements Tote {
     options: StartToteOptions,
     settings: Settings | undefined,
     actions: HostAction[] | undefined,
+    defaultCategories: DefaultCategory[] | undefined,
     timing: Timing,
   ) {
     this.#executable = executable(options.helperPath);
     this.#dataDir = options.dataDir;
     this.#settings = settings;
     this.#actions = actions;
+    this.#defaultCategories = defaultCategories;
     this.#timing = timing;
     this.#spawn();
   }
@@ -563,6 +615,12 @@ class ToteClient implements Tote {
           },
         });
         break;
+      case "defaultCategories":
+        this.#answer(message.replyTo, {
+          type: "defaultCategories",
+          value: message.added,
+        });
+        break;
       case "history.cleared":
         this.#answer(message.replyTo, {
           type: "history.cleared",
@@ -614,6 +672,19 @@ class ToteClient implements Tote {
       this.#queue(
         "actions",
         (id) => ({ type: "actions.set", id, actions }),
+        this.#timing.requestTimeoutMs,
+        true,
+        () => {},
+        () => {},
+      );
+    }
+    // R5: the helper adds only defaults its history has not seen, so the
+    // same list after every start is safe.
+    if (this.#defaultCategories !== undefined) {
+      const categories = this.#defaultCategories;
+      this.#queue(
+        "defaultCategories",
+        (id) => ({ type: "defaultCategories.set", id, categories }),
         this.#timing.requestTimeoutMs,
         true,
         () => {},

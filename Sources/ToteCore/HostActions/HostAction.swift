@@ -14,38 +14,75 @@ public struct ShelfHostAction: Sendable, Hashable, Identifiable {
   /// the button has nothing to call.
   public static let quickNoteID = "quick-note"
 
+  /// A card shows at most this many host buttons (item R1, user decision
+  /// 2). With the eye and star, and R3's "more" button later, the row must
+  /// still fit the narrowest card (`ShelfGridMetrics.minimumCardWidth`).
+  public static let cardButtonLimit = 2
+
   public let id: String
   public let label: String
   /// `nil` shows the action on every kind (`any`).
   public let kinds: Set<ClipKind>?
+  /// The SF Symbol on the action's card button. Only a name this Mac can
+  /// draw is kept (`list(_:symbols:)`), so a button is never empty.
+  public let symbol: String?
+  /// The host asked for a card button (`cardButton`). It shows only with a
+  /// `symbol`: see `showsAsCardButton`.
+  public let isCardButton: Bool
 
-  public init(id: String, label: String, kinds: Set<ClipKind>?) {
+  public init(
+    id: String, label: String, kinds: Set<ClipKind>?, symbol: String? = nil,
+    isCardButton: Bool = false
+  ) {
     self.id = id
     self.label = label
     self.kinds = kinds
+    self.symbol = symbol
+    self.isCardButton = isCardButton
   }
 
-  public init(_ action: ToteProtocol.HostAction) {
+  /// `symbols` decides which names this Mac can draw. A name it does not
+  /// know (a typo, or a symbol from a newer macOS) becomes `nil`: the
+  /// action then has no card button but stays in the menu.
+  public init(_ action: ToteProtocol.HostAction, symbols: any SymbolCatalog) {
     let kinds = action.types.map { ClipKind(hostActionType: $0) }
     self.init(
       id: action.id, label: action.label,
-      kinds: kinds.contains(nil) ? nil : Set(kinds.compactMap { $0 }))
+      kinds: kinds.contains(nil) ? nil : Set(kinds.compactMap { $0 }),
+      symbol: action.symbol.flatMap { symbols.has(symbol: $0) ? $0 : nil },
+      isCardButton: action.cardButton ?? false)
   }
 
   public func applies(to kind: ClipKind) -> Bool {
     kinds?.contains(kind) ?? true
   }
 
+  /// A button needs a picture: a flag with no symbol this Mac can draw
+  /// leaves the action in the menu only, and the next marked action takes
+  /// its place on the card.
+  public var showsAsCardButton: Bool { isCardButton && symbol != nil }
+
   /// The host's list, in the host's order.
-  public static func list(_ actions: [ToteProtocol.HostAction]) -> [ShelfHostAction] {
-    actions.map(ShelfHostAction.init)
+  public static func list(
+    _ actions: [ToteProtocol.HostAction], symbols: any SymbolCatalog
+  ) -> [ShelfHostAction] {
+    actions.map { ShelfHostAction($0, symbols: symbols) }
   }
 }
 
 extension [ShelfHostAction] {
-  /// The actions that show on a clip of `kind`, in the host's order.
+  /// The actions that show on a clip of `kind`, in the host's order. The
+  /// card menu lists all of them, buttons or not.
   public func `for`(_ kind: ClipKind) -> [ShelfHostAction] {
     filter { $0.applies(to: kind) }
+  }
+
+  /// The buttons a card of `kind` shows next to the eye and star: the
+  /// first `cardButtonLimit` actions, in the host's order, that are marked
+  /// as buttons, have a symbol and take this kind.
+  public func cardButtons(for kind: ClipKind) -> [ShelfHostAction] {
+    let buttons = lazy.filter { $0.showsAsCardButton && $0.applies(to: kind) }
+    return Array(buttons.prefix(ShelfHostAction.cardButtonLimit))
   }
 
   public var quickNote: ShelfHostAction? {
@@ -73,6 +110,9 @@ public enum HostActionCheck {
   public static let maxLabelLength = 40
   /// Ids come back in every `event.action`; a long one is a host bug.
   public static let maxIDLength = 100
+  /// SF Symbol names are short (the longest are about 50); a longer one is
+  /// a host bug, and the limit bounds the symbol lookup per action.
+  public static let maxSymbolLength = 100
 
   /// The first problem, as `$.path: rule`, or `nil` when the list is fine.
   /// Never holds an id or label (the same form as `SettingsCheck`).
@@ -89,6 +129,9 @@ public enum HostActionCheck {
       }
       if action.label.count > maxLabelLength {
         return "$.actions[\(index)].label: at most \(maxLabelLength) characters"
+      }
+      if let symbol = action.symbol, symbol.count > maxSymbolLength {
+        return "$.actions[\(index)].symbol: at most \(maxSymbolLength) characters"
       }
       if !ids.insert(action.id).inserted {
         return "$.actions[\(index)].id: used by an earlier action"

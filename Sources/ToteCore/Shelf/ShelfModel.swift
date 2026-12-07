@@ -170,6 +170,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
   @ObservationIgnored private var noticeLedger: (any NoticeLedger)?
+  /// The clip a drop just stored (R2b), selected once a load shows it.
+  @ObservationIgnored private var pendingReveal: Clip.ID?
   /// Cards built since start, so tests can see what a reload costs.
   @ObservationIgnored private(set) var cardsBuilt = 0
   /// Deletes clips for the card menu and the delete keys (R6). `nil`:
@@ -206,6 +208,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    pendingReveal = nil
     noticeHiddenThisOpen = false
     focus = .cards
     size = .shelf
@@ -247,6 +250,22 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// show the deleted clips again on the next open (review round 1).
   public func refresh() {
     reload(keepSelection: true)
+  }
+
+  /// A drop stored `id` (R2b, R2 decision 3): load again and show it first
+  /// and selected. The chip filter and the search go back to all clips, or
+  /// they could hide the new card. Newest is first, so the new card (or an
+  /// equal older clip moved to the top) leads the row.
+  public func reveal(_ id: Clip.ID) {
+    pendingReveal = id
+    focus = .cards
+    filter = .all
+    if searchText.isEmpty {
+      reload(keepSelection: false)
+    } else {
+      // Its `didSet` loads again.
+      searchText = ""
+    }
   }
 
   /// Waits until every load and write started so far has finished.
@@ -389,7 +408,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     sectionStarts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
 
     let ids = Set(entries.map(\.id))
-    if !(keepSelection && selection.map(ids.contains) == true) {
+    if let pendingReveal, ids.contains(pendingReveal) {
+      selection = pendingReveal
+      self.pendingReveal = nil
+    } else if !(keepSelection && selection.map(ids.contains) == true) {
       selection = entries.first?.id
     }
     // An open preview follows the selection; with no cards left, it closes.
@@ -530,6 +552,12 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// (DESIGN.md section 3).
   public func showsButtons(on id: Clip.ID) -> Bool { hovered == id }
 
+  /// The three-dot button that opens the card's menu (item R3) shows on the
+  /// card under the pointer and also on the selected card: else a user who
+  /// only uses the keyboard never sees that a card has a menu, and the
+  /// right click is the only way to put a clip in a category.
+  public func showsMoreButton(on id: Clip.ID) -> Bool { hovered == id || selection == id }
+
   public func click(_ id: Clip.ID) {
     select(id)
     let paste = settings.clickAction == .paste && settings.canPaste
@@ -613,6 +641,19 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   public func actions(for id: Clip.ID) -> [ShelfHostAction] {
     guard let kind = entries.first(where: { $0.id == id })?.card.kind else { return [] }
     return hostActions.for(kind)
+  }
+
+  /// The host's buttons on a card (item R1), before its eye and star.
+  public func cardButtons(for id: Clip.ID) -> [ShelfHostAction] {
+    guard let kind = entries.first(where: { $0.id == id })?.card.kind else { return [] }
+    return hostActions.cardButtons(for: kind)
+  }
+
+  /// A click on a host button on a card. The same as picking the action in
+  /// the card's menu (user decision 3): the same guard, the same
+  /// `event.action` with the clip, and the helper closes the notch.
+  public func pressCardButton(_ actionID: ShelfHostAction.ID, on id: Clip.ID) {
+    pick(actionID, on: id)
   }
 
   /// The user picked a host action on a card. Sends nothing for an action

@@ -68,6 +68,9 @@ extension ShelfTools: ShelfToolRunner {}
     /// The app that started the helper (the host), named in the one-time
     /// notice. Its name, never content.
     public var hostName: String?
+    /// The SF Symbols this Mac can draw: a host action's card button shows
+    /// only with one (item R1).
+    public var symbols: any SymbolCatalog
     /// Called only when there is a store. `nil`: no tools.
     public var makeTools: ToolFactory?
     /// Writes one line to the helper's log (stderr). Gets step names only,
@@ -85,6 +88,7 @@ extension ShelfTools: ShelfToolRunner {}
       hotkeys: any HotkeyRegistrar,
       permissions: @escaping @MainActor () -> ToteProtocol.Permissions,
       hostName: String? = nil,
+      symbols: any SymbolCatalog = SystemSymbolCatalog(),
       makeTools: ToolFactory? = nil,
       log: @escaping @MainActor (String) -> Void,
       afterReply: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
@@ -100,6 +104,7 @@ extension ShelfTools: ShelfToolRunner {}
       self.hotkeys = hotkeys
       self.permissions = permissions
       self.hostName = hostName
+      self.symbols = symbols
       self.makeTools = makeTools
       self.log = log
       self.afterReply = afterReply
@@ -113,6 +118,10 @@ extension ShelfTools: ShelfToolRunner {}
   public weak var notch: (any HelperNotch)? {
     didSet { parts.paster.keyFocus = notch }
   }
+  /// What the notch's drop target hands drops to (R2b): capture, so a drop
+  /// meets the host's rules like a copy. `nil` without a store; the notch
+  /// then never opens for a drag.
+  public var dropTaker: (any DropTaker)? { parts.pipeline }
   /// Where messages go. Set before `start`.
   public weak var output: (any HelperMessageSink)?
 
@@ -253,9 +262,17 @@ extension ShelfTools: ShelfToolRunner {}
         MainActor.assumeIsolated { self.clearHistory(pipeline, replyTo: request.id) }
       }
     }
+    // R5: the host's default categories go into the history.
+    if let store = parts.store {
+      session.onDefaultCategories = { [unowned self] request in
+        MainActor.assumeIsolated { self.addDefaultCategories(request, to: store) }
+      }
+    }
     // S16: the host's actions and look reach the shelf.
     session.onActionsChange = { [unowned self] actions in
-      MainActor.assumeIsolated { self.shelf?.hostActions = ShelfHostAction.list(actions) }
+      MainActor.assumeIsolated {
+        self.shelf?.hostActions = ShelfHostAction.list(actions, symbols: self.parts.symbols)
+      }
     }
     session.onSettingsChange = { [unowned self] settings in
       MainActor.assumeIsolated { self.apply(settings) }
@@ -302,6 +319,25 @@ extension ShelfTools: ShelfToolRunner {}
           .historyCleared(ToteProtocol.HistoryClearedMessage(replyTo: id, deleted: deleted))
         ])
       })
+  }
+
+  /// The host's default categories (R5). A few rows in one short write,
+  /// once per helper start, so it runs here on the main actor and answers
+  /// at once. The log and the error name the step only, never a name.
+  private func addDefaultCategories(
+    _ request: ToteProtocol.DefaultCategoriesSetMessage, to store: ClipStore
+  ) -> ToteProtocol.HelperMessage {
+    do {
+      let added = try store.addDefaultCategories(request.categories.map(HostDefaultCategory.init))
+      if !added.isEmpty { shelf?.refresh() }
+      return .defaultCategories(
+        ToteProtocol.DefaultCategoriesMessage(replyTo: request.id, added: added))
+    } catch {
+      parts.log("ToteHelper: default categories step failed")
+      return .eventError(
+        ToteProtocol.ErrorEventMessage(
+          code: .internal, message: "default categories: could not save", replyTo: request.id))
+    }
   }
 
   /// After every paste or copy from history: close the notch, tell the host

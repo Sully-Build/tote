@@ -194,6 +194,23 @@ let expectedMessages: [String: AnyMessage] = [
       )
     )
   ),
+  "defaultCategories.set": .host(
+    .defaultCategoriesSet(
+      ToteProtocol.DefaultCategoriesSetMessage(
+        id: "r12",
+        categories: [
+          ToteProtocol.DefaultCategory(id: "prompts", name: "Prompts", color: .purple),
+          ToteProtocol.DefaultCategory(id: "snippets", name: "Snippets", color: .teal),
+        ])
+    )
+  ),
+  "defaultCategories.set with no categories": .host(
+    .defaultCategoriesSet(ToteProtocol.DefaultCategoriesSetMessage(id: "r13", categories: []))
+  ),
+  "defaultCategories": .helper(
+    .defaultCategories(
+      ToteProtocol.DefaultCategoriesMessage(replyTo: "r12", added: ["snippets"]))
+  ),
   "event.action": .helper(
     .eventAction(
       ToteProtocol.ActionEventMessage(
@@ -276,6 +293,32 @@ let expectedMessages: [String: AnyMessage] = [
   ),
   "actions.set with no actions": .host(
     .actionsSet(ToteProtocol.ActionsSetMessage(id: "r9", actions: []))
+  ),
+  "actions.set with card buttons": .host(
+    .actionsSet(
+      ToteProtocol.ActionsSetMessage(
+        id: "r12",
+        actions: [
+          ToteProtocol.HostAction(
+            id: "send-to-chat", label: "Send to chat", types: [.any], symbol: "bubble.left",
+            cardButton: true),
+          ToteProtocol.HostAction(
+            id: "attach", label: "Attach", types: [.image], symbol: "paperclip", cardButton: false),
+          ToteProtocol.HostAction(
+            id: "quick-note", label: "Quick note", types: [.text], cardButton: true),
+        ])
+    )
+  ),
+  "actions with a card button": .helper(
+    .actions(
+      ToteProtocol.ActionsMessage(
+        replyTo: "r12",
+        actions: [
+          ToteProtocol.HostAction(
+            id: "send-to-chat", label: "Send to chat", types: [.any], symbol: "bubble.left",
+            cardButton: true)
+        ])
+    )
   ),
   "actions": .helper(
     .actions(
@@ -392,5 +435,7 @@ let expectedMessages: [String: AnyMessage] = [
     #expect(ToteProtocol.PasteboardAccessMessage.messageType == "pasteboard.access")
     #expect(ToteProtocol.ActionsSetMessage.messageType == "actions.set")
     #expect(ToteProtocol.ActionsMessage.messageType == "actions")
+    #expect(ToteProtocol.DefaultCategoriesSetMessage.messageType == "defaultCategories.set")
+    #expect(ToteProtocol.DefaultCategoriesMessage.messageType == "defaultCategories")
   }
 }

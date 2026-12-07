@@ -15,6 +15,7 @@ enum StoreSchema {
     migrator.registerMigration("v3-clip-tags", migrate: v3ClipTags)
     migrator.registerMigration("v4-category-colors", migrate: v4CategoryColors)
     migrator.registerMigration("v5-ocr-retry", migrate: v5OCRRetry)
+    migrator.registerMigration("v6-default-categories-seen", migrate: v6DefaultCategoriesSeen)
     return migrator
   }
 
@@ -128,5 +129,15 @@ enum StoreSchema {
     try db.execute(
       sql: "UPDATE clips SET ocr_retry = ? WHERE ocr_state = ?",
       arguments: [OCRRetry.owed.rawValue, OCRState.failed.rawValue])
+  }
+
+  /// R5: the ids of the host's default categories Tote has seen. Kept
+  /// apart from `categories` (not a column on it), because a default the
+  /// user deleted has no category row left and must stay seen. A history
+  /// from before this has seen none.
+  private static func v6DefaultCategoriesSeen(_ db: Database) throws {
+    try db.create(table: "default_categories_seen") { t in
+      t.primaryKey("id", .text)
+    }
   }
 }

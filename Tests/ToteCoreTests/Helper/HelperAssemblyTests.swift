@@ -106,6 +106,7 @@ import Testing
         exportFolder: folder, hotkeys: registrar,
         permissions: { P.Permissions(accessibility: .granted, screenRecording: .notGranted) },
         hostName: "Sully",
+        symbols: CardButtonTests.FakeSymbols(),
         makeTools: { _, _, close, show in
           let runner = FakeToolRunner(close: close, show: show)
           toolBox.runner = runner
@@ -258,6 +259,34 @@ import Testing
     #expect(logs.lines == ["ToteHelper: store step failed"])
   }
 
+  // MARK: drops (R2b)
+
+  /// The notch's drop target hands drops to capture, with the host's rules,
+  /// and the shelf hears of the new clip.
+  @Test func aDropGoesToCaptureWithTheHostsRulesAndReachesTheShelf() async throws {
+    _ = assembly.session.start()
+    try set(rig.settings { $0.ignoredApps = ["com.example.vault"] })
+    let shelf = await openShelf()
+    let taker = try #require(assembly.dropTaker)
+    var outcomes: [DropOutcome] = []
+
+    let ignored = taker.take(
+      FakeDrop(item: [(.plainText, Data(utf8: "from the vault"))]),
+      sourceApp: SourceApp(bundleID: "com.example.vault")
+    ) { outcomes.append($0) }
+    let accepted = taker.take(
+      FakeDrop(item: [(.plainText, Data(utf8: "dropped"))]), sourceApp: nil
+    ) { outcomes.append($0) }
+    await shelf.settle()
+
+    #expect(!ignored)
+    #expect(accepted)
+    #expect(try rig.storedTexts() == ["dropped"])
+    #expect(outcomes.first == .skipped(.rule(.ignoredApp("com.example.vault"))))
+    #expect(shelf.cards.map(\.title) == ["dropped"])
+    #expect(sink.statuses.last?.clipCount == 1)
+  }
+
   // MARK: exports
 
   /// Copies of sent images go at start and after each retention sweep.
@@ -280,6 +309,34 @@ import Testing
     let id = try #require(shelf.cards.first?.id)
 
     shelf.pick("send-to-chat", on: id)
+
+    let actions = sink.sent.compactMap {
+      if case .eventAction(let action) = $0 { action } else { nil }
+    }
+    #expect(actions.map(\.actionId) == ["send-to-chat"])
+    #expect(actions.first?.clip.text == "for the chat")
+    #expect(notch.closes == 1)
+  }
+
+  /// R1: a host button on a card runs the menu's path: `event.action`
+  /// with the clip, then the notch closes. The host's symbols are checked
+  /// with the assembly's catalog.
+  @Test func aCardButtonSendsTheClipToTheHostAndClosesTheNotch() async throws {
+    try set(.defaults)
+    try setActions([
+      P.HostAction(
+        id: "unknown", label: "Unknown", types: [.any], symbol: "tote.no.such.symbol",
+        cardButton: true),
+      P.HostAction(
+        id: "send-to-chat", label: "Send to chat", types: [.any], symbol: "bubble.left",
+        cardButton: true),
+    ])
+    copy("for the chat")
+    let shelf = await openShelf()
+    let id = try #require(shelf.cards.first?.id)
+    #expect(shelf.cardButtons(for: id).map(\.id) == ["send-to-chat"])
+
+    shelf.pressCardButton("send-to-chat", on: id)
 
     let actions = sink.sent.compactMap {
       if case .eventAction(let action) = $0 { action } else { nil }
@@ -491,6 +548,8 @@ import Testing
     sink.send(bare.session.receive(try line(.historyClear(P.HistoryClearMessage(id: "c9")))))
 
     #expect(bare.shelf == nil)
+    // No store, no drop target: a drag never opens the notch.
+    #expect(bare.dropTaker == nil)
     #expect(
       sink.errors == [
         error,

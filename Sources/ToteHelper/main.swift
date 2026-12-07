@@ -128,6 +128,7 @@ case .run(let dataDir, let headless):
       permissions: HelperStatus.permissions,
       // The app that started the helper is the host (Sully).
       hostName: NSRunningApplication(processIdentifier: getppid())?.localizedName,
+      symbols: SystemSymbolCatalog(),
       makeTools: { pipeline, store, close, show in
         ShelfTools(
           sink: pipeline, frontmost: SystemFrontmostApp(), clock: SystemCaptureClock(),
@@ -137,11 +138,14 @@ case .run(let dataDir, let headless):
       },
       log: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }))
 
-  // Cards drag out of the live shelf (S13) from the same store.
+  // Cards drag out of the live shelf (S13) from the same store. Files,
+  // images and text dragged in go to capture (R2b); the app in front at the
+  // drop is named as their source.
   let notch = NotchWindowController(
     settings: NotchScreenSettings(screens: ToteProtocol.Settings.defaults.screens),
     shelf: assembly.shelf,
-    resources: assembly.shelf == nil ? nil : .live(dragSource: store.map(StoreDragSource.init)))
+    resources: assembly.shelf == nil ? nil : .live(dragSource: store.map(StoreDragSource.init)),
+    dropTaker: assembly.dropTaker, frontmost: SystemFrontmostApp())
   assembly.notch = notch
 
   let host = StdioHost(session: assembly.session)

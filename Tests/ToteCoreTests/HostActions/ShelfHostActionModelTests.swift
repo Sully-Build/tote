@@ -140,10 +140,11 @@ import Testing
   }
 
   @Test func theHostsActionsBecomeShelfActions() {
-    let list = ShelfHostAction.list([
-      P.HostAction(id: "send-to-chat", label: "Send to chat", types: [.any]),
-      P.HostAction(id: "quick-note", label: "Quick note", types: [.text, .image]),
-    ])
+    let list = ShelfHostAction.list(
+      [
+        P.HostAction(id: "send-to-chat", label: "Send to chat", types: [.any]),
+        P.HostAction(id: "quick-note", label: "Quick note", types: [.text, .image]),
+      ], symbols: CardButtonTests.FakeSymbols())
     #expect(list == [Self.sendToChat, Self.quickNote])
   }
 }

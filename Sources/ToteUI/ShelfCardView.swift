@@ -5,17 +5,33 @@ import ToteCore
 /// One card on the shelf (DESIGN.md section 3): full-bleed content, a
 /// footer with the title, the source-app icon, the age and the `^⌘N`
 /// badge; preview and favourite buttons on hover; an accent outline when
-/// selected. Draws a `ShelfCard`; every value comes from ToteCore.
+/// selected; the three dots on hover and on the selected card. Draws a
+/// `ShelfCard`; every value comes from ToteCore.
 struct ShelfCardView: View {
   let card: ShelfCard
   let isSelected: Bool
   let showsButtons: Bool
   let resources: ShelfResources
-  /// The host actions this card offers (S16), in the hover menu.
-  var actions: [ShelfHostAction] = []
+  /// The host's buttons on this card (R1, `ShelfModel.cardButtons`), drawn
+  /// before the eye and star. Each has a symbol.
+  var hostButtons: [ShelfHostAction] = []
+  /// The three-dot button shows (R3, `ShelfModel.showsMoreButton`): on hover
+  /// and on the selected card, where the other buttons are hover only.
+  var showsMore: Bool = false
+  /// The card's menu, the one its right click opens (`ShelfCardCell`). The
+  /// three dots open exactly this, so the two can never list different
+  /// entries. No menu, no three dots.
+  var moreMenu: CardMenuContent? = nil
   var onPreview: () -> Void = {}
   var onFavourite: () -> Void = {}
-  var onPick: (ShelfHostAction.ID) -> Void = { _ in }
+  var onHostButton: (ShelfHostAction.ID) -> Void = { _ in }
+
+  /// The card colour behind text, code, links and symbols.
+  static let surface = Color(white: 0.12)
+  /// The hover row's soft left edge on those cards.
+  static let rowFade: CGFloat = 12
+  /// The fade under the row's backing on those cards.
+  static let rowBottomFade: CGFloat = 10
 
   private var theme: ShelfTheme { resources.theme }
   private var shape: RoundedRectangle {
@@ -103,7 +119,7 @@ struct ShelfCardView: View {
 
   private func plain(@ViewBuilder _ body: () -> some View) -> some View {
     ZStack(alignment: .topLeading) {
-      Color(white: 0.12)
+      Self.surface
       body()
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
@@ -114,7 +130,7 @@ struct ShelfCardView: View {
 
   private func symbol(_ name: String, caption: String? = nil) -> some View {
     ZStack {
-      Color(white: 0.12)
+      Self.surface
       VStack(spacing: 6) {
         Image(systemName: name)
           .font(.system(size: 34, weight: .light))
@@ -182,24 +198,34 @@ struct ShelfCardView: View {
 
   // MARK: hover buttons
 
+  /// One row, left to right: the host's buttons (R1), eye and star on
+  /// hover, then the three dots (R3), which also show on the selected card.
+  /// The three dots open the card's menu, which lists every host action, so
+  /// S16's hover "send" menu is gone (R3 decision). At most 5 buttons:
+  /// 5 x 28 + 4 x 6 + 2 x 8 = 180 pt, inside the narrowest card (200 pt).
   @ViewBuilder private var corner: some View {
-    if showsButtons {
+    let more = showsMore ? moreMenu : nil
+    if showsButtons || more != nil {
       HStack(spacing: 6) {
-        if !actions.isEmpty {
-          // A plain button that opens an AppKit menu: a SwiftUI `Menu`
-          // draws its label faded in this panel, so the button would be
-          // hard to see on a dark card.
-          CardButton(symbol: "arrowshape.turn.up.right", help: "Send to the app") {
-            ActionsMenu.show(actions, onPick: onPick)
+        if showsButtons {
+          // Icon only: the label is the tooltip and the spoken name, so a
+          // long label never changes the row.
+          ForEach(hostButtons) { action in
+            if let symbol = action.symbol {
+              CardButton(symbol: symbol, help: action.label) { onHostButton(action.id) }
+            }
           }
+          CardButton(symbol: "eye", help: "Preview", action: onPreview)
+          CardButton(
+            symbol: card.isFavourite ? "star.fill" : "star",
+            help: card.isFavourite ? "Remove from favorites" : "Add to favorites",
+            action: onFavourite)
         }
-        CardButton(symbol: "eye", help: "Preview", action: onPreview)
-        CardButton(
-          symbol: card.isFavourite ? "star.fill" : "star",
-          help: card.isFavourite ? "Remove from favorites" : "Add to favorites",
-          action: onFavourite)
+        if let more {
+          MoreButton { more }
+        }
       }
-      .padding(8)
+      .modifier(RowBacking(isOn: !isFullBleed))
     }
   }
 
@@ -208,6 +234,71 @@ struct ShelfCardView: View {
       .font(.system(size: 10, weight: .semibold))
       .foregroundStyle(.white.opacity(0.7))
       .accessibilityLabel(label)
+  }
+}
+
+/// Keeps the hover row readable over text (R1 UI review 1). On a card with
+/// the plain surface, the row gets a backing in that same colour, so the
+/// first line no longer shows through the translucent circles and their
+/// gaps; a 12 pt fade on its left ends the covered word softly, and a
+/// 10 pt fade under it lets the next line fade in (UI review 2). The
+/// backing is the card's own colour, so where nothing is under the row the
+/// card does not change by a pixel. Images and colours keep the bare row:
+/// their circles already read on the picture. Both put the buttons 8 pt
+/// from the top and trailing edges.
+private struct RowBacking: ViewModifier {
+  let isOn: Bool
+
+  func body(content: Content) -> some View {
+    if isOn {
+      content
+        // No vertical padding: the backing is as tall as the circles, so it
+        // ends above the second text line instead of slicing through it.
+        .padding(.horizontal, 3)
+        .background(alignment: .leading) {
+          // Runs from 12 pt left of the row to the end of the capsule's
+          // round left end, so the round corners have no gap above or below.
+          GeometryReader { geometry in
+            let radius = geometry.size.height / 2
+            let width = ShelfCardView.rowFade + radius
+            LinearGradient(
+              stops: [
+                .init(color: ShelfCardView.surface.opacity(0), location: 0),
+                .init(color: ShelfCardView.surface, location: ShelfCardView.rowFade / width),
+              ], startPoint: .leading, endPoint: .trailing
+            )
+            .frame(width: width)
+            .offset(x: -ShelfCardView.rowFade)
+          }
+        }
+        .background(alignment: .topLeading) {
+          // The line under the row fades in below it, not cut at an edge.
+          // It also runs under the left end and the left fade, and fades to
+          // the left as they do: else the opaque left end would stop in a
+          // hard line across the letters below it (UI review 2 check).
+          GeometryReader { geometry in
+            let width = geometry.size.width + ShelfCardView.rowFade
+            LinearGradient(
+              colors: [ShelfCardView.surface, ShelfCardView.surface.opacity(0)],
+              startPoint: .top, endPoint: .bottom
+            )
+            .mask {
+              LinearGradient(
+                stops: [
+                  .init(color: .clear, location: 0),
+                  .init(color: .black, location: ShelfCardView.rowFade / width),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+            .frame(width: width, height: ShelfCardView.rowBottomFade)
+            .offset(x: -ShelfCardView.rowFade, y: geometry.size.height)
+          }
+        }
+        .background(ShelfCardView.surface, in: Capsule())
+        .padding(.top, 8)
+        .padding(.trailing, 5)
+    } else {
+      content.padding(8)
+    }
   }
 }
 
@@ -223,6 +314,34 @@ private struct CardButton: View {
     .buttonStyle(.plain)
     .help(help)
     .accessibilityLabel(help)
+  }
+}
+
+/// The three dots (R3): a SwiftUI `Menu` with the card's own menu content,
+/// so it opens the same menu as a right click, anchored at the button. An
+/// AppKit menu built here would be a second copy of the card menu that a
+/// new entry (R6's Delete) could miss. Opening it changes nothing and sends
+/// nothing; only a pick does, through the same `ShelfModel` calls as the
+/// right click. The menu does not activate Tote, so the app in front keeps
+/// focus (AGENTS rule 5).
+struct MoreButton<Content: View>: View {
+  static var symbol: String { "ellipsis" }
+  static var help: String { "More" }
+
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    Menu(content: content) {
+      CardButtonFace(symbol: Self.symbol, isVertical: true)
+    }
+    // A plain button style draws the label as it is: the default menu
+    // style fades it (S16 saw that in a snapshot).
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(Self.help)
+    .accessibilityLabel(Self.help)
   }
 }
 
@@ -256,12 +375,16 @@ private final class ClosureMenuItem: NSMenuItem {
 }
 
 /// The round look of every hover button.
-private struct CardButtonFace: View {
+struct CardButtonFace: View {
   let symbol: String
+  /// Turns the symbol a quarter turn: `ellipsis` has no vertical form on
+  /// macOS 14, so the three dots are the same symbol turned upright.
+  var isVertical = false
 
   var body: some View {
     Image(systemName: symbol)
       .font(.system(size: 12, weight: .semibold))
+      .rotationEffect(isVertical ? .degrees(90) : .zero)
       .foregroundStyle(.white)
       .frame(width: 28, height: 28)
       .background(.black.opacity(0.5), in: Circle())

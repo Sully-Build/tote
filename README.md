@@ -74,9 +74,12 @@ const tote = startTote({
   settings: savedToteSettings,
   // Optional: commands the notch offers on clips.
   actions: [
-    { id: "send-to-chat", label: "Send to chat", types: ["any"] },
+    // Also a button on each card (an SF Symbol; the label is its tooltip).
+    { id: "send-to-chat", label: "Send to chat", types: ["any"], symbol: "bubble.left", cardButton: true },
     { id: "quick-note", label: "Quick note", types: ["text", "image"] },
   ],
+  // Optional: categories the user starts with. See "Default categories".
+  defaultCategories: [{ id: "prompts", name: "Prompts", color: "purple" }],
 });
 
 tote.on("action", ({ id, clip }) => {
@@ -126,6 +129,8 @@ close and exits on its own. It never outlives your app.
   all back.
 - **Actions, if you have any.** `actions` is optional. The client sends
   them after every start, before the settings.
+- **Default categories, if you have any.** `defaultCategories` is
+  optional. The client sends them after every start, after the actions.
 
 ## Settings
 
@@ -185,10 +190,22 @@ Events:
 
 ## Host actions
 
-Each action is `{ id, label, types }`. `types` lists the clip kinds the
-action shows on (`text`, `link`, `image`, `file`, `color`, `code`, `json`),
-or `any`. Limits: at most 12 actions; ids unique and at most 100
-characters; labels not empty and at most 40 characters.
+Each action is `{ id, label, types }`, plus optional `symbol` and
+`cardButton`. `types` lists the clip kinds the action shows on (`text`,
+`link`, `image`, `file`, `color`, `code`, `json`), or `any`. Limits: at
+most 12 actions; ids unique and at most 100 characters; labels not empty
+and at most 40 characters; symbols at most 100 characters.
+
+Every action is in each card's right-click menu. Set `cardButton: true` and
+an SF Symbol name in `symbol` (for example `bubble.left`) to also show the
+action as a button on the card, before the preview and favourite buttons,
+while the pointer is on the card. The label is the button's tooltip and
+accessibility label; the button shows the symbol only. A card shows at most
+2 such buttons: the first marked actions in your list that apply to its
+kind. An action with no `symbol`, or with a name that the user's macOS does
+not have, gets no button (it stays in the menu, and the next marked action
+takes its place). A click sends the same `action` event as the menu, and
+the notch closes. What happens next is up to your app; Tote opens nothing.
 
 The action with the id `quick-note` also runs from the notch's quick note
 button. Without it, that button is hidden.
@@ -212,6 +229,28 @@ The first time the notch opens, it shows a one-time notice: Tote is saving
 clipboard history, and more permissions unlock more features. The notice
 names your app as the place to turn Tote off, so give the user that switch
 (`paused`) in your settings.
+
+## Default categories
+
+Each default is `{ id, name, color }`. `color` is one of `red`, `orange`,
+`yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Limits: at most 12
+defaults; ids unique, not empty and at most 100 characters; names with
+text, at most 32 characters, and different from each other (case aside).
+`startTote` throws `badOptions` for a list outside these limits.
+
+- Tote adds a default the first time it sees its id, after the user's own
+  categories, and records the id in its history. Keep each id the same in
+  every release.
+- From then on the category is the user's. A rename, recolour or delete is
+  never undone, and a later change to the default's name or colour in your
+  app changes nothing.
+- A default whose name the user already has (case aside) is recorded and
+  not added a second time.
+- A default you stop sending stays, with its clips.
+- Clips go in a category only when the user puts them there.
+
+Clear history keeps the record. If the database file is damaged, the new
+history has no record, and your defaults are added again.
 
 ## What Tote never stores or sends
 
@@ -285,6 +324,7 @@ language.
 | `settings.get` | `settings` |
 | `settings.set` (the complete settings) | `settings` (now in force), or `event.error` with `badSettings` |
 | `actions.set` | `actions`, or `event.error` with `badMessage` |
+| `defaultCategories.set` | `defaultCategories` (the ids added), or `event.error` with `badMessage` or `internal` |
 | `pasteboard.requestAccess` | `pasteboard.access` |
 
 The helper also sends these on its own: `status` (after `hello`, and each
