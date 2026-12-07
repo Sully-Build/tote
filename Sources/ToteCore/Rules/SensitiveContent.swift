@@ -8,3 +8,10 @@ public enum SensitivePattern: String, CaseIterable, Sendable {
   case apiKey
   case envSecret
 }
+
+/// The pattern checks on copied text (BUILD_PLAN S4).
+public enum SensitiveContent {
+  public static func firstMatch(in text: String) -> SensitivePattern? {
+    text.contains("PRIVATE KEY-----") ? .privateKey : nil
+  }
+}

@@ -89,6 +89,21 @@ public enum CaptureFilter {
   public static func decide(_ candidate: CopyCandidate, rules: CaptureRules) -> CopyDecision {
     let early = decideBeforeReading(types: candidate.types, rules: rules)
     guard early == .keep else { return early }
+    if let app = candidate.sourceAppBundleID.map(CaptureRules.normalizedBundleID),
+      rules.ignoredApps.contains(app)
+    {
+      return .skip(.ignoredApp(app))
+    }
+    if let limit = rules.maxItemBytes, candidate.byteCount > limit {
+      return .skip(.tooLarge(byteCount: candidate.byteCount, limit: limit))
+    }
+    if rules.checksSensitivePatterns {
+      for text in candidate.texts {
+        if let pattern = SensitiveContent.firstMatch(in: text) {
+          return .skip(.sensitiveContent(pattern))
+        }
+      }
+    }
     return .keep
   }
 }
