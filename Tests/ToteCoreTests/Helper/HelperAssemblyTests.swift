@@ -34,6 +34,8 @@ import Testing
 
   final class FakeToolRunner: ShelfToolRunner {
     var used: [ShelfTool] = []
+    var stops = 0
+    func stop() { stops += 1 }
     var outcome: ToolOutcome? = .stored(1)
     let close: @MainActor () -> Void
     let show: @MainActor () -> Void
@@ -367,6 +369,16 @@ import Testing
       #expect(
         sink.sent.contains(.historyCleared(P.HistoryClearedMessage(replyTo: "c2", deleted: 0))))
     }
+  }
+
+  // MARK: shutdown (review round 1, nice-to-have 5)
+
+  /// The host is gone: a text capture selection still on screen must end
+  /// with the helper, or it stays with no owner (S15).
+  @Test func shutdownStopsTheTools() throws {
+    let runner = try #require(toolBox.runner)
+    assembly.shutdown()
+    #expect(runner.stops == 1)
   }
 
   // MARK: without a store

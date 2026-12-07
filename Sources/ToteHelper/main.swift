@@ -120,7 +120,8 @@ case .run(let dataDir, let headless):
 
   let assembly = HelperAssembly(
     HelperAssembly.Parts(
-      store: store, storeError: opened?.errorEvent, pipeline: pipeline, paster: paster,
+      store: store, storeError: opened?.errorEvent, pipeline: pipeline,
+      dataDir: URL(fileURLWithPath: dataDir, isDirectory: true), paster: paster,
       exportFolder: exportFolder, hotkeys: CarbonHotkeyRegistrar(),
       permissions: HelperStatus.permissions,
       // The app that started the helper is the host (Sully).
@@ -145,7 +146,7 @@ case .run(let dataDir, let headless):
   StdioHost.current = host
   assembly.output = host
   // S15: a crosshair still on screen ends with the helper.
-  host.onExit = { areaCapture.stop() }
+  host.onExit = { assembly.shutdown() }
   host.start()
   assembly.start()
   notch.start()

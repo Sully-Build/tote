@@ -580,4 +580,11 @@ import os
     #expect(ledger.hasAsked)
     #expect(StoreScreenRecordingAskLedger(store: try ClipStore(dataDir: folder)).hasAsked)
   }
+
+  /// The helper is exiting: a selection still on screen ends with it.
+  @Test @MainActor func stopEndsTheAreaCapture() throws {
+    let rig = try ToolRig()
+    rig.tools.stop()
+    #expect(rig.area.stops == 1)
+  }
 }

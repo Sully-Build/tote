@@ -21,6 +21,8 @@ import Foundation
 /// assembly is tested without the screen.
 @MainActor public protocol ShelfToolRunner: AnyObject {
   func use(_ tool: ShelfTool) async -> ToolOutcome?
+  /// The helper is exiting: end anything still on screen.
+  func stop()
 }
 
 extension ShelfTools: ShelfToolRunner {}
@@ -77,7 +79,7 @@ extension ShelfTools: ShelfToolRunner {}
 
     public init(
       store: ClipStore?, storeError: ToteProtocol.ErrorEventMessage? = nil,
-      pipeline: CapturePipeline?, dataDir: URL? = nil, paster: Paster,
+      pipeline: CapturePipeline?, dataDir: URL?, paster: Paster,
       exportFolder: (any ExportFolder)?,
       hotkeys: any HotkeyRegistrar,
       permissions: @escaping @MainActor () -> ToteProtocol.Permissions,
@@ -161,6 +163,13 @@ extension ShelfTools: ShelfToolRunner {}
   /// wrong while opening the store, if anything.
   public func start() {
     if let error = parts.storeError { output?.send([.eventError(error)]) }
+  }
+
+  /// The host is gone and the helper exits (`StdioHost.onExit`): a text
+  /// capture selection still on screen ends with it (S15), or it would stay
+  /// with no owner.
+  public func shutdown() {
+    tools?.stop()
   }
 
   /// Sends the status if it changed since the last one sent.
