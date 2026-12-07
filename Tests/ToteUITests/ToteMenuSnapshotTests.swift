@@ -22,10 +22,19 @@ import Testing
     let patch: CGRect
     let theme: ShelfTheme
     let radius: CGFloat
+    /// A grey stand-in for the control the menu opens from (R4b), so the
+    /// image shows where the menu sits against it.
+    var control: CGRect? = nil
 
     var body: some View {
       ZStack(alignment: .topLeading) {
         Color(white: 0.2)
+        if let control {
+          Capsule()
+            .fill(Color(white: 0.4))
+            .frame(width: control.width, height: control.height)
+            .offset(x: control.minX - patch.minX, y: patch.maxY - control.maxY)
+        }
         ForEach(Array(frames.enumerated()), id: \.offset) { index, frame in
           ToteMenuLevelView(
             level: levels[index], theme: theme, cornerRadius: radius, width: frame.width
@@ -40,16 +49,18 @@ import Testing
 
   private func image(
     _ state: ToteMenuState<some Sendable & Equatable>, anchor: CGRect, patch: CGRect,
-    host: HostTheme = .tote
+    host: HostTheme = .tote, alignment: ToteMenuAlignment = .leading, drawsControl: Bool = false
   ) -> NSImage {
     let theme = ShelfTheme(host: host)
     let radius = ToteMenuMetrics.cornerRadius(host: host.cornerRadius)
     let levels = state.levels
     let widths = levels.map { ToteMenuWindows.measure($0, theme: theme, cornerRadius: radius) }
     let frames = ToteMenuLayout.frames(
-      of: levels, widths: widths, anchor: anchor, screen: Self.screen)
+      of: levels, widths: widths, anchor: anchor, screen: Self.screen, alignment: alignment)
     return SnapshotRenderer.image(
-      of: Scene(levels: levels, frames: frames, patch: patch, theme: theme, radius: radius),
+      of: Scene(
+        levels: levels, frames: frames, patch: patch, theme: theme, radius: radius,
+        control: drawsControl ? anchor : nil),
       size: patch.size)
   }
 
@@ -171,13 +182,17 @@ import Testing
   /// 4 pt under it, left edges lined up.
   static let control = CGRect(x: 420, y: 880, width: 60, height: 28)
 
-  /// The types chip's menu under the chip: All types, a separator, every
-  /// kind; Images lit.
+  /// The types chip's menu under the chip (drawn grey): All types, a
+  /// separator, every kind; Links ticked (it filters the cards, user
+  /// decision FINAL), Images lit.
   @Test func theTypesChipMenu() {
-    let state = ToteMenuState(menu: ControlMenu.types, highlights: [4])
+    let state = ToteMenuState(menu: ControlMenu.types(checking: .link), highlights: [4])
     #expect(state.levels[0].rows[4].title == "Images")
+    #expect(state.levels[0].rows.filter(\.isChecked).map(\.title) == ["Links"])
     assert(
-      image(state, anchor: Self.control, patch: CGRect(x: 400, y: 640, width: 240, height: 260)),
+      image(
+        state, anchor: Self.control, patch: CGRect(x: 400, y: 640, width: 240, height: 270),
+        drawsControl: true),
       named: "types-chip")
   }
 
@@ -190,9 +205,10 @@ import Testing
       named: "category-chip")
   }
 
-  /// The preview's "Send to the app" menu under its button, in a host's
-  /// theme (coral, Avenir Next): the actions past the two buttons; the
-  /// second lit.
+  /// The preview's "Send to the app" menu under its 28 pt "…" button
+  /// (drawn grey), right edges lined up so it stays over the preview (UI
+  /// review 1), in a host's theme (coral, Avenir Next): the actions past
+  /// the two buttons; the second lit.
   @Test func thePreviewSendToTheAppMenu() {
     let actions = [
       HostButtonSnapshotTests.chat, HostButtonSnapshotTests.quickNote,
@@ -202,10 +218,11 @@ import Testing
     let menu = ControlMenu.previewActions(PreviewHostActions.more(actions), on: 1)
     let state = ToteMenuState(menu: menu, highlights: [1])
     #expect(state.levels[0].rows.map(\.title) == ["Send to notes", "Make a task"])
+    let button = CGRect(x: 600, y: 880, width: 28, height: 28)
     assert(
       image(
-        state, anchor: Self.control, patch: CGRect(x: 400, y: 780, width: 240, height: 120),
-        host: HostLookSnapshotTests.coral),
+        state, anchor: button, patch: CGRect(x: 400, y: 780, width: 240, height: 140),
+        host: HostLookSnapshotTests.coral, alignment: .trailing, drawsControl: true),
       named: "preview-send-to-app")
   }
 

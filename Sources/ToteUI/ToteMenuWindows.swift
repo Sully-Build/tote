@@ -81,11 +81,13 @@ import ToteCore
   /// Shows every open level and returns their frames, root first.
   @discardableResult
   func show(
-    _ levels: [ToteMenuLevel], anchor: CGRect, screen: CGRect, theme: ShelfTheme,
+    _ levels: [ToteMenuLevel], anchor: CGRect, screen: CGRect,
+    alignment: ToteMenuAlignment = .leading, theme: ShelfTheme,
     cornerRadius: CGFloat, allowsKey: Bool, onPress: @escaping (_ level: Int, _ row: Int) -> Void
   ) -> [CGRect] {
     let widths = levels.map { width(of: $0, theme: theme, cornerRadius: cornerRadius) }
-    let frames = ToteMenuLayout.frames(of: levels, widths: widths, anchor: anchor, screen: screen)
+    let frames = ToteMenuLayout.frames(
+      of: levels, widths: widths, anchor: anchor, screen: screen, alignment: alignment)
     generation += 1
     while panels.count < frames.count { addPanel() }
     for (index, frame) in frames.enumerated() {
@@ -183,6 +185,9 @@ struct CardMenuOpener {
 
   /// Opens the card menu at this card's three dots. From the keyboard or
   /// VoiceOver, its first row is lit.
+  /// This card's menu is open from its dots: they draw lit (R4b review 1).
+  @MainActor var isOpen: Bool { model.isMenuOpen(from: .moreButton(id)) }
+
   @MainActor func open(fromKeyboard: Bool = false) {
     model.openCardMenu(for: id, at: .moreButton, fromKeyboard: fromKeyboard)
   }

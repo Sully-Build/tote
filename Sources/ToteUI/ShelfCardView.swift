@@ -340,7 +340,7 @@ struct MoreButton: View {
     Button {
       menu.open()
     } label: {
-      CardButtonFace(symbol: Self.symbol, isVertical: true)
+      CardButtonFace(symbol: Self.symbol, isVertical: true, isLit: menu.isOpen)
     }
     .buttonStyle(.plain)
     // Where the menu opens: found by this card's id when it opens.
@@ -357,6 +357,9 @@ struct CardButtonFace: View {
   /// Turns the symbol a quarter turn: `ellipsis` has no vertical form on
   /// macOS 14, so the three dots are the same symbol turned upright.
   var isVertical = false
+  /// The button's menu is open (the three dots, R4b review 1): a lighter
+  /// circle, as a macOS pull-down button stays lit while its menu shows.
+  var isLit = false
 
   var body: some View {
     Image(systemName: symbol)
@@ -364,7 +367,9 @@ struct CardButtonFace: View {
       .rotationEffect(isVertical ? .degrees(90) : .zero)
       .foregroundStyle(.white)
       .frame(width: 28, height: 28)
-      .background(.black.opacity(0.5), in: Circle())
+      // Lit: a solid mid grey, which reads as "pressed" on a light picture
+      // and on a dark card alike; the white symbol stays readable on it.
+      .background(isLit ? Color(white: 0.42).opacity(0.9) : .black.opacity(0.5), in: Circle())
   }
 }
 

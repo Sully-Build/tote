@@ -41,8 +41,8 @@ extension ShelfModel {
   /// taken here; nor is a press on a control that does nothing now.
   @discardableResult
   public func pressControl(_ owner: ControlMenu.Owner, at point: CGPoint) -> Bool {
-    if takesClosingPress(on: .control(owner)) { return true }
     if case .category = owner { return false }
+    if takesClosingPress(on: .control(owner)) { return true }
     openControlMenu(owner, at: .control, pressedAt: point)
     return controlMenu != nil
   }

@@ -181,10 +181,7 @@ import ToteCore
       } else {
         panel.contentView = host
       }
-      panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
-      panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
-      panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
-      Self.connectCardMenu(of: panel, to: shelf)
+      Self.connect(panel, notch: model, shelf: shelf, isPreview: false)
       panel.orderFrontRegardless()
       panels[placement.screen.id] = panel
       if let shelf, let resources, let frame = placement.geometry.previewFrame {
@@ -193,6 +190,24 @@ import ToteCore
       }
     }
     apply()
+  }
+
+  /// Every input hook of a shelf or preview panel, in one place so a test
+  /// can check them on a panel never shown (R7 review finding 1, R4a's X2):
+  /// Esc and keys go to the shelf (also after a click in the preview made
+  /// it key), a press on the types chip or a preview button opens its menu
+  /// on the press (R4b), and the shelf panel's right click and three dots
+  /// open the card menu (R4a, R7).
+  static func connect(
+    _ panel: NotchPanel, notch: NotchModel, shelf: ShelfModel?, isPreview: Bool
+  ) {
+    panel.onEscape = { [weak notch, weak shelf] in notch?.escape(after: shelf) }
+    panel.onKey = { [weak shelf] press in shelf?.handle(press) ?? false }
+    panel.onKeyFirst = { [weak shelf] press in shelf?.handleBeforeText(press) ?? false }
+    panel.onControlPress = { [weak shelf] owner, point in
+      shelf?.pressControl(owner, at: point) ?? false
+    }
+    if !isPreview { connectCardMenu(of: panel, to: shelf) }
   }
 
   /// The panel's right click and three-dot press open the card under the
@@ -215,9 +230,7 @@ import ToteCore
     panel.contentView = host
     // Keys typed while the preview is key (after a click in it) still
     // drive the shelf, and Esc goes the same way as from the shelf panel.
-    panel.onEscape = { [weak self] in self?.model.escape(after: self?.shelf) }
-    panel.onKey = { [weak self] press in self?.shelf?.handle(press) ?? false }
-    panel.onKeyFirst = { [weak self] press in self?.shelf?.handleBeforeText(press) ?? false }
+    Self.connect(panel, notch: model, shelf: shelf, isPreview: true)
     panel.orderFrontRegardless()
     return panel
   }
@@ -402,6 +415,7 @@ import ToteCore
     }
     let frames = windows.show(
       menu.levels, anchor: anchor(menu, placement), screen: placement.screen.frame,
+      alignment: menu.alignment,
       theme: ShelfTheme(host: shelf.theme),
       cornerRadius: ToteMenuMetrics.cornerRadius(host: shelf.theme.cornerRadius),
       allowsKey: model.allowsKey(on: screen),
@@ -425,15 +439,23 @@ import ToteCore
     case .card(let clip, .moreButton):
       probe = MenuAnchorView.find(clip, in: panels[screen]?.contentView)?.screenFrame
     case .control(let owner, .control):
-      // The chips are in the shelf panel; the preview's buttons in its own.
-      probe =
-        [panels[screen], previewPanels[screen]].lazy
-        .compactMap { ControlMenuAnchorView.find(owner, in: $0?.contentView)?.screenFrame }
-        .first
+      probe = Self.controlAnchor(
+        owner, shelf: panels[screen]?.contentView, preview: previewPanels[screen]?.contentView)
     }
     let rect = probe ?? Self.fallbackAnchor(in: placement, size: model.size(on: screen))
     menuAnchor = (key, rect)
     return rect
+  }
+
+  /// Where a control with a menu is on the screen: the chips are in the
+  /// shelf panel, the preview's buttons in the preview panel. `nil` when
+  /// it does not show. Static so a test can check it on views never shown.
+  static func controlAnchor(_ owner: ControlMenu.Owner, shelf: NSView?, preview: NSView?)
+    -> CGRect?
+  {
+    [shelf, preview].lazy
+      .compactMap { ControlMenuAnchorView.find(owner, in: $0)?.screenFrame }
+      .first
   }
 
   /// The selected card's dots are not on screen (scrolled away): under

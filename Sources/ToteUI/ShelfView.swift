@@ -222,14 +222,16 @@ struct ChipRow: View {
     let selected = chip.isSelected(by: model.filter)
     switch chip {
     case .types:
-      // Tote's own menu (R4b), under the chip: `ControlMenu.types`.
+      // Tote's own menu (R4b), under the chip: `ControlMenu.types`. The
+      // panel opens it on the press (`NotchPanel.onControlPress`, hold,
+      // drag, release); the button's action is for VoiceOver.
       let menu = Self.menu(of: chip, in: model)
       Button {
         menu?.open()
       } label: {
         ChipLabel(
           symbol: "square.grid.2x2", title: selectedKind?.menuTitle, selected: selected,
-          theme: theme, isMenu: selectedKind != nil)
+          theme: theme, isMenu: selectedKind != nil, isLit: menu?.isOpen == true)
       }
       .buttonStyle(.plain)
       .background(ControlMenuAnchorProbe(owner: .types))
@@ -322,6 +324,20 @@ private struct ChipLabel: View {
   var isMenu = false
   /// A category's colour (S12), as a dot before its name.
   var dot: Color? = nil
+  /// The chip's menu is open (R4b review 1): it stays lit, as a macOS
+  /// pull-down button does while its menu shows.
+  var isLit = false
+
+  /// The chip's fill: white when its filter is on, lighter grey while its
+  /// menu is open.
+  static func fill(selected: Bool, isLit: Bool) -> Color {
+    switch (selected, isLit) {
+    case (true, false): .white
+    case (true, true): .white.opacity(0.8)
+    case (false, false): .white.opacity(0.12)
+    case (false, true): .white.opacity(0.3)
+    }
+  }
 
   var body: some View {
     HStack(spacing: 5) {
@@ -353,7 +369,7 @@ private struct ChipLabel: View {
     .foregroundStyle(selected ? Color.black : Color.white.opacity(0.85))
     .padding(.horizontal, title == nil ? 0 : 12)
     .frame(minWidth: 30, minHeight: 30)
-    .background(selected ? Color.white : Color.white.opacity(0.12), in: Capsule())
+    .background(Self.fill(selected: selected, isLit: isLit), in: Capsule())
     .contentShape(Capsule())
   }
 }

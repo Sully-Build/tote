@@ -109,7 +109,7 @@ public struct ShelfPreviewView: View {
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(.white.opacity(0.9))
           .frame(width: 28, height: 28)
-          .background(Color.white.opacity(0.12), in: Circle())
+          .background(Self.buttonFill(isLit: menus?.actions.isOpen == true), in: Circle())
           .contentShape(Circle())
       }
       .buttonStyle(.plain)
@@ -131,7 +131,7 @@ public struct ShelfPreviewView: View {
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(.white.opacity(preview.canMoveToCategory ? 0.85 : 0.35))
         .frame(width: 28, height: 28)
-        .background(Color.white.opacity(0.12), in: Circle())
+        .background(Self.buttonFill(isLit: menus?.categories.isOpen == true), in: Circle())
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
@@ -141,6 +141,12 @@ public struct ShelfPreviewView: View {
     .help("Move to category")
     .accessibilityLabel("Move to category")
     .accessibilityAction(.showMenu) { menus?.categories.open(fromKeyboard: true) }
+  }
+
+  /// A menu button's fill: lighter while its menu is open (R4b review 1),
+  /// as a macOS pull-down button stays lit.
+  static func buttonFill(isLit: Bool) -> Color {
+    .white.opacity(isLit ? 0.3 : 0.12)
   }
 
   // MARK: details
