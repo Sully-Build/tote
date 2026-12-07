@@ -310,6 +310,18 @@ struct AutoTagTests {
     "Thread 1: Hello everyone, welcome!",
     "#1 priority this week\n#2 priority next week",
     "Panic: the musical, 8pm tonight",
+    // Upper-case level words in prose and tickets (review round 1).
+    "Priority: CRITICAL",
+    "THIS IS A CRITICAL UPDATE\nPlease read.",
+    "Reminder: CRITICAL deadline Friday",
+    "Status: ERROR in invoice 42, please fix",
+    "Meeting notes\n- ERROR budget is 5%\n- ok",
+    "I said FATAL ERROR loudly",
+    // Shell names and prompt signs in ordinary text.
+    "milk: 2\nfish: salmon",
+    "sh: short for shell\nzsh: the Z shell",
+    "% This LaTeX file holds chapter 1\n\\section{Intro}",
+    "Price list\n$ Apples are cheap",
   ]
 
   @Test(arguments: samples)

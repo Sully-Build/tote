@@ -8,12 +8,22 @@ extension ContentDetector {
   /// `sample` is the start of the copy (`scanCharacterLimit`).
   static func contentTags(_ sample: String) -> Set<AutoTag> {
     let sample = sample.replacingOccurrences(of: "\r\n", with: "\n")
+    let lines = sample.split(separator: "\n")
+    // Frames, prompts and command output are short lines. Leaving out very
+    // long lines keeps those patterns cheap on a copy that is one huge line
+    // (minified code, a list of emails), and no real frame or prompt is lost.
+    let shortLines = lines.filter { $0.utf8.count <= shapeLineLimit }.joined(separator: "\n")
     var tags: Set<AutoTag> = []
     if TagPatterns.error.matches(sample) { tags.insert(.error) }
-    if isStackTrace(sample) { tags.insert(.stackTrace) }
-    if isTerminalOutput(sample) { tags.insert(.terminalOutput) }
+    if isStackTrace(shortLines) { tags.insert(.stackTrace) }
+    let nonBlankLines = lines.count { $0.contains { !$0.isWhitespace } }
+    if isTerminalOutput(shortLines, nonBlankLines: nonBlankLines) { tags.insert(.terminalOutput) }
     return tags
   }
+
+  /// Lines longer than this (in UTF-8 bytes) are not checked for frame,
+  /// prompt or command-output shapes.
+  static let shapeLineLimit = 4096
 
   /// Two frames, or one frame under a trace header. One frame-like line on
   /// its own is too weak: a sentence can look like one.
@@ -25,11 +35,10 @@ extension ContentDetector {
   /// A prompt line with output after it, two lines of known command output,
   /// or a shell's own error line. A lone `$ npm install` is a command from
   /// docs, not terminal output.
-  static func isTerminalOutput(_ sample: String) -> Bool {
+  static func isTerminalOutput(_ sample: String, nonBlankLines: Int) -> Bool {
     if TagPatterns.shellError.matches(sample) { return true }
     if TagPatterns.commandOutput.count(sample) >= 2 { return true }
-    let lines = sample.split(separator: "\n").filter { $0.contains { !$0.isWhitespace } }
-    return lines.count >= 2 && TagPatterns.prompt.matches(sample)
+    return nonBlankLines >= 2 && TagPatterns.prompt.matches(sample)
   }
 }
 
@@ -72,7 +81,14 @@ enum TagPatterns {
     #"^npm (?:ERR!|error) "#,
     #"^error Command failed"#,
     #"^make(?:\[\d+\])?: \*\*\* "#,
-    #"(?:^|[ \t\[|])(?:ERROR|FATAL|CRITICAL)(?:[\] \t:|]|$)"#,
+    // Log levels only in log-line shapes, so "Priority: CRITICAL" in a
+    // ticket is not an error: `[ERROR]`, `ERROR:` at the start, the level
+    // right after a timestamp, or between pipes. The timestamp tokens use
+    // `[^\s\d]*\d` so the split is unique and the match stays linear.
+    #"\[(?:ERROR|FATAL|CRITICAL)\]"#,
+    #"^(?:ERROR|FATAL|CRITICAL):"#,
+    #"^[^\s\d]*\d\S*+(?:[ \t]+[^\s\d]*\d\S*+)?[ \t]+(?:ERROR|FATAL|CRITICAL)\b"#,
+    #"\|[ \t]*(?:ERROR|FATAL|CRITICAL)[ \t]*\|"#,
     #"\blevel=(?:error|fatal|crit|critical)\b"#,
     #": (?:command not found|No such file or directory|Permission denied)"#,
     #"\bSegmentation fault\b"#,
@@ -84,11 +100,13 @@ enum TagPatterns {
   static let frame = LinePattern([
     // V8 (Node, Chrome) and Rust: `at fn (path:line:col)` / `at path:line:col`.
     // The location needs a `/`, `.` or `\` so `at 10:30:45` is not a frame.
-    #"^[ \t]+at (?:[^\n]+ \()?[^\s()]*[/.\\][^\s()]*:\d+:\d+\)?[ \t]*$"#,
+    // That need is a lookahead: two stars over the same characters around a
+    // separator backtrack in O(n^2) and took 16 s on one 64 KB line.
+    #"^[ \t]+at (?:[^\n]+ \()?(?=[^\s()]*[/.\\])[^\s()]*:\d+:\d+\)?[ \t]*$"#,
     // Java, Kotlin, C#: `at pkg.Class.method(File.java:12)`.
     #"^[ \t]+at [^\s(]+\([^)\n]*\)(?: in [^\n]+:line \d+)?[ \t]*$"#,
     // Firefox and Safari: `fn@url:line:col`.
-    #"^[^\s@]*@[^\s]*[/.][^\s]*:\d+:\d+$"#,
+    #"^[^\s@]*@(?=\S*[/.])\S*:\d+:\d+$"#,
     // Python.
     #"^[ \t]+File "[^"\n]+", line \d+"#,
     // Go: a tab, then `path.go:line +0x1d`.
@@ -112,8 +130,9 @@ enum TagPatterns {
   ])
 
   static let prompt = LinePattern([
-    #"^\$ [A-Za-z./~]"#,
-    #"^% [A-Za-z./~]"#,
+    // A bare `$` or `%` also starts prose ("$ Apples are cheap") and LaTeX
+    // comments, so it needs a command-looking first word.
+    #"^[$%] (?:sudo |cd |ls\b|git |npm |npx |node |deno |bun |yarn |pnpm |brew |swift |xcodebuild |python3? |pip3? |cargo |go |make\b|docker |kubectl |curl |cat |echo |open |\./|~/|/)"#,
     // bash `me@box:~/dir$ ls`, zsh `me@Mac dir % ls`, root `#`.
     #"^(?:\([\w.-]+\) )?[\w.-]+@[\w.-]+(?:[: ][^\n$#%]*)?[$#%] [A-Za-z./~]"#,
     #"^(?:\([\w.-]+\) )?➜ "#,
@@ -148,6 +167,8 @@ enum TagPatterns {
   ])
 
   static let shellError = LinePattern([
-    #"^(?:zsh|bash|sh|fish): "#
+    // A shell name alone starts ordinary lines ("fish: salmon"), so a shell's
+    // own message must follow.
+    #"^(?:zsh|bash|sh|fish): (?:\d+: )?[^\n]*(?:command not found|not found|No such file|Permission denied|parse error|syntax error|Unknown command)"#
   ])
 }
