@@ -21,16 +21,20 @@ public struct ShelfItem: Sendable, Equatable {
   /// The categories the clip is in, in shelf order (S12: the card's
   /// "Add to category" menu ticks them).
   public var categoryIDs: [ClipCategory.ID]
+  /// Where the first file of a file clip is (item R8: the card shows its
+  /// picture). Only the first: a copy of 10,000 files asks for one picture.
+  public var firstFileURL: URL?
 
   public init(
     clip: Clip, image: ShelfImage? = nil, fileNames: [String] = [], fileCount: Int = 0,
-    categoryIDs: [ClipCategory.ID] = []
+    categoryIDs: [ClipCategory.ID] = [], firstFileURL: URL? = nil
   ) {
     self.clip = clip
     self.image = image
     self.fileNames = fileNames
     self.fileCount = fileCount
     self.categoryIDs = categoryIDs
+    self.firstFileURL = firstFileURL
   }
 }
 
@@ -112,6 +116,9 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
   public let isPinned: Bool
   /// The categories the clip is in, in shelf order.
   public let categoryIDs: [ClipCategory.ID]
+  /// The first file of a file card, whose picture the card shows (item
+  /// R8). `nil` for every other kind.
+  public let firstFileURL: URL?
 
   /// A line under the picture in the body: "12 files" for a copy of
   /// several files. Fixed digit grouping, so it does not change with the
@@ -157,6 +164,7 @@ public struct ShelfCard: Sendable, Equatable, Identifiable {
     isFavourite = clip.isFavourite
     isPinned = clip.isPinned
     categoryIDs = item.categoryIDs
+    firstFileURL = clip.kind == .file ? item.firstFileURL : nil
 
     let text = clip.text.map(Self.bounded) ?? ""
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

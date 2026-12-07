@@ -247,34 +247,76 @@ private struct PreviewBodyView: View {
       } else {
         picture(image)
       }
-    case .files(let names, let more):
-      panel {
-        ScrollView(.vertical) {
-          VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(names.enumerated()), id: \.offset) { _, name in
-              HStack(spacing: 8) {
-                Image(systemName: "doc")
-                  .font(.system(size: 12))
-                  .foregroundStyle(.white.opacity(0.55))
-                  .frame(width: 16)
-                Text(name)
-                  .font(theme.font(size: 13))
-                  .foregroundStyle(.white.opacity(0.9))
-                  .lineLimit(1)
-                  .truncationMode(.middle)
-              }
-            }
-            if let more {
-              Text(more)
-                .font(theme.font(size: 12))
-                .foregroundStyle(.white.opacity(0.5))
-                .padding(.leading, 24)
+    case .files(let names, let more, let picture):
+      if let picture {
+        // Item R8: the first file's picture above its names.
+        VStack(spacing: 12) {
+          filePicture(picture)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+          fileNames(names, more: more)
+            .frame(height: Self.namesHeight(rows: names.count + (more == nil ? 0 : 1)))
+        }
+      } else {
+        fileNames(names, more: more)
+      }
+    }
+  }
+
+  /// The names list under a file picture shows up to 3 rows (more scroll),
+  /// so the picture keeps most of the panel.
+  static func namesHeight(rows: Int) -> CGFloat {
+    let shown = CGFloat(min(max(rows, 1), 3))
+    return 14 * 2 + shown * 17 + (shown - 1) * 6
+  }
+
+  private func fileNames(_ names: [String], more: String?) -> some View {
+    panel {
+      ScrollView(.vertical) {
+        VStack(alignment: .leading, spacing: 6) {
+          ForEach(Array(names.enumerated()), id: \.offset) { _, name in
+            HStack(spacing: 8) {
+              Image(systemName: "doc")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(width: 16)
+              Text(name)
+                .font(theme.font(size: 13))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .truncationMode(.middle)
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(14)
+          if let more {
+            Text(more)
+              .font(theme.font(size: 12))
+              .foregroundStyle(.white.opacity(0.5))
+              .padding(.leading, 24)
+          }
         }
-        .scrollIndicators(.automatic)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+      }
+      .scrollIndicators(.automatic)
+    }
+  }
+
+  /// A content picture fits the space, like an image clip's; an icon (a
+  /// folder) sits centred at a fixed size, never blown up.
+  @ViewBuilder private func filePicture(_ picture: FilePicture) -> some View {
+    switch picture.kind {
+    case .content:
+      Image(decorative: picture.image, scale: 2)
+        .resizable()
+        .aspectRatio(contentMode: .fit)
+        .clipShape(shape)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    case .icon:
+      panel {
+        Image(decorative: picture.image, scale: 2)
+          .resizable()
+          .aspectRatio(contentMode: .fit)
+          .frame(width: 96, height: 96)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
   }
