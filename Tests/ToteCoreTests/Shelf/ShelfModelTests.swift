@@ -435,37 +435,35 @@ import Testing
     #expect(ids == (1...Int64(ids.count)).map { $0 }, "cards must be 1...n with no gap")
   }
 
-  /// Review round 1, finding 1: a page load that starts while a reload is
+  /// Review round 1, finding 1: a page load asked for while a reload is
   /// in flight must not page the new query with the old cursor.
-  @Test func aRefreshDuringAPageLoadLosesNoCards() async {
+  ///
+  /// Deterministic, no held calls: the reload and the page-load request
+  /// happen in one synchronous step, before any task runs. If the model
+  /// starts that page load, its call reaches the source during `settle()`
+  /// every time, and the cursor check below sees it.
+  private func expectNoPagingWithTheOldCursor(after change: () -> Void) async {
     await openWithTwoPages()
-    source.hold()
-    model.refresh()
-    await source.waitForHeldCalls(1)
+    let before = source.calls.count
+    change()
     model.cardAppeared(model.cards[115].id)
-    await Task.yield()
-    source.releaseAll()
     await model.settle()
+    let cursors = source.calls.dropFirst(before).map(\.cursor)
+    #expect(cursors.allSatisfy { $0 == nil }, "a page call used the old query's cursor")
     expectNoGap()
+    // Paging on from the end still works, with the new cursor.
     model.cardAppeared(model.cards.last!.id)
     await model.settle()
     expectNoGap()
+  }
+
+  @Test func aRefreshDuringAPageLoadLosesNoCards() async {
+    await expectNoPagingWithTheOldCursor { model.refresh() }
     #expect(model.cards.count == 130)
   }
 
   @Test func aNewSearchNeverPagesWithTheOldCursor() async {
-    await openWithTwoPages()
-    source.hold()
-    model.searchText = "clip"
-    await source.waitForHeldCalls(1)
-    model.cardAppeared(model.cards[115].id)
-    await Task.yield()
-    source.releaseAll()
-    await model.settle()
-    expectNoGap()
-    model.cardAppeared(model.cards.last!.id)
-    await model.settle()
-    expectNoGap()
+    await expectNoPagingWithTheOldCursor { model.searchText = "clip" }
     #expect(model.cards.count == 120)
   }
 

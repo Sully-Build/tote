@@ -56,9 +56,12 @@ public enum ShelfSectionDay: Int, Sendable, CaseIterable, Comparable {
 }
 
 /// The `^⌘N` badge: Ctrl+Cmd+1 ... 9 paste the 9 newest clips and
-/// Ctrl+Cmd+0 the 10th (DESIGN.md decision 13). The digit order comes from
-/// S8's `HotkeyPlan.recentIndex(forDigit:)`, the one source the hotkeys
-/// use too, so a badge never promises a clip the key does not paste.
+/// Ctrl+Cmd+0 the 10th (DESIGN.md decision 13). The badge takes its digit
+/// order from S8's `HotkeyPlan.recentIndex(forDigit:)`. The hotkeys register
+/// their keys from a second table, `HotkeyPlan.digitCodesByIndex`;
+/// `HotkeyPlanTests.digitsPasteFromTheNewest` pins both tables to the real
+/// key codes, so a change to either fails a test and a badge never promises
+/// a clip the key does not paste.
 public struct QuickPasteSlot: Sendable, Hashable {
   /// 1 to 9, then 0 for the tenth clip.
   public let digit: Int

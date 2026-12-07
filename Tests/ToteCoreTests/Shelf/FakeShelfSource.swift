@@ -13,6 +13,7 @@ final class FakeShelfSource: ShelfSource {
     var categories: [ClipCategory] = []
     var members: [ClipCategory.ID: Set<Clip.ID>] = [:]
     var queries: [SearchQuery] = []
+    var calls: [(query: SearchQuery, cursor: SearchCursor?)] = []
     var holding = false
     var held: [(query: SearchQuery, continuation: CheckedContinuation<Void, Never>)] = []
     var failing = false
@@ -31,6 +32,9 @@ final class FakeShelfSource: ShelfSource {
 
   /// Every query the shelf sent, in order.
   var queries: [SearchQuery] { state.withLock { $0.queries } }
+
+  /// Every page call, in the order it reached the source, with its cursor.
+  var calls: [(query: SearchQuery, cursor: SearchCursor?)] { state.withLock { $0.calls } }
 
   func set(clips: [Clip]) { state.withLock { $0.clips = clips } }
   func set(categories: [ClipCategory]) { state.withLock { $0.categories = categories } }
@@ -75,14 +79,19 @@ final class FakeShelfSource: ShelfSource {
   func page(_ query: SearchQuery, limit: Int, after cursor: SearchCursor?) async throws
     -> ShelfPage
   {
-    let holding = state.withLock {
+    state.withLock {
       $0.queries.append(query)
-      return $0.holding
+      $0.calls.append((query, cursor))
     }
-    if holding {
-      await withCheckedContinuation { continuation in
-        state.withLock { $0.held.append((query, continuation)) }
+    // Check and park in one lock: with two, `releaseAll()` could run
+    // between them and leave this call parked with nobody to resume it.
+    await withCheckedContinuation { continuation in
+      let parked = state.withLock { state -> Bool in
+        guard state.holding else { return false }
+        state.held.append((query, continuation))
+        return true
       }
+      if !parked { continuation.resume() }
     }
     let (clips, failing) = state.withLock { state in
       (state.clips.filter { Self.matches($0, query, state.members) }, state.failing)
