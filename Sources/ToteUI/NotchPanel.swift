@@ -46,4 +46,18 @@ final class NotchPanel: NSPanel {
   override func cancelOperation(_ sender: Any?) {
     onEscape?()
   }
+
+  /// A borderless window does not turn Esc into `cancelOperation(_:)` on
+  /// its own; only a focused text view does. Until the shelf (S10) has a
+  /// search field, Esc arrives here.
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == Self.escapeKeyCode {
+      onEscape?()
+    } else {
+      super.keyDown(with: event)
+    }
+  }
+
+  /// `kVK_Escape` from Carbon's `Events.h`.
+  private static let escapeKeyCode: UInt16 = 53
 }

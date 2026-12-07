@@ -50,6 +50,24 @@ import Testing
     #expect(escapes == 1)
   }
 
+  /// A synthetic event, handed straight to the panel: nothing is typed on
+  /// the real keyboard. Covers the case where no view in the panel turns
+  /// Esc into `cancelOperation(_:)` (no text field has focus yet in S9).
+  /// Other keys are not sent here: AppKit beeps for a key nobody handles.
+  @Test func escKeyDownCallsTheHandler() throws {
+    var escapes = 0
+    panel.onEscape = { escapes += 1 }
+    panel.keyDown(with: try #require(Self.key(code: 53, characters: "\u{1b}")))
+    #expect(escapes == 1)
+  }
+
+  private static func key(code: UInt16, characters: String) -> NSEvent? {
+    NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+      context: nil, characters: characters, charactersIgnoringModifiers: characters,
+      isARepeat: false, keyCode: code)
+  }
+
   @Test func isNotShownWhenCreated() {
     #expect(!panel.isVisible)
   }
