@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -10,7 +9,7 @@ import Testing
 /// text and image card, alone on the selected card without hover, and the
 /// full row of 5 on the narrowest expanded-view card. Each card is a real
 /// `ShelfCardCell`, so its buttons come from the model as in the app.
-/// References live in `__Snapshots__/MoreButtonSnapshotTests/`. Record on
+/// References live in `__Snapshots__/macOS-<major>/MoreButtonSnapshotTests/`. Record on
 /// purpose only.
 @MainActor @Suite struct MoreButtonSnapshotTests {
   private func loaded(_ actions: [ShelfHostAction]) async -> ShelfModel {
@@ -38,8 +37,8 @@ import Testing
   }
 
   private func assert(_ image: NSImage, named name: String) {
-    assertSnapshot(
-      of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name,
+    assertToteSnapshot(
+      of: image, named: name,
       testName: "more")
   }
 

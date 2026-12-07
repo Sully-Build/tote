@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -10,7 +9,7 @@ import Testing
 /// the first day header line: in the shelf, in the pill, in the expanded
 /// view, and next to the undo bar. The newest card is selected, as after a
 /// tool reopens the shelf. References live in
-/// `__Snapshots__/ShelfToolMessageSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/ShelfToolMessageSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ShelfToolMessageSnapshotTests {
   typealias Still = ShelfUndoBarSnapshotTests
 
@@ -38,9 +37,9 @@ import Testing
       ShelfView(model: model, cameraWidth: cameraWidth, resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
+    assertToteSnapshot(
       of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: testName)
+      named: name, testName: testName)
   }
 
   @Test func refusedOnTheNotch() async {

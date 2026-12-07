@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 import ToteCore
@@ -10,9 +9,10 @@ import ToteCore
 /// screen. The grey backdrop stands in for the menu bar and desktop so the
 /// black shape and its outward top curves are visible in the image.
 ///
-/// References live in `__Snapshots__/NotchViewSnapshotTests/`. A missing
-/// reference is recorded and the test fails; a changed one fails. Record on
-/// purpose only (AGENTS.md, testing rules).
+/// References live in `__Snapshots__/macOS-<major>/NotchViewSnapshotTests/`.
+/// A missing or changed reference fails; recording needs
+/// `TOTE_RECORD_SNAPSHOTS=1`. Record on purpose only (AGENTS.md, testing
+/// rules).
 @MainActor @Suite struct NotchViewSnapshotTests {
   nonisolated static let notchScreen = ScreenInfo(
     id: ScreenID(1), key: "BUILTIN-14",
@@ -40,8 +40,8 @@ import ToteCore
     for (name, screen, style, phase) in Self.cases {
       let geometry = NotchGeometry.make(for: screen, style: style)
       let image = try #require(render(NotchView(geometry: geometry, phase: phase)))
-      assertSnapshot(
-        of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name)
+      assertToteSnapshot(
+        of: image, named: name)
     }
   }
 
@@ -54,8 +54,8 @@ import ToteCore
       let geometry = NotchGeometry.make(for: screen, style: style)
       let image = try #require(
         render(NotchView(geometry: geometry, phase: .open, size: .expanded)))
-      assertSnapshot(
-        of: image, as: .image(precision: 1, perceptualPrecision: 0.98), named: name)
+      assertToteSnapshot(
+        of: image, named: name)
     }
   }
 

@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// The host's buttons on a hovered card (item R1): one button, two (a third
 /// marked action does not show), the expanded view, and a long label that
 /// changes nothing (icon only). References live in
-/// `__Snapshots__/HostButtonSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/HostButtonSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct HostButtonSnapshotTests {
   static let chat = ShelfHostAction(
     id: "send-to-chat", label: "Send to chat", kinds: nil, symbol: "bubble.left",
@@ -44,9 +43,9 @@ import Testing
         resources: ShelfFixtures.resources)
     }
     .background(Color(white: 0.82))
-    assertSnapshot(
+    assertToteSnapshot(
       of: SnapshotRenderer.image(of: view, size: geometry.canvas(for: model.size).size),
-      as: .image(precision: 1, perceptualPrecision: 0.98), named: name, testName: "buttons")
+      named: name, testName: "buttons")
   }
 
   // MARK: in the shelf
@@ -90,8 +89,8 @@ import Testing
       kinds: nil, symbol: "bubble.left", isCardButton: true)
     let longImage = card(buttons: [long, Self.attach])
     let shortImage = card(buttons: [Self.chat, Self.attach])
-    assertSnapshot(
-      of: longImage, as: .image(precision: 1, perceptualPrecision: 0.98),
+    assertToteSnapshot(
+      of: longImage,
       named: "card-long-label", testName: "buttons")
     let longPixels = try #require(Self.pixels(longImage))
     let shortPixels = try #require(Self.pixels(shortImage))

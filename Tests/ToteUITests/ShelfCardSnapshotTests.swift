@@ -1,5 +1,4 @@
 import AppKit
-import SnapshotTesting
 import SwiftUI
 import Testing
 
@@ -9,7 +8,7 @@ import Testing
 /// Every card type and state (BUILD_PLAN S10; AGENTS.md testing rules):
 /// each kind plain, then hover, selected, both, a favourite, and a card fed
 /// the worst text a clip can hold. References live in
-/// `__Snapshots__/ShelfCardSnapshotTests/`. Record on purpose only.
+/// `__Snapshots__/macOS-<major>/ShelfCardSnapshotTests/`. Record on purpose only.
 @MainActor @Suite struct ShelfCardSnapshotTests {
   struct Case {
     let name: String
@@ -100,9 +99,8 @@ import Testing
       )
       .padding(8)
       .background(Color.black)
-      assertSnapshot(
-        of: SnapshotRenderer.image(of: view, size: size),
-        as: .image(precision: 1, perceptualPrecision: 0.98), named: test.name)
+      assertToteSnapshot(
+        of: SnapshotRenderer.image(of: view, size: size), named: test.name)
     }
   }
 }
