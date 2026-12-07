@@ -29,14 +29,48 @@ import os
     return (store, ids)
   }
 
-  /// The drain's result. If the test is cancelled (its time limit), the
-  /// drain is cancelled too, so a hold that never wakes fails the test
-  /// instead of hanging it (ENV-4, ENV-8).
-  static func result(of drain: Task<Int, Never>) async -> Int {
-    await withTaskCancellationHandler {
-      await drain.value
+  /// The drain's result, or `nil` when the test is cancelled first (its
+  /// time limit). The drain is cancelled then too, but a broken hold can
+  /// lose its waiter for good, so the test stops waiting either way: it
+  /// fails instead of hanging (ENV-4, ENV-8).
+  static func result(of drain: Task<Int, Never>) async -> Int? {
+    let answer = OnceResult()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        answer.set(continuation)
+        Task { answer.give(await drain.value) }
+      }
     } onCancel: {
       drain.cancel()
+      answer.give(nil)
+    }
+  }
+
+  /// Resumes its continuation once, with the first answer given.
+  final class OnceResult: Sendable {
+    private struct State {
+      var continuation: CheckedContinuation<Int?, Never>?
+      var answer: Int??
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func set(_ continuation: CheckedContinuation<Int?, Never>) {
+      let ready = state.withLock { state -> Int?? in
+        if let answer = state.answer { return answer }
+        state.continuation = continuation
+        return nil
+      }
+      if let ready { continuation.resume(returning: ready) }
+    }
+
+    func give(_ value: Int?) {
+      let waiting = state.withLock { state -> CheckedContinuation<Int?, Never>? in
+        guard state.answer == nil else { return nil }
+        state.answer = .some(value)
+        defer { state.continuation = nil }
+        return state.continuation
+      }
+      waiting?.resume(returning: value)
     }
   }
 
