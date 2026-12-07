@@ -313,6 +313,64 @@ import Testing
     #expect(rig.shotEvents.activeFolders.isEmpty)
   }
 
+  // MARK: lookups that overlap (B2)
+
+  /// Off and on again while a lookup is still running: the old lookup's
+  /// answer is dropped, but it still counts as done. Later minute checks
+  /// run, so a moved folder is noticed (R11 review round 2, finding 1).
+  @Test func offAndOnDuringALookupStillNoticesAMovedFolderLater() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.pipeline.apply(rig.settings())  // a lookup waits on the worker
+    rig.pipeline.apply(rig.settings { $0.screenshotHistory = false })
+    rig.pipeline.apply(rig.settings())
+    accessWorker.drain()
+    #expect(rig.shotEvents.activeFolders == [Self.desktop])
+
+    rig.addShotFolder("/Users/test/Shots")
+    rig.shotSettings.location = "/Users/test/Shots"
+    rig.sweepTicker.fire()
+    accessWorker.drain()
+
+    #expect(rig.shotProbe.reads.last == "/Users/test/Shots")
+    #expect(rig.shotEvents.activeFolders == ["/Users/test/Shots"])
+  }
+
+  /// Settings sent again and again while a lookup is stuck (a hung volume)
+  /// add no job: they are folded into one lookup after it (finding 3).
+  @Test func settingsWhileALookupIsStuckAreFoldedIntoOne() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.pipeline.apply(rig.settings())
+
+    for _ in 0..<5 { rig.pipeline.apply(rig.settings()) }
+
+    #expect(accessWorker.count == 1)
+    accessWorker.drain()
+    #expect(rig.shotProbe.reads == [Self.desktop])
+    #expect(rig.shotEvents.activeFolders == [Self.desktop])
+  }
+
+  /// Folded, not dropped: settings that came while a minute check's lookup
+  /// ran still get their own lookup after it, so a later grant is noticed.
+  @Test func settingsDuringAMinuteCheckStillGetALookup() throws {
+    let accessWorker = HeldWorker()
+    let rig = try PipelineRig.inMemory(screenshots: true, accessWorker: accessWorker)
+    rig.shotProbe.answer(Self.desktop, .denied)
+    rig.pipeline.apply(rig.settings())
+    accessWorker.drain()
+    rig.captureClock.elapsed += ScreenshotAccessGate.deniedRetryInterval
+    rig.shotProbe.answer(Self.desktop, .readable)
+
+    rig.sweepTicker.fire()  // the minute check's lookup waits
+    rig.pipeline.apply(rig.settings())
+    #expect(accessWorker.count == 1)
+    accessWorker.drain()
+
+    #expect(rig.shotProbe.reads == [Self.desktop, Self.desktop])
+    #expect(access(rig) == P.ScreenshotAccess(state: .granted, folder: Self.desktop))
+  }
+
   // MARK: the folder moves
 
   /// A new folder needs its own answer.

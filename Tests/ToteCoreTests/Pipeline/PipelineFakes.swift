@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Testing
 
 @testable import ToteCore
 
@@ -42,6 +43,17 @@ final class HeldWorker: PipelineWorker, @unchecked Sendable {
     let jobs = held
     held = []
     for job in jobs { job() }
+  }
+
+  /// Runs jobs, and the jobs they add, until none is left. Records an
+  /// issue (and stops) after `limit` rounds, so a job that keeps adding
+  /// jobs fails the test instead of hanging it.
+  func drain(limit: Int = 50) {
+    for _ in 0..<limit {
+      if held.isEmpty { return }
+      runAll()
+    }
+    Issue.record("jobs still left after \(limit) rounds")
   }
 }
 
