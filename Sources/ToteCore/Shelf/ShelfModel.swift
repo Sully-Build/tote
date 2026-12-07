@@ -165,6 +165,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
   @ObservationIgnored private var nextTaskID = 0
   @ObservationIgnored private var noticeLedger: (any NoticeLedger)?
+  /// The clip a drop just stored (R2b), selected once a load shows it.
+  @ObservationIgnored private var pendingReveal: Clip.ID?
   /// Cards built since start, so tests can see what a reload costs.
   @ObservationIgnored private(set) var cardsBuilt = 0
 
@@ -186,6 +188,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// The shelf opened: a fresh start with the newest clip selected and the
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
+    pendingReveal = nil
     noticeHiddenThisOpen = false
     focus = .cards
     size = .shelf
@@ -224,6 +227,22 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// show the deleted clips again on the next open (review round 1).
   public func refresh() {
     reload(keepSelection: true)
+  }
+
+  /// A drop stored `id` (R2b, R2 decision 3): load again and show it first
+  /// and selected. The chip filter and the search go back to all clips, or
+  /// they could hide the new card. Newest is first, so the new card (or an
+  /// equal older clip moved to the top) leads the row.
+  public func reveal(_ id: Clip.ID) {
+    pendingReveal = id
+    focus = .cards
+    filter = .all
+    if searchText.isEmpty {
+      reload(keepSelection: false)
+    } else {
+      // Its `didSet` loads again.
+      searchText = ""
+    }
   }
 
   /// Waits until every load and write started so far has finished.
@@ -364,7 +383,10 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
     sectionStarts = ShelfGrid.sectionStarts(entries.map(\.sectionTitle))
 
     let ids = Set(entries.map(\.id))
-    if !(keepSelection && selection.map(ids.contains) == true) {
+    if let pendingReveal, ids.contains(pendingReveal) {
+      selection = pendingReveal
+      self.pendingReveal = nil
+    } else if !(keepSelection && selection.map(ids.contains) == true) {
       selection = entries.first?.id
     }
     // An open preview follows the selection; with no cards left, it closes.
