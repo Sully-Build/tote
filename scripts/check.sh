@@ -117,6 +117,9 @@ if [[ -f npm/package.json ]]; then
   npm_deps npm
   step "npm typecheck" npm --prefix npm run typecheck
   step "npm test" npm --prefix npm test
+  # Builds the package (prepack) and checks the files a publish would
+  # upload: no source maps or tests, LICENSE, README and dist/ present.
+  step "npm pack files" node scripts/npm-pack-check.mts
 else
   fail "npm/package.json is missing"
 fi

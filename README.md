@@ -22,17 +22,69 @@ your app (Node / Electron main process)
        └─ <dataDir>/            history database, image and file data
 ```
 
-Status: in development. Nothing is released yet.
+Latest release: 0.1.0. See `CHANGELOG.md`.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later on the user's Mac.
-- Xcode 26 (Swift 6.2) to build the helper.
+- Apple silicon Macs (M1 or later), macOS 14 (Sonoma) or later, on the
+  user's Mac. The helper is built for arm64 only; it does not run on Intel
+  Macs.
 - Node 22.18 or later for the client.
+- Xcode 26 (Swift 6.2), only to build the helper from source.
+
+## Install
+
+Each release has two parts with the same version. Use both from the same
+release.
+
+1. **The client**, from npm, at the version of the helper you ship:
+
+   ```
+   VERSION=0.1.0
+   npm install "@sully-build/tote@$VERSION"
+   ```
+
+2. **The helper**, from the GitHub Release `v<version>` on
+   https://github.com/Sully-Build/tote/releases. Download the zip and its
+   checksum file:
+
+   ```
+   BASE=https://github.com/Sully-Build/tote/releases/download/v$VERSION
+   curl -LO "$BASE/ToteHelper-$VERSION.zip"
+   curl -LO "$BASE/ToteHelper-$VERSION.zip.sha256"
+   ```
+
+3. **Verify the checksum.** Stop if this does not print `OK`:
+
+   ```
+   shasum -a 256 -c "ToteHelper-$VERSION.zip.sha256"
+   ```
+
+4. **Unzip** with `ditto`, which keeps the bundle intact:
+
+   ```
+   ditto -x -k "ToteHelper-$VERSION.zip" .
+   ```
+
+5. **Sign it with your own certificate.** The release zip is only ad hoc
+   signed. Sign `ToteHelper.app` with your Developer ID, keep the hardened
+   runtime, and notarize your app as usual:
+
+   ```
+   codesign --force --options runtime --timestamp \
+     --sign "Developer ID Application: Your Name (TEAMID)" ToteHelper.app
+   codesign --verify --strict ToteHelper.app
+   ```
+
+   If your packager signs nested code for you, check afterwards that the
+   helper carries your identity: `codesign -dv ToteHelper.app`.
+
+6. Ship `ToteHelper.app` in your app's resources (see the next section) and
+   start it with `startTote` (section 2).
 
 ## 1. Build and ship the helper
 
-Build the bundle:
+To build the helper from source instead of downloading it:
 
 ```
 scripts/build-helper-app.sh build/
@@ -354,6 +406,7 @@ time it changes), `event.action` and `event.error`.
 ```
 scripts/check.sh            the one gate: lint, build, tests, npm, protocol
 npm --prefix example start  a small Electron app that embeds Tote
+scripts/release.sh          the release files in build/release/ (publishes nothing)
 ```
 
 `DESIGN.md` holds the product decisions. `AGENTS.md` holds the rules for
