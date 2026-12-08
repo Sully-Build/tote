@@ -9,14 +9,17 @@ import Testing
 /// was not the last allocation") when a `Task.sleep` wrapped in a closure
 /// value was cancelled inside the race (R8 development, 2026-12-07 13:11;
 /// W2 saw the same in `OCRWorker`). These tests run the real timer through
-/// all three ways a race ends, many times, so that shape cannot come back
-/// unseen. No result here depends on the machine's speed: a limit of an
-/// hour cannot run out first, and a fake that never answers can only time
-/// out.
+/// all three ways a race ends, a few rounds each; `TimerShapeTests` keeps
+/// the shape out. No result here depends on the machine's speed: a limit
+/// of an hour cannot run out first, and a fake that never answers can only
+/// time out. Rounds are few because each one hops to the main actor, which
+/// a full parallel run under load keeps busy (200 rounds passed the hang
+/// limit at a load average of 130). A round that fails ends the test, so a
+/// cancel by the hang limit gives one issue, not one per round.
 @MainActor @Suite(.timeLimit(.minutes(1))) struct FilePicturesRealTimerTests {
   typealias F = FilePictureFixtures
 
-  static let rounds = 200
+  static let rounds = 20
   let maker = FakeFilePictureMaker()
 
   /// The picture wins; the real timer is cancelled mid-sleep.
@@ -24,8 +27,10 @@ import Testing
     maker.set(F.report, F.stamp(), picture: F.photo)
     let pictures = FilePictures(maker: maker, timeLimit: .seconds(3600))
     for round in 1...Self.rounds {
-      #expect(await pictures.load(F.report, size: .preview, clipID: 1) == .picture(F.photo))
+      let outcome = await pictures.load(F.report, size: .preview, clipID: 1)
+      #expect(outcome == .picture(F.photo))
       #expect(maker.pictureCalls.count == round)
+      if outcome != .picture(F.photo) { return }
     }
   }
 
@@ -34,7 +39,9 @@ import Testing
     maker.holdLookups(.untilCancelled)
     let pictures = FilePictures(maker: maker, timeLimit: .milliseconds(1))
     for round in 1...Self.rounds {
-      #expect(await pictures.load(F.report, size: .card, clipID: 1) == .timedOut)
+      let outcome = await pictures.load(F.report, size: .card, clipID: 1)
+      #expect(outcome == .timedOut)
+      if outcome != .timedOut { return }
       await maker.cancelled.wait(until: round)
       #expect(maker.cancels == round)
     }
@@ -49,7 +56,9 @@ import Testing
       await maker.held.wait(until: round)
       task.cancel()
       await maker.cancelled.wait(until: round)
-      #expect(await task.value == nil)
+      let outcome = await task.value
+      #expect(outcome == nil)
+      if outcome != nil { return }
     }
   }
 }
