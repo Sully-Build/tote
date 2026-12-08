@@ -63,35 +63,142 @@ import Testing
   }
 }
 
-/// B3: the shipped code never wraps `Task.sleep` in a closure value (a
-/// stored closure, a `static let`, or an initializer's default). That
-/// shape aborted the debug test process (R8 on 2026-12-07 13:11, W2
-/// before it): the timer task called the closure, the sleep was
-/// cancelled, and the task's allocations were freed out of order. Whether
-/// it crashes depends on code generation (the same closure ran clean in a
-/// later tree), so passing runs cannot prove it safe; only its absence
-/// can. A real timer calls `Task.sleep` directly where it waits; tests
-/// pass their own timer.
-@Suite struct TimerShapeTests {
-  @Test func noShippedCodeWrapsTaskSleepInAClosureValue() throws {
-    let root = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-      .deletingLastPathComponent()
-    // `= {` and then, before the closure's first brace, a `Task.sleep`.
-    let shape = try Regex(#"=\s*\{[^{}]*Task\.sleep"#)
-    var checked = 0
-    for target in ["ToteCore", "ToteUI", "ToteHelper"] {
-      let folder = root.appendingPathComponent("Sources/\(target)")
-      let files = try #require(
-        FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
-      for case let file as URL in files where file.pathExtension == "swift" {
-        let text = try String(contentsOf: file, encoding: .utf8)
-        checked += 1
-        #expect(
-          !text.contains(shape),
-          "\(file.lastPathComponent) wraps Task.sleep in a closure value")
+/// Where shipped code may sleep (B3). Swift 6.2.3 aborted the debug test
+/// process when a closure value that wraps `Task.sleep` (a stored closure,
+/// a `static let`, an initializer's default, or a closure passed as an
+/// argument) was called from a task and cancelled while it slept (R8 on
+/// 2026-12-07 13:11, W2 before it). Whether it crashes depends on code
+/// generation (the same closure ran clean in a later tree), so passing
+/// runs cannot prove a sleep safe, and a pattern check is easy to fool
+/// (review round 1: a closure argument, a sleep inside `do {}`). So every
+/// sleep line in ToteCore, ToteUI and ToteHelper is listed here, exactly
+/// as written. A new, changed or moved sleep fails until a reviewer has
+/// checked that it is called directly in a function or `Task {}` body,
+/// never inside a closure value, and has added its line with the reason.
+enum SleepAllowList {
+  /// Path under `Sources/` -> each sleep line, with its indentation.
+  static let reviewed: [String: [String]] = [
+    // A `Task { @MainActor in }` body: the task's own code, no closure value.
+    "ToteCore/Notch/NotchScheduler.swift": ["      try? await Task.sleep(for: delay)"],
+    // W2 shape: `nil` seam, called directly in the `addTask` body.
+    "ToteCore/Tools/ShelfTools.swift": ["          try await Task.sleep(for: limit)"],
+    // R14c pause in an actor method; W2 time limit in the `addTask` body.
+    "ToteCore/OCR/OCRWorker.swift": [
+      "      try await Task.sleep(for: pacing.gap)",
+      "          try await Task.sleep(for: limit)",
+    ],
+    // B3: `nil` seam, called directly in `TimeLimit.run`'s timer task.
+    "ToteCore/FilePictures/FilePictures.swift": [
+      "            ranOut = (try? await Task.sleep(for: limit)) != nil"
+    ],
+  ]
+
+  /// The sleep lines of one file: any `.sleep(` call (`Task.sleep`,
+  /// `Thread.sleep`, a clock's `sleep`), comments left out.
+  static func sleepLines(in text: String) -> [String] {
+    text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter {
+      line in
+      let code = line.trimmingCharacters(in: .whitespaces)
+      return !code.hasPrefix("//") && code.contains(".sleep(")
+    }
+  }
+
+  /// What differs from `allowed`, one message per file. Empty: every sleep
+  /// is a reviewed one and every reviewed one is still there.
+  static func problems(files: [String: String], allowed: [String: [String]] = reviewed)
+    -> [String]
+  {
+    var problems: [String] = []
+    for path in Set(files.keys).union(allowed.keys).sorted() {
+      let found = files[path].map(sleepLines(in:)) ?? []
+      let expected = allowed[path] ?? []
+      if found.sorted() != expected.sorted() {
+        problems.append(
+          "\(path): sleep lines \(found) differ from the reviewed \(expected). Call "
+            + "Task.sleep directly in a function or Task {} body, never in a closure value; "
+            + "after review, update SleepAllowList.reviewed with the reason.")
       }
     }
-    #expect(checked > 50)
+    return problems
+  }
+}
+
+@Suite struct TimerShapeTests {
+  /// Every shipped Swift file, keyed by its path under `Sources/`.
+  static func shippedSources() throws -> [String: String] {
+    let sources = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("Sources")
+    var files: [String: String] = [:]
+    for target in ["ToteCore", "ToteUI", "ToteHelper"] {
+      let folder = sources.appendingPathComponent(target)
+      let walker = try #require(
+        FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+      for case let file as URL in walker where file.pathExtension == "swift" {
+        let path = String(file.standardizedFileURL.path.dropFirst(sources.path.count + 1))
+        files[path] = try String(contentsOf: file, encoding: .utf8)
+      }
+    }
+    return files
+  }
+
+  @Test func shippedCodeSleepsOnlyWhereReviewed() throws {
+    let files = try Self.shippedSources()
+    #expect(files.count > 50)
+    #expect(SleepAllowList.problems(files: files) == [])
+  }
+
+  struct Sample: CustomTestStringConvertible, Sendable {
+    let name: String
+    let path: String
+    let text: String
+    let caught: Bool
+    var testDescription: String { name }
+  }
+
+  /// The checker itself, fed sample source text. T1 and T2 are the review
+  /// round 1 mutations that the old regex check let through.
+  @Test(arguments: [
+    Sample(
+      name: "T1 closure argument wraps the sleep", path: "ToteUI/ShelfResources.swift",
+      text: """
+            let filePictures = FilePictures(
+              maker: QuickLookFilePictures(), cache: cache,
+              sleep: { try await Task.sleep(for: $0) })
+        """, caught: true),
+    Sample(
+      name: "T2 sleep inside do in a static let closure",
+      path: "ToteCore/FilePictures/FilePictures.swift",
+      text: """
+          nonisolated public static let sleep: @Sendable (Duration) async throws -> Void = { limit in
+            do { try await Task.sleep(for: limit) }
+          }
+                    ranOut = (try? await Task.sleep(for: limit)) != nil
+        """, caught: true),
+    Sample(
+      name: "T3 the direct sleep moved into a closure (same count)",
+      path: "ToteCore/FilePictures/FilePictures.swift",
+      text: """
+          static let sleep: @Sendable (Duration) async throws -> Void = { limit in
+            try await Task.sleep(for: limit)
+          }
+        """, caught: true),
+    Sample(
+      name: "T4 a reviewed sleep removed", path: "ToteCore/Notch/NotchScheduler.swift",
+      text: "      handle.task = Task { @MainActor in }", caught: true),
+    Sample(
+      name: "control: the reviewed line as written",
+      path: "ToteCore/Notch/NotchScheduler.swift",
+      text: """
+            handle.task = Task { @MainActor in
+              try? await Task.sleep(for: delay)
+              // a comment about Task.sleep(for:) is not a sleep
+        """, caught: false),
+  ])
+  func theCheckerCatchesEveryUnreviewedSleep(sample: Sample) {
+    // Only the sample's file is compared, against its own reviewed lines.
+    let allowed = SleepAllowList.reviewed.filter { $0.key == sample.path }
+    let problems = SleepAllowList.problems(files: [sample.path: sample.text], allowed: allowed)
+    #expect(problems.isEmpty == !sample.caught, "\(problems)")
   }
 }
