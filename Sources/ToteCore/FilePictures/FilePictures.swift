@@ -114,24 +114,23 @@ public final class PictureCache: @unchecked Sendable {
   public let cache: PictureCache
   private let maker: any FilePictureMaker
   private let timeLimit: Duration
-  private let sleep: @Sendable (Duration) async throws -> Void
+  /// `nil`: the real clock, `Task.sleep` called directly (B3).
+  private let sleep: (@Sendable (Duration) async throws -> Void)?
   private var answers: [AnswerKey: Answer] = [:]
   /// The cache keys each clip's card used, so a deleted clip's pictures
   /// can leave the cache at once (R6).
   private var keysByClip: [Clip.ID: Set<String>] = [:]
 
-  /// The real timer. Not a closure written in the initializer's default:
-  /// that one would belong to the main actor, and the timer must not.
-  nonisolated public static let sleep: @Sendable (Duration) async throws -> Void = { limit in
-    try await Task.sleep(for: limit)
-  }
-
-  /// `sleep` waits out the time limit; tests pass one that returns at
-  /// once or never.
+  /// - Parameter sleep: waits out the time limit; tests pass one that
+  ///   returns when they fire it, or never. `nil` (production) calls
+  ///   `Task.sleep` directly. Never a closure that wraps `Task.sleep`: with
+  ///   one in the initializer's default, Swift 6.2.3 debug builds aborted
+  ///   the process ("freed pointer was not the last allocation") when the
+  ///   picture won and the sleep was cancelled (R8, W2, B3).
   public init(
     maker: any FilePictureMaker, cache: PictureCache = PictureCache(),
     timeLimit: Duration = FilePictures.timeLimit,
-    sleep: @escaping @Sendable (Duration) async throws -> Void = FilePictures.sleep
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil
   ) {
     self.maker = maker
     self.cache = cache
@@ -253,9 +252,10 @@ enum TimeLimit {
   /// returns, or `.cancelled` when the calling task is cancelled, whichever
   /// comes first. It never waits for `work` to end: a metadata read on a
   /// dead network disk can block its thread for minutes and ignores
-  /// cancellation. The losing side is cancelled.
+  /// cancellation. The losing side is cancelled. `sleep` `nil` waits with
+  /// `Task.sleep`, called here and not through a closure value (B3).
   static func run<Value: Sendable>(
-    limit: Duration, sleep: @escaping @Sendable (Duration) async throws -> Void,
+    limit: Duration, sleep: (@Sendable (Duration) async throws -> Void)?,
     _ work: @escaping @Sendable () async -> Value
   ) async -> TimeLimited<Value> {
     let once = OnceAnswer<TimeLimited<Value>>()
@@ -263,7 +263,13 @@ enum TimeLimit {
       await withCheckedContinuation { continuation in
         let worker = Task { once.finish(.value(await work())) }
         let timer = Task {
-          if (try? await sleep(limit)) != nil { once.finish(.timedOut) }
+          let ranOut: Bool
+          if let sleep {
+            ranOut = (try? await sleep(limit)) != nil
+          } else {
+            ranOut = (try? await Task.sleep(for: limit)) != nil
+          }
+          if ranOut { once.finish(.timedOut) }
         }
         once.install(continuation) {
           worker.cancel()
