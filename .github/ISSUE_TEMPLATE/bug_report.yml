@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Tote does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security problems here. Read SECURITY.md instead.
+        Do not paste clipboard content, passwords or personal data. Describe the type of data.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect, and what did you see?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat
+      placeholder: |
+        1. Copy ...
+        2. Open the notch ...
+    validations:
+      required: true
+  - type: input
+    id: tote-version
+    attributes:
+      label: Tote version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      placeholder: macOS 14.5
+    validations:
+      required: true
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Mac screen
+      options:
+        - MacBook with a notch
+        - Mac without a notch
+        - External display
+    validations:
+      required: true
+  - type: input
+    id: host-app
+    attributes:
+      label: Host app
+      description: The app that embeds Tote, if any.
+  - type: textarea
+    id: extra
+    attributes:
+      label: More information
+      description: Logs show ids and types only. Remove anything private before you paste.
