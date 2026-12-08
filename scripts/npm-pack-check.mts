@@ -30,14 +30,24 @@ const required = [
   "dist/index.d.ts",
 ];
 
-// Script output (the prepack build) goes to stderr with --json, so stdout
-// is the JSON alone.
+// prepack sends the build's output to stderr, but a lifecycle script that
+// prints to stdout lands before the JSON in the same stream. Read from the
+// first line that starts the JSON array, so such text gives a clear FAIL
+// below instead of a parse error.
 const out = execFileSync("npm", ["pack", "--dry-run", "--json"], {
   cwd: path.join(root, "npm"),
   encoding: "utf8",
   stdio: ["ignore", "pipe", "inherit"],
 });
-const packs = JSON.parse(out) as { filename: string; files: { path: string }[] }[];
+const jsonStart = out.search(/^\[/m);
+if (jsonStart < 0) {
+  console.log("FAIL npm pack --dry-run --json printed no JSON");
+  process.exit(1);
+}
+const packs = JSON.parse(out.slice(jsonStart)) as {
+  filename: string;
+  files: { path: string }[];
+}[];
 const pack = packs[0];
 if (pack === undefined) {
   console.log("FAIL npm pack --dry-run --json returned no package");

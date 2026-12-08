@@ -73,11 +73,13 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 
 # --- npm package ----------------------------------------------------------------
 # `npm pack` runs the package's prepack script, which empties and builds
-# dist/, so the tarball never holds stale or missing code. With --json the
-# build's output goes to stderr and stdout is the JSON alone.
+# dist/, so the tarball never holds stale or missing code. prepack sends the
+# build's output to stderr; any other text on stdout before the JSON is
+# skipped.
 if [[ ! -d npm/node_modules ]]; then npm --prefix npm ci --no-audit --no-fund >&2; fi
 TGZ_NAME="$(cd npm && npm pack --json --pack-destination "$OUT" |
-  node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0].filename)')"
+  node -e 'const s = require("node:fs").readFileSync(0, "utf8");
+    process.stdout.write(JSON.parse(s.slice(Math.max(0, s.search(/^\[/m))))[0].filename)')"
 TGZ="$OUT/$TGZ_NAME"
 [[ -f $TGZ ]] || {
   echo "npm pack did not write $TGZ" >&2
