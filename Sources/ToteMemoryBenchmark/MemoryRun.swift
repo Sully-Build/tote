@@ -17,6 +17,12 @@ import ToteUI
     /// Hosts the real expanded view (SwiftUI) in a window that is never
     /// shown, to see what its view state adds.
     var hostView = true
+    /// R14c: after p3v, 20 text-heavy screenshots are copied and read by
+    /// OCR while the expanded view is still open (state p3o).
+    var ocrWhileOpen = false
+    /// R14c: with `ocrWhileOpen`, copy 20 short texts instead (no OCR), to
+    /// tell the open shelf's refresh from OCR.
+    var textInsteadOfScreenshots = false
   }
 
   /// Cards a shelf row shows at once on a 14" screen (1,512 pt / 240 pt).
@@ -70,6 +76,19 @@ import ToteUI
       host = await hostExpandedView()
       report("p3v", "expanded view drawn (SwiftUI, window never shown)")
     }
+    if options.ocrWhileOpen && options.textInsteadOfScreenshots {
+      try await copyShortTexts(OCRRun.count)
+      await shelf.settle()
+      await settle(seconds: 3)
+      report("p3t", "\(OCRRun.count) short texts copied, view still open (no OCR)")
+    } else if options.ocrWhileOpen {
+      // R14c rule A: OCR waits while the notch is open; the reads come
+      // after the close (p4o).
+      try await copyTextScreenshots(OCRRun.count)
+      await shelf.settle()
+      await settle(seconds: 3)
+      report("p3o", "\(OCRRun.count) text-heavy screenshots copied, view still open")
+    }
 
     host?.window.contentView = nil
     host?.window.close()
@@ -78,6 +97,11 @@ import ToteUI
     await shelf.settle()
     await settle(seconds: 5)
     report("p4", "closed, 5 s later")
+    if options.ocrWhileOpen && !options.textInsteadOfScreenshots {
+      await ocr.waitUntilIdle()
+      await settle(seconds: 3)
+      report("p4o", "the \(OCRRun.count) screenshots read by OCR after the close")
+    }
 
     pictures = (0..<4).map { Seeder.screenshotPNG(variant: $0) }
     let imageCopies = Self.copies / 50
@@ -105,9 +129,9 @@ import ToteUI
   private func start() throws {
     let opened = try ClipStore.openRecoveringDamage(dataDir: folder.data)
     let store = opened.store
-    let ocr = TrackedOCR(
-      worker: OCRWorker(
-        store: store, recognizer: VisionTextRecognizer(), relief: MallocMemoryRelief()))
+    // As the helper: OCR waits while the notch (here: the shelf) is open.
+    let ocrHold = OCRHold()
+    let ocr = TrackedOCR(worker: OCRWorker.live(store: store, hold: ocrHold))
     self.ocr = ocr
     let pipeline = CapturePipeline(
       pasteboard: pasteboard, frontmost: BenchFrontmost(), clock: SystemCaptureClock(),
@@ -126,7 +150,8 @@ import ToteUI
         permissions: {
           ToteProtocol.Permissions(accessibility: .notGranted, screenRecording: .notGranted)
         },
-        hostName: "Benchmark", symbols: SystemSymbolCatalog(), makeTools: nil, log: { _ in }))
+        hostName: "Benchmark", symbols: SystemSymbolCatalog(), makeTools: nil, log: { _ in },
+        ocrHold: ocrHold))
     self.assembly = assembly
     shelf = assembly.shelf
     // `ShelfResources.live`, with the shared picture cache kept here so
@@ -267,6 +292,30 @@ import ToteUI
     }
   }
 
+  /// Screenshots full of text copied in another app (R14c), each read by
+  /// OCR in the background like any copied image.
+  private func copyTextScreenshots(_ count: Int) async throws {
+    let base = pipeline.clipCount
+    for index in 0..<count {
+      let png = try OCRRun.textScreenshot(index)
+      pasteboard.put([[.init(type: PasteboardType("public.png"), data: png)]])
+      ticker.fire()
+      try await waitFor(clipCount: base + index + 1)
+    }
+  }
+
+  private func copyShortTexts(_ count: Int) async throws {
+    let base = pipeline.clipCount
+    for index in 0..<count {
+      let text = Seeder.shortText(base + index) + " open copy \(index)"
+      pasteboard.put([
+        [.init(type: PasteboardType("public.utf8-plain-text"), data: Data(text.utf8))]
+      ])
+      ticker.fire()
+      try await waitFor(clipCount: base + index + 1)
+    }
+  }
+
   private func waitFor(clipCount: Int) async throws {
     let deadline = ContinuousClock.now + .seconds(30)
     while pipeline.clipCount < clipCount {
@@ -314,6 +363,7 @@ import ToteUI
     let fields = [
       "RESULT", id, label, "footprint=\(reading.footprint)", "malloc=\(reading.mallocInUse)",
       "purgeable=\(reading.purgeableInUse)",
+      "peak=\(MemoryReading.peakFootprint())",
       "cards=\(cards.count)", "cardText=\(cardText)", "thumbnails=\(thumbnails.count)",
       "thumbnailBytes=\(thumbnails.bytes)", "filePictures=\(filePictures.count)",
       "filePictureBytes=\(filePictures.bytes)", "filePictureWidest=\(filePictures.largest)",
