@@ -12,23 +12,23 @@ You need both parts, from the same release.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later on the user's Mac.
+- Apple silicon Macs (M1 or later), macOS 14 (Sonoma) or later, on the
+  user's Mac. The helper does not run on Intel Macs.
 - Node 22.18 or later (Electron's main process is fine).
 
 ## Install
 
-1. Add the client:
-
-   ```
-   npm install @sully-build/tote
-   ```
-
-2. Download the helper for the same version from the GitHub Release, for
-   example `v0.1.0`:
-   https://github.com/Sully-Build/tote/releases
+1. Add the client, at the version of the helper you ship:
 
    ```
    VERSION=0.1.0
+   npm install "@sully-build/tote@$VERSION"
+   ```
+
+2. Download the helper for the same version from the GitHub Release
+   `v$VERSION`: https://github.com/Sully-Build/tote/releases
+
+   ```
    BASE=https://github.com/Sully-Build/tote/releases/download/v$VERSION
    curl -LO "$BASE/ToteHelper-$VERSION.zip"
    curl -LO "$BASE/ToteHelper-$VERSION.zip.sha256"

@@ -26,7 +26,9 @@ Latest release: 0.1.0. See `CHANGELOG.md`.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later on the user's Mac.
+- Apple silicon Macs (M1 or later), macOS 14 (Sonoma) or later, on the
+  user's Mac. The helper is built for arm64 only; it does not run on Intel
+  Macs.
 - Node 22.18 or later for the client.
 - Xcode 26 (Swift 6.2), only to build the helper from source.
 
@@ -35,10 +37,11 @@ Latest release: 0.1.0. See `CHANGELOG.md`.
 Each release has two parts with the same version. Use both from the same
 release.
 
-1. **The client**, from npm:
+1. **The client**, from npm, at the version of the helper you ship:
 
    ```
-   npm install @sully-build/tote
+   VERSION=0.1.0
+   npm install "@sully-build/tote@$VERSION"
    ```
 
 2. **The helper**, from the GitHub Release `v<version>` on
@@ -46,7 +49,6 @@ release.
    checksum file:
 
    ```
-   VERSION=0.1.0
    BASE=https://github.com/Sully-Build/tote/releases/download/v$VERSION
    curl -LO "$BASE/ToteHelper-$VERSION.zip"
    curl -LO "$BASE/ToteHelper-$VERSION.zip.sha256"

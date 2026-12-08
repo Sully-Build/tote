@@ -8,6 +8,9 @@
 #                              ad hoc). Hosts re-sign the helper with their
 #                              own certificate (DESIGN.md 9), so the release
 #                              zip stays ad hoc signed.
+#         TOTE_RELEASE_ALLOW_DIRTY=1   build from uncommitted changes, for a
+#                              trial run only: the summary says NOT FOR
+#                              RELEASE. Without it a dirty tree stops here.
 #
 # Writes, for the version in npm/package.json:
 #   build/release/ToteHelper.app                 the bundle that was zipped
@@ -34,8 +37,25 @@ grep -q "public static let version = \"$VERSION\"" Sources/ToteCore/Tote.swift |
   exit 1
 }
 
-if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-  echo "warning: the working tree has uncommitted changes; they are in this build" >&2
+# A release must be built from a commit. With uncommitted changes the zip
+# and the tarball hold code that no tag points to, so the checksum proves
+# nothing about the tagged source. build/ and npm/dist/ are git-ignored, so
+# this script's own output never makes the tree dirty.
+TRIAL=0
+DIRTY="$(git status --porcelain)" || {
+  echo "release.sh: cannot read git status; run it in a git checkout" >&2
+  exit 1
+}
+if [[ -n $DIRTY ]]; then
+  if [[ ${TOTE_RELEASE_ALLOW_DIRTY:-} == 1 ]]; then
+    TRIAL=1
+    echo "release.sh: uncommitted changes, TOTE_RELEASE_ALLOW_DIRTY=1: trial run, NOT FOR RELEASE" >&2
+  else
+    echo "release.sh: STOPPED. The working tree has uncommitted changes:" >&2
+    echo "$DIRTY" >&2
+    echo "Commit them first. For a trial run only, set TOTE_RELEASE_ALLOW_DIRTY=1." >&2
+    exit 1
+  fi
 fi
 
 if [[ -d "$OUT" ]]; then rm -r "$OUT"; fi
@@ -52,11 +72,12 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 (cd "$OUT" && shasum -a 256 "ToteHelper-$VERSION.zip" >"ToteHelper-$VERSION.zip.sha256")
 
 # --- npm package ----------------------------------------------------------------
-# `files` in npm/package.json packs only dist/, so dist/ must be built now;
-# without it npm packs a package with no code. The build empties dist/ first.
+# `npm pack` runs the package's prepack script, which empties and builds
+# dist/, so the tarball never holds stale or missing code. With --json the
+# build's output goes to stderr and stdout is the JSON alone.
 if [[ ! -d npm/node_modules ]]; then npm --prefix npm ci --no-audit --no-fund >&2; fi
-npm --prefix npm run build >&2
-TGZ_NAME="$(cd npm && npm pack --pack-destination "$OUT" 2>/dev/null | tail -n 1)"
+TGZ_NAME="$(cd npm && npm pack --json --pack-destination "$OUT" |
+  node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0].filename)')"
 TGZ="$OUT/$TGZ_NAME"
 [[ -f $TGZ ]] || {
   echo "npm pack did not write $TGZ" >&2
@@ -64,9 +85,15 @@ TGZ="$OUT/$TGZ_NAME"
 }
 
 echo ""
+if [[ $TRIAL == 1 ]]; then
+  echo "NOT FOR RELEASE: built from a working tree with uncommitted changes."
+fi
 echo "Tote $VERSION release files (nothing was published):"
 echo "  helper app: $APP"
 echo "  helper zip: $ZIP"
 echo "  checksum:   $ZIP.sha256"
 echo "              $(cut -d ' ' -f 1 "$ZIP.sha256")"
 echo "  npm:        $TGZ"
+if [[ $TRIAL == 1 ]]; then
+  echo "NOT FOR RELEASE: do not upload these files."
+fi
