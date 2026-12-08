@@ -53,3 +53,36 @@ import Testing
     }
   }
 }
+
+/// B3: the shipped code never wraps `Task.sleep` in a closure value (a
+/// stored closure, a `static let`, or an initializer's default). That
+/// shape aborted the debug test process (R8 on 2026-12-07 13:11, W2
+/// before it): the timer task called the closure, the sleep was
+/// cancelled, and the task's allocations were freed out of order. Whether
+/// it crashes depends on code generation (the same closure ran clean in a
+/// later tree), so passing runs cannot prove it safe; only its absence
+/// can. A real timer calls `Task.sleep` directly where it waits; tests
+/// pass their own timer.
+@Suite struct TimerShapeTests {
+  @Test func noShippedCodeWrapsTaskSleepInAClosureValue() throws {
+    let root = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    // `= {` and then, before the closure's first brace, a `Task.sleep`.
+    let shape = try Regex(#"=\s*\{[^{}]*Task\.sleep"#)
+    var checked = 0
+    for target in ["ToteCore", "ToteUI", "ToteHelper"] {
+      let folder = root.appendingPathComponent("Sources/\(target)")
+      let files = try #require(
+        FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
+      for case let file as URL in files where file.pathExtension == "swift" {
+        let text = try String(contentsOf: file, encoding: .utf8)
+        checked += 1
+        #expect(
+          !text.contains(shape),
+          "\(file.lastPathComponent) wraps Task.sleep in a closure value")
+      }
+    }
+    #expect(checked > 50)
+  }
+}
