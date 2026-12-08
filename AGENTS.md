@@ -10,6 +10,8 @@ Repo: https://github.com/Sully-Build/tote. npm: `@sully-build/tote`.
 
 ## Commands
 
+Releasing a version: follow `RELEASING.md` step by step.
+
 ```
 scripts/check.sh                    # THE gate: everything below; must pass
 swift build                         # all Swift targets
