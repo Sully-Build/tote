@@ -1,6 +1,6 @@
 {
   "name": "@sully-build/tote",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Thin client that starts and talks to the Tote clipboard helper for macOS.",
   "license": "MIT",
   "repository": {
