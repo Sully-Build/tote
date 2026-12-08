@@ -130,6 +130,9 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// controller passes the views' own. `nil`: pictures stay until the
   /// cache lets them go.
   @ObservationIgnored public var pictureMemory: ShelfPictureMemory?
+  /// Background OCR waits while the notch is open (R14c rule A). `nil`:
+  /// OCR is never held.
+  @ObservationIgnored public var ocrHold: OCRHold?
   /// The one-time notice, while it shows (S16). The card area shows it
   /// instead of the cards.
   public var notice: ShelfNotice? { noticeHiddenThisOpen ? nil : pendingNotice }
@@ -252,6 +255,7 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
   /// keyboard on the cards. The chip filter stays, the search text does not.
   public func opened() {
     pictureMemory?.notchOpened()
+    ocrHold?.notchOpened()
     closeCardMenu()
     closeControlMenu()
     hoveredChip = nil
@@ -292,6 +296,8 @@ public struct ShelfEntry: Sendable, Equatable, Identifiable {
       loadedToEnd = false
       followEntries(keepSelection: true)
     }
+    // R14c rule A: background OCR may read again.
+    ocrHold?.notchClosed()
     // R14b: only the first cards' pictures stay while closed.
     pictureMemory?.notchClosed(
       firstCards: entries.prefix(ShelfPictureMemory.keptCards).map(\.card))

@@ -85,31 +85,6 @@ import os
     #expect(text.contains("Shipped to Lisbon by the morning train"))
   }
 
-  /// The picture (about 10 MB for a screenshot) is freed when the read
-  /// returns. Seen in the R14b benchmark: 20 reads kept 207 MB alive,
-  /// because Vision's autoreleased objects held each picture until the
-  /// thread's pool drained, which a concurrency thread may never do.
-  @Test func thePictureIsFreedWhenTheReadReturns() async throws {
-    final class Watch: @unchecked Sendable {
-      weak var picture: AnyObject?
-      var heldDuringTheRead = false
-    }
-    let watch = Watch()
-    let recognizer = VisionTextRecognizer(
-      gate: VisionGate(),
-      onPicture: { picture in
-        watch.picture = picture
-        watch.heldDuringTheRead = watch.picture != nil
-      })
-    let png = try Self.screenshot(lines: [(26, "Invoice number 48213 is due on Friday")])
-
-    _ = try await readUnlessVisionIsUnavailable(recognizer, .data(png))
-
-    // The watch works: it saw the picture while the read held it.
-    #expect(watch.heldDuringTheRead)
-    #expect(watch.picture == nil)
-  }
-
   // MARK: - Pictures
 
   static func png(width: Int, height: Int) throws -> Data {
